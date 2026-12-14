@@ -142,7 +142,7 @@ public static partial class HtmlRenderer
                     if (cap is not null)
                     {
                         sb.Append("<figcaption>");
-                        if (s["link"] is JsonObject l && l["url"] is not null) sb.Append("<a href=\"").Append(E(l["url"]!.ToString())).Append("\">").Append(E(cap)).Append("</a>");
+                        if (s["link"] is JsonObject l && Href(l) is string lh) sb.Append("<a href=\"").Append(E(SafeUrl(lh))).Append('"').Append(NewTab(l)).Append('>').Append(E(cap)).Append("</a>");
                         else sb.Append(E(cap));
                         sb.Append("</figcaption>");
                     }
@@ -288,10 +288,16 @@ public static partial class HtmlRenderer
 
     private static string Link(JsonObject o, string? cls)
     {
-        var url = S(o, "url") ?? "#";
+        var url = Href(o) ?? "#";
         var label = S(o, "label") ?? S(o, "title") ?? url;
-        return $"<a{(cls is null ? "" : $" class=\"{cls}\"")} href=\"{E(SafeUrl(url))}\">{E(label)}</a>";
+        return $"<a{(cls is null ? "" : $" class=\"{cls}\"")} href=\"{E(SafeUrl(url))}\"{NewTab(o)}>{E(label)}</a>";
     }
+
+    /// <summary>Where a link points: the published Link's href, else a plain url (older content and page references).</summary>
+    private static string? Href(JsonObject o) => S(o, "href") ?? S(o, "url");
+
+    private static string NewTab(JsonObject o) =>
+        o["new_tab"] is JsonValue v && v.GetValueKind() == JsonValueKind.True ? " target=\"_blank\" rel=\"noopener\"" : "";
 
     private static string SafeUrl(string url) =>
         url.StartsWith('/') || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)

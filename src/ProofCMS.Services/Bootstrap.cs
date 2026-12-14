@@ -101,7 +101,7 @@ public sealed class Bootstrap(CmsContext ctx)
             "A headless CMS you author by talking to an AI. Pages are zones of blocks; publishing writes hashed JSON to the edge.", "LandingPage",
             JsonNode.Parse($$"""
             { "zones": {
-                "hero": [ { "id": "b1", "type": "Hero", "inline": { "title": "Content, by conversation", "subtitle": "Tell the AI what you need. ProofCMS validates, versions and publishes it.", "image": { "ref": "{{image.Id}}" }, "cta": { "label": "Read about us", "url": "/about" } } } ],
+                "hero": [ { "id": "b1", "type": "Hero", "inline": { "title": "Content, by conversation", "subtitle": "Tell the AI what you need. ProofCMS validates, versions and publishes it.", "image": { "ref": "{{image.Id}}" }, "cta": { "label": "Read about us", "kind": "url", "url": "/about" } } } ],
                 "main": [
                   { "id": "b2", "type": "RichText", "inline": { "body": "## How it works\n\nAuthors ask for a page; the AI proposes a URL, title and layout; an approver publishes.\n\n- Channel-neutral JSON\n- Shared blocks by reference\n- Publish in seconds" } },
                   { "id": "b3", "type": "Testimonial", "ref": "{{quote.Id}}" }
@@ -132,6 +132,25 @@ public sealed class Bootstrap(CmsContext ctx)
 
 public static class StarterSchemas
 {
+    /// <summary>
+    /// A link, used inside other components: an internal page (with an optional #section), an external URL, an email address
+    /// or an uploaded file. Published links carry a ready-made "href".
+    /// </summary>
+    public const string LinkSchema = """
+        { "type": "object", "x-placement": "nested", "x-link": true, "required": ["label", "kind"],
+          "description": "A link inside another component. Pick what it points to with 'kind'.",
+          "x-required-when": { "page": { "kind": "page" }, "url": { "kind": "url" }, "email": { "kind": "email" }, "media": { "kind": "media" } },
+          "properties": {
+            "label": { "type": "string", "maxLength": 60, "x-search": "body", "description": "The words people click" },
+            "kind": { "type": "string", "enum": ["page", "url", "email", "media"], "x-ui": { "label": "Links to", "widget": "segmented" } },
+            "page": { "type": "object", "x-ref": { "kind": "page" }, "x-when": { "kind": "page" } },
+            "anchor": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$", "x-when": { "kind": "page" }, "description": "Optional section id on that page, without #" },
+            "url": { "type": "string", "x-format": "link", "x-when": { "kind": "url" }, "description": "https://… address on another site" },
+            "email": { "type": "string", "format": "email", "x-when": { "kind": "email" } },
+            "media": { "type": "object", "x-ref": { "kind": "media" }, "x-when": { "kind": "media" }, "description": "An uploaded file, e.g. a PDF" },
+            "new_tab": { "type": "boolean", "x-ui": { "label": "Open in a new tab" } } } }
+        """;
+
     public static readonly (string Key, string Name, string Kind, string Json)[] All =
     [
         ("Image", "Image", "media", """
@@ -142,13 +161,14 @@ public static class StarterSchemas
             "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 },
             "credit": { "type": "string", "x-search": "keyword" } } }
         """),
+        ("Link", "Link", "component", LinkSchema),
         ("Hero", "Hero", "component", """
         { "type": "object", "required": ["title"], "x-variants": ["default", "dark", "centered"],
           "properties": {
             "title": { "type": "string", "maxLength": 90, "x-search": "title" },
             "subtitle": { "type": "string", "maxLength": 200, "x-search": "body" },
             "image": { "type": "object", "x-ref": { "kind": "media", "schema": "Image" } },
-            "cta": { "type": "object", "properties": { "label": { "type": "string", "maxLength": 40 }, "url": { "type": "string", "format": "uri" } } } } }
+            "cta": { "x-component": "Link", "x-ui": { "label": "Button" } } } }
         """),
         ("RichText", "Rich text", "component", """
         { "type": "object", "required": ["body"],
@@ -164,7 +184,7 @@ public static class StarterSchemas
                   "image": { "type": "object", "x-ref": { "kind": "media", "schema": "Image" } },
                   "title": { "type": "string", "maxLength": 80, "x-search": "body" },
                   "caption": { "type": "string", "maxLength": 200, "x-search": "body" },
-                  "link": { "type": "object", "x-ref": { "kind": "page" } } } } } } }
+                  "link": { "x-component": "Link" } } } } } }
         """),
         ("Source", "Source document", "content", """
         { "type": "object", "required": ["title", "body"],

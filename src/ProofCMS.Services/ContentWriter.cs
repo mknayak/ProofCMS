@@ -77,6 +77,11 @@ internal sealed class ContentWriter(CmsContext ctx, IStoreSession s)
                     errors.Add(new(path, $"component '{type}' is not registered on this site; use request_schema to ask developers for it."));
                     continue;
                 }
+                if (!Components.CanBePlaced(comp.Doc.Root))
+                {
+                    errors.Add(new(path, $"{type} only goes inside other components, not directly in a zone."));
+                    continue;
+                }
                 if (block["variant"]?.ToString() is string variant && !comp.Doc.Variants.Contains(variant))
                     errors.Add(new(path + ".variant", comp.Doc.Variants.Count == 0
                         ? $"component '{type}' has one look; remove 'variant'."

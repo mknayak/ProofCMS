@@ -34,9 +34,20 @@ public sealed class SaveSchemaDraft(CmsContext ctx)
             var (baseSchema, baseVersion) = await SchemaAccess.GlobalBaseAsync(s, baseKey, kind, ct);
             source = SchemaExtension.Flatten(SchemaExtension.Own(source), Json.ParseObject(baseVersion.Json), baseSchema.Key, baseVersion.VersionNo);
         }
+        if (kind != SchemaKind.Component && source["x-placement"] is not null)
+            throw CmsException.Invalid("Only component schemas have an x-placement.", "Remove x-placement, or save this as a component.");
+        var lintProblems = SchemaDocument.Lint(source);
+        if (lintProblems.Count > 0)
+            throw CmsException.Invalid("Schema document is not valid.", "Fix the listed problems and save again.", lintProblems);
+        var nestProblems = await SchemaAccess.ResolveComponentsAsync(s, site?.Id, input.Key, source, ct);
+        if (nestProblems.Count > 0)
+            throw CmsException.Invalid("This schema nests components that can't be used.", "Fix the listed problems and save again.", nestProblems);
         var json = source.ToJsonString();
         var doc = SchemaDocument.Parse(json); // lints; throws with every problem listed
         if (kind != SchemaKind.Page && doc.Zones.Count > 0) throw CmsException.Invalid("Only page schemas can declare x-zones.");
+        var zoneProblems = await SchemaAccess.CheckZonePlacementAsync(s, site?.Id, doc, ct);
+        if (zoneProblems.Count > 0)
+            throw CmsException.Invalid("A zone allows a component that only goes inside other components.", "Remove it from the zone's allow list.", zoneProblems);
 
         var now = ctx.Clock.UtcNow;
         // GetByKeyAsync falls back to global schemas; "" matches no site, so it finds only a global one.
@@ -113,6 +124,12 @@ public sealed class PromoteSchema(CmsContext ctx)
         {
             var rolled = await SchemaAccess.RollOutGlobalAsync(s, ctx, caller, schema, latest, ct);
             if (rolled.Count > 0) summary += $" Rolled out to {rolled.Count} site schema(s) that extend it: {string.Join(", ", rolled)}.";
+        }
+        if (schema.Kind == SchemaKind.Component)
+        {
+            var (updated, pinned) = await SchemaAccess.RollOutComponentAsync(s, ctx, caller, schema, impact.Breaking, ct);
+            if (updated.Count > 0) summary += $" Updated {updated.Count} schema(s) that nest it: {string.Join(", ", updated)}.";
+            if (pinned.Count > 0) summary += $" Breaking change: {string.Join(", ", pinned)} stay on the previous {schema.Key} until a developer saves and promotes them again.";
         }
         await Audit.WriteAsync(s, ctx, caller, "promote_schema", summary, site?.Id, ct: ct);
         if (site is not null)
@@ -216,6 +233,8 @@ internal static class SchemaAccess
                 JsonObject merged;
                 try { merged = SchemaExtension.Flatten(SchemaExtension.Own(json), Json.ParseObject(baseVersion.Json), global.Key, baseVersion.VersionNo); }
                 catch (CmsException) { rolled.Add($"{site.Key}/{sc.Key} (skipped: its additions clash; a developer must re-save it)"); continue; }
+                if ((await ResolveComponentsAsync(s, site.Id, sc.Key, merged, ct)).Count > 0)
+                { rolled.Add($"{site.Key}/{sc.Key} (skipped: a nested component can't be resolved; a developer must re-save it)"); continue; }
                 var latest = await s.Schemas.GetLatestVersionAsync(sc.Id, ct);
                 var v = new SchemaVersion
                 {
@@ -228,6 +247,97 @@ internal static class SchemaAccess
                 rolled.Add($"{site.Key}/{sc.Key} v{v.VersionNo}");
             }
         return rolled;
+    }
+
+    /// <summary>
+    /// Resolves the schema's nested components (x-component) in place, pinning each to its promoted version in the schema's scope
+    /// (a site schema sees its site's components and global ones; a global schema sees only global ones). Returns the problems.
+    /// </summary>
+    public static async Task<List<string>> ResolveComponentsAsync(IStoreSession s, string? siteId, string selfKey, JsonObject json, CancellationToken ct)
+    {
+        var problems = new List<string>();
+        var pins = Components.Pins(json);
+        if (pins.Count == 0) return problems;
+        var found = new Dictionary<string, NestableComponent?>(StringComparer.Ordinal);
+        foreach (var key in pins.Select(p => p.Key).Distinct()) found[key] = await NestableAsync(s, siteId, key, ct);
+        Components.Resolve(json, selfKey, k => found.GetValueOrDefault(k), problems);
+        return problems;
+    }
+
+    private static async Task<NestableComponent?> NestableAsync(IStoreSession s, string? siteId, string key, CancellationToken ct)
+    {
+        var c = await s.Schemas.GetByKeyAsync(siteId ?? "", key, ct);
+        if (c is null || c.CurrentVersionId is null || (siteId is null && c.SiteId is not null)) return null;
+        var v = await s.Schemas.GetVersionAsync(c.CurrentVersionId, ct);
+        return v is null ? null : new NestableComponent(c.Key, v.VersionNo, c.Kind.ToString().ToLowerInvariant(), Json.ParseObject(v.Json));
+    }
+
+    /// <summary>Zones may only allow components that can be placed on pages.</summary>
+    public static async Task<List<string>> CheckZonePlacementAsync(IStoreSession s, string? siteId, SchemaDocument doc, CancellationToken ct)
+    {
+        var problems = new List<string>();
+        foreach (var zone in doc.Zones.Values)
+            foreach (var key in zone.Allow)
+                if (await NestableAsync(s, siteId, key, ct) is { } c && !Components.CanBePlaced(c.Json))
+                    problems.Add($"$.x-zones.{zone.Name}.allow: {key} only goes inside other components (x-placement: nested).");
+        return problems;
+    }
+
+    /// <summary>
+    /// After a component is promoted, every schema that nests it is re-resolved and promoted as a new version, so pages pick up a
+    /// compatible change without edits (and components nesting those are updated in turn). A breaking change rolls out nowhere:
+    /// parents stay pinned to the version they were promoted with, and are listed.
+    /// </summary>
+    public static async Task<(List<string> Updated, List<string> Pinned)> RollOutComponentAsync(IStoreSession s, CmsContext ctx, CallerContext caller,
+        ContentSchema component, bool breaking, CancellationToken ct)
+    {
+        var updated = new List<string>();
+        var pinned = new List<string>();
+        var sites = (await s.Sites.ListAsync(ct)).ToDictionary(x => x.Id);
+        string Label(ContentSchema sc) => sc.SiteId is null ? sc.Key : $"{(sites.TryGetValue(sc.SiteId, out var st) ? st.Key : sc.SiteId)}/{sc.Key}";
+        var queue = new Queue<ContentSchema>([component]);
+        var seen = new HashSet<string> { component.Id };
+        while (queue.Count > 0)
+        {
+            var changed = queue.Dequeue();
+            var candidates = new Dictionary<string, ContentSchema>();
+            if (changed.SiteId is null)
+            {
+                foreach (var g in await s.Schemas.ListAsync("", null, ct)) candidates[g.Id] = g;
+                foreach (var site in sites.Keys)
+                    foreach (var sc in await s.Schemas.ListAsync(site, null, ct)) candidates[sc.Id] = sc;
+            }
+            else
+                foreach (var sc in await s.Schemas.ListAsync(changed.SiteId, null, ct))
+                    if (sc.SiteId == changed.SiteId) candidates[sc.Id] = sc;
+
+            foreach (var sc in candidates.Values.OrderBy(c => c.Key, StringComparer.Ordinal))
+            {
+                if (sc.Id == changed.Id || sc.CurrentVersionId is null) continue;
+                var current = await s.Schemas.GetVersionAsync(sc.CurrentVersionId, ct);
+                if (current is null) continue;
+                var json = Json.ParseObject(current.Json);
+                if (!Components.Pins(json).Any(p => p.Key == changed.Key)) continue;
+                // A site schema may see a site component of the same key instead; only follow the one that changed.
+                if (await s.Schemas.GetByKeyAsync(sc.SiteId ?? "", changed.Key, ct) is not { } seenBy || seenBy.Id != changed.Id) continue;
+                if (breaking && changed.Id == component.Id) { pinned.Add(Label(sc)); continue; }
+                var problems = await ResolveComponentsAsync(s, sc.SiteId, sc.Key, json, ct);
+                if (problems.Count > 0) { pinned.Add($"{Label(sc)} (can't be re-resolved: {problems[0]})"); continue; }
+                if (Json.Canonical(json) == Json.Canonical(Json.ParseObject(current.Json))) continue;
+                var latest = await s.Schemas.GetLatestVersionAsync(sc.Id, ct);
+                var v = new SchemaVersion
+                {
+                    SchemaId = sc.Id, VersionNo = (latest?.VersionNo ?? current.VersionNo) + 1, Json = json.ToJsonString(), CreatedBy = caller.UserId,
+                    CreatedAt = ctx.Clock.UtcNow, PromotedBy = caller.UserId, PromotedAt = ctx.Clock.UtcNow,
+                };
+                await s.Schemas.AddVersionAsync(v, ct);
+                sc.CurrentVersionId = v.Id;
+                await s.Schemas.UpdateAsync(sc, ct);
+                updated.Add($"{Label(sc)} v{v.VersionNo}");
+                if (sc.Kind == SchemaKind.Component && seen.Add(sc.Id)) queue.Enqueue(sc);
+            }
+        }
+        return (updated, pinned);
     }
 
     public static async Task<(ContentSchema Schema, Site? Site)> LoadAsync(IStoreSession s, CallerContext caller, string? site, string key, CancellationToken ct)

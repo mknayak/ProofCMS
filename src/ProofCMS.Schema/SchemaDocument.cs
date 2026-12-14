@@ -39,25 +39,11 @@ public sealed class SchemaDocument
     public IEnumerable<string> PropertyNames =>
         (Root["properties"] as JsonObject)?.Select(p => p.Key) ?? [];
 
-    /// <summary>A short machine-friendly outline for the AI client: fields, types, required, zones.</summary>
+    /// <summary>A short machine-friendly outline for the AI client: fields, types, required, zones, nested components.</summary>
     public JsonObject Outline()
     {
-        var o = new JsonObject();
-        var req = RequiredOf(Root);
-        var fields = new JsonObject();
-        if (Root["properties"] is JsonObject props)
-            foreach (var (name, node) in props)
-            {
-                if (node is not JsonObject p) continue;
-                var f = new JsonObject { ["type"] = TypeName(p) };
-                if (req.Contains(name)) f["required"] = true;
-                if (p["description"] is JsonNode d) f["description"] = d.DeepClone();
-                if (p["maxLength"] is JsonNode ml) f["maxLength"] = ml.DeepClone();
-                if (p["type"]?.ToString() == "string" && p["enum"] is null) f["format"] = ContentFormats.FormatOf(p);
-                if (p["enum"] is JsonArray en) f["enum"] = en.DeepClone();
-                fields[name] = f;
-            }
-        o["fields"] = fields;
+        var o = new JsonObject { ["fields"] = FieldsOutline(Root) };
+        if (Root["x-placement"]?.ToString() is string placement) o["placement"] = placement;
         if (Variants.Count > 0) o["variants"] = new JsonArray(Variants.Select(v => (JsonNode)v!).ToArray());
         if (Zones.Count > 0)
         {
@@ -67,6 +53,63 @@ public sealed class SchemaDocument
             o["zones"] = z;
         }
         return o;
+    }
+
+    private static JsonObject FieldsOutline(JsonObject objectSchema)
+    {
+        var req = RequiredOf(objectSchema);
+        var requiredWhen = objectSchema["x-required-when"] as JsonObject;
+        var fields = new JsonObject();
+        if (objectSchema["properties"] is JsonObject props)
+            foreach (var (name, node) in props)
+            {
+                if (node is not JsonObject p) continue;
+                var f = FieldOutline(p);
+                if (req.Contains(name)) f["required"] = true;
+                if (requiredWhen?[name] is JsonObject rw) f["required_when"] = rw.DeepClone();
+                fields[name] = f;
+            }
+        return fields;
+    }
+
+    private static JsonObject FieldOutline(JsonObject p)
+    {
+        var f = new JsonObject();
+        var components = Components.KeysOf(p);
+        if (components.Count == 1 && !Components.IsChoice(p))
+        {
+            f["type"] = components[0];
+            f["fields"] = FieldsOutline(p);
+        }
+        else if (components.Count > 0)
+        {
+            f["type"] = "one of " + string.Join(", ", components);
+            f["note"] = $"Set \"{Components.TypeProperty}\" to the component's name.";
+            if (p[Components.Choices] is JsonObject choices)
+            {
+                var each = new JsonObject();
+                foreach (var (k, c) in choices) if (c is JsonObject co) each[k] = FieldsOutline(co);
+                f["choices"] = each;
+            }
+        }
+        else
+        {
+            f["type"] = TypeName(p);
+            if (p["type"]?.ToString() == "array" && p["items"] is JsonObject items)
+            {
+                var item = FieldOutline(items);
+                f["items"] = item;
+            }
+            else if (p["type"]?.ToString() == "object" && p["properties"] is JsonObject && p["x-ref"] is null)
+                f["fields"] = FieldsOutline(p);
+        }
+        if (p["description"] is JsonNode d) f["description"] = d.DeepClone();
+        if (p["x-ui"]?["label"] is JsonNode label) f["label"] = label.DeepClone();
+        if (p["x-when"] is JsonObject when) f["when"] = when.DeepClone();
+        if (p["maxLength"] is JsonNode ml) f["maxLength"] = ml.DeepClone();
+        if (p["type"]?.ToString() == "string" && p["enum"] is null) f["format"] = ContentFormats.FormatOf(p);
+        if (p["enum"] is JsonArray en) f["enum"] = en.DeepClone();
+        return f;
     }
 
     private static string TypeName(JsonObject p) =>
@@ -96,7 +139,8 @@ public sealed class SchemaDocument
     {
         var problems = new List<string>();
         if (root["type"]?.ToString() != "object") problems.Add("$: root 'type' must be \"object\".");
-        LintNode("$", root, problems, 0);
+        LintNode("$", root, problems, 0, null);
+        Components.LintRoot(root, problems);
 
         if (root["x-variants"] is JsonNode xv &&
             (xv is not JsonArray va || va.Count == 0 || va.Any(v => v?.GetValueKind() != System.Text.Json.JsonValueKind.String || !Regex.IsMatch(v.GetValue<string>(), "^[a-z][a-z0-9-]*$"))))
@@ -122,9 +166,17 @@ public sealed class SchemaDocument
         return problems;
     }
 
-    private static void LintNode(string path, JsonObject node, List<string> problems, int depth)
+    private static void LintNode(string path, JsonObject node, List<string> problems, int depth, JsonObject? siblings)
     {
-        if (depth > 8) { problems.Add($"{path}: nesting deeper than 8 levels."); return; }
+        if (depth > 8 + Components.MaxDepth * 2) { problems.Add($"{path}: nesting too deep."); return; }
+        Components.Lint(path, node, siblings, problems);
+        if (node[Components.Key] is not null && node["type"] is null) return; // not resolved yet: saving resolves it
+        if (node[Components.Choices] is JsonObject choices)
+        {
+            foreach (var (key, choice) in choices)
+                if (choice is JsonObject co) LintNode($"{path}<{key}>", co, problems, depth + 1, null);
+            return;
+        }
         var type = node["type"]?.ToString();
         if (node["x-ref"] is JsonNode xr)
         {
@@ -148,7 +200,7 @@ public sealed class SchemaDocument
             {
                 if (ContentFormats.PresentationNames.Contains(name) && (child as JsonObject)?["enum"] is null)
                     problems.Add($"{path}.{name}: content carries no styling. Declare looks as \"x-variants\" on the component (e.g. [\"default\", \"dark\"]) and authors pick a block variant.");
-                if (child is JsonObject co) LintNode($"{path}.{name}", co, problems, depth + 1);
+                if (child is JsonObject co) LintNode($"{path}.{name}", co, problems, depth + 1, props);
                 else problems.Add($"{path}.{name}: property definition must be an object.");
             }
             foreach (var r in RequiredOf(node))
@@ -156,7 +208,7 @@ public sealed class SchemaDocument
         }
         if (type == "array")
         {
-            if (node["items"] is JsonObject items) LintNode($"{path}[]", items, problems, depth + 1);
+            if (node["items"] is JsonObject items) LintNode($"{path}[]", items, problems, depth + 1, null);
             else problems.Add($"{path}.items: arrays need an 'items' schema.");
         }
     }

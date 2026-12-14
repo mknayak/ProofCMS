@@ -16,6 +16,8 @@ public sealed record PublishedPage
     [JsonPropertyName("item_id")] public required string ItemId { get; init; }
     [JsonPropertyName("version_id")] public required string VersionId { get; init; }
     [JsonPropertyName("schema")] public required string Schema { get; init; }
+    /// <summary>The page schema's version this content was published with: read {site}/schemas/{schema}@{schema_version}.json.</summary>
+    [JsonPropertyName("schema_version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? SchemaVersion { get; init; }
     [JsonPropertyName("meta")] public required PublishedMeta Meta { get; init; }
     /// <summary>Non-zone page fields with references resolved.</summary>
     [JsonPropertyName("fields")] public JsonObject Fields { get; init; } = new();
@@ -34,6 +36,8 @@ public sealed record PublishedBlock
     [JsonPropertyName("id")] public required string Id { get; init; }
     /// <summary>Component key, e.g. Carousel. Channels pick a renderer by this.</summary>
     [JsonPropertyName("type")] public required string Type { get; init; }
+    /// <summary>The component schema version the data follows, e.g. "Hero@3": read {site}/schemas/Hero@3.json.</summary>
+    [JsonPropertyName("schema"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Schema { get; init; }
     /// <summary>"inline" or "shared".</summary>
     [JsonPropertyName("source")] public required string Source { get; init; }
     /// <summary>For shared blocks: the item that holds the data.</summary>
@@ -56,8 +60,24 @@ public sealed record PublishedItem
     [JsonPropertyName("item_id")] public required string ItemId { get; init; }
     [JsonPropertyName("version_id")] public required string VersionId { get; init; }
     [JsonPropertyName("schema")] public required string Schema { get; init; }
+    [JsonPropertyName("schema_version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? SchemaVersion { get; init; }
     [JsonPropertyName("locale")] public required string Locale { get; init; }
     [JsonPropertyName("data")] public JsonObject Data { get; init; } = new();
+}
+
+/// <summary>
+/// {site}/schemas/{key}@{version}.json: the schema a piece of published content follows. Immutable, so it can be cached forever.
+/// Nested components are inlined (with "x-component": { key, version }); labels and help text are in x-ui and description.
+/// </summary>
+public sealed record PublishedSchema
+{
+    [JsonPropertyName("contract")] public string Contract { get; init; } = "proofcms.schema/1";
+    [JsonPropertyName("site")] public required string Site { get; init; }
+    [JsonPropertyName("key")] public required string Key { get; init; }
+    [JsonPropertyName("version")] public required int Version { get; init; }
+    /// <summary>page, content, component or media.</summary>
+    [JsonPropertyName("kind")] public required string Kind { get; init; }
+    [JsonPropertyName("schema")] public JsonObject Schema { get; init; } = new();
 }
 
 /// <summary>{site}/manifests/{snapshot}: URL and item id to content hash, per locale.</summary>
@@ -72,6 +92,8 @@ public sealed record Manifest
     /// <summary>item id → object hash, for shared items.</summary>
     [JsonPropertyName("items")] public Dictionary<string, string> Items { get; init; } = new();
     [JsonPropertyName("redirects")] public List<Redirect> Redirects { get; init; } = new();
+    /// <summary>Schema key → versions published content follows; each is at {site}/schemas/{key}@{version}.json.</summary>
+    [JsonPropertyName("schemas")] public Dictionary<string, int[]> Schemas { get; init; } = new();
     /// <summary>Which item ids each page embeds; lets the compiler rebuild only affected pages.</summary>
     [JsonPropertyName("deps")] public Dictionary<string, string[]> Dependencies { get; init; } = new();
 }

@@ -74,17 +74,51 @@ public static class ContentValidator
     private static void ValidateObject(string path, JsonObject schema, JsonObject data, List<ValidationError> errors, string? skip = null)
     {
         var props = schema["properties"] as JsonObject ?? new JsonObject();
+        // A nested component instance may name itself; that key is not a field.
+        var componentKeys = Components.KeysOf(schema);
         foreach (var r in SchemaDocument.RequiredOf(schema))
-            if (r != skip && (data[r] is null || (data[r] is JsonValue v && v.GetValueKind() == JsonValueKind.String && string.IsNullOrWhiteSpace(v.GetValue<string>()))))
+            if (r != skip && (props[r] is not JsonObject rp || Components.IsActive(rp, data)) && IsMissing(data[r]))
                 errors.Add(new($"{path}.{r}", "is required."));
+        if (schema["x-required-when"] is JsonObject rw)
+            foreach (var (field, cond) in rw)
+                if (cond is JsonObject c && Components.Matches(c, data) && IsMissing(data[field]))
+                    errors.Add(new($"{path}.{field}", $"is required when {Components.Describe(c)}."));
 
         var allowExtra = schema["additionalProperties"] is JsonValue ap && ap.GetValueKind() == JsonValueKind.True;
         foreach (var (name, value) in data)
         {
             if (name == skip) continue;
-            if (props[name] is JsonObject ps) ValidateNode($"{path}.{name}", ps, value, errors);
+            if (name == Components.TypeProperty && componentKeys.Count > 0)
+            {
+                if (value?.GetValueKind() != JsonValueKind.String || !componentKeys.Contains(value.GetValue<string>()))
+                    errors.Add(new($"{path}.{name}", $"names the component; it must be {string.Join(" or ", componentKeys)}."));
+                continue;
+            }
+            if (props[name] is JsonObject ps)
+            {
+                if (Components.IsActive(ps, data)) ValidateNode($"{path}.{name}", ps, value, errors);
+                else if (value is not null)
+                    errors.Add(new($"{path}.{name}", $"only applies when {Components.Describe(ps["x-when"]!.AsObject())}; remove it or change that field."));
+            }
             else if (!allowExtra) errors.Add(new($"{path}.{name}", $"is not a field of this schema; fields: {string.Join(", ", props.Select(p => p.Key))}."));
         }
+    }
+
+    private static bool IsMissing(JsonNode? v) =>
+        v is null || (v is JsonValue sv && sv.GetValueKind() == JsonValueKind.String && string.IsNullOrWhiteSpace(sv.GetValue<string>()));
+
+    /// <summary>A slot that takes one of several components: the data names its component in <c>_component</c>.</summary>
+    private static void ValidateChoice(string path, JsonObject s, JsonNode value, List<ValidationError> errors)
+    {
+        var choices = s[Components.Choices] as JsonObject ?? new JsonObject();
+        if (value is not JsonObject o) { errors.Add(new(path, "must be an object.")); return; }
+        var name = o[Components.TypeProperty] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+        if (name is null || choices[name] is not JsonObject chosen)
+        {
+            errors.Add(new($"{path}.{Components.TypeProperty}", $"must name the component this is: one of {string.Join(", ", choices.Select(c => c.Key))}."));
+            return;
+        }
+        ValidateObject(path, chosen, o, errors, skip: Components.TypeProperty);
     }
 
     private static void ValidateNode(string path, JsonObject s, JsonNode? value, List<ValidationError> errors)
@@ -96,6 +130,7 @@ public static class ContentValidator
                 errors.Add(new(path, "must be a reference: { \"ref\": \"itm_...\" }."));
             return;
         }
+        if (s[Components.Choices] is JsonObject) { ValidateChoice(path, s, value, errors); return; }
         var type = s["type"]?.ToString();
         var kind = value.GetValueKind();
         switch (type)
