@@ -1,11 +1,11 @@
-# LiteCMS
+# ProofCMS
 
 A headless .NET CMS with **no authoring UI**. Authors, approvers, developers and admins work through **MCP tools** from the AI client of their choice. Publishing compiles channel-neutral JSON keyed by URL; each channel renders it its own way.
 
 Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WGTpBtVwc5rDAbYw2LMy):
 
 - **Phase 1 — Core:** sites, schemas, pages and items; versions and approval; Author, Approver, Developer and Admin tools; JSON publish with a built-in web renderer. Gate: *first site live, approval → live under 5 s.*
-- **Phase 2 — Studio:** hybrid search (keyword + local embeddings), `find_similar` and a duplicates check, checks recorded on every submission, a channel registry with per-channel previews, prompt templates, and **[LiteCMS Studio](studio/README.md)**, the chat UI on the Claude Agent SDK. Gate: *checks run on every submission.*
+- **Phase 2 — Studio:** hybrid search (keyword + local embeddings), `find_similar` and a duplicates check, checks recorded on every submission, a channel registry with per-channel previews, prompt templates, and **[ProofCMS Studio](studio/README.md)**, the chat UI on the Claude Agent SDK. Gate: *checks run on every submission.*
 - **Sign-on:** passwordless (passkey, email code + authenticator, SSO), OAuth 2.1 for MCP clients and Studio, step-up for publish and admin actions. See [Sign-on](#sign-on).
 - **Phase 3 — Scale:** multi-site with global schemas sites extend, widely-shared items published once and included, a public read-only MCP and `llms.txt`, signed webhooks. Edge personalisation is deferred.
 
@@ -14,14 +14,14 @@ Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WG
 ```bash
 docker compose up -d                                   # PostgreSQL 16 + pgvector on localhost:5432
 ./scripts/download-model.sh                            # optional: local embedding model for semantic search (~130 MB)
-cd src/LiteCMS.MCP
+cd src/ProofCMS.MCP
 dotnet run -- bootstrap --email you@example.com --name "You" --seed-demo
 #  → applies migrations, creates the first Admin and logs an enrolment link (EMAIL … line; no SMTP needed in dev),
 #    creates the "demo" site with starter schemas and a published home page
 #  → open the link, add a passkey or an authenticator app, save the 10 recovery codes
 dotnet run                                             # MCP server on http://localhost:5080/mcp
 # (second terminal) search indexing + scheduled publishing
-cd src/LiteCMS.Worker && dotnet run
+cd src/ProofCMS.Worker && dotnet run
 ```
 
 Open the published site: <http://localhost:5080/sites/demo/>
@@ -31,20 +31,20 @@ Studio (chat UI for authors and approvers): see [studio/README.md](studio/README
 To run everything in containers instead, see [Run in Docker](#run-in-docker).
 
 Connect an MCP client. Clients that support MCP OAuth (VS Code, Claude Code, Claude Desktop, MCP Inspector) discover the sign-in
-from `/.well-known/oauth-protected-resource/mcp`, register themselves and open the LiteCMS sign-in page; no key to paste:
+from `/.well-known/oauth-protected-resource/mcp`, register themselves and open the ProofCMS sign-in page; no key to paste:
 
 ```bash
-claude mcp add --transport http litecms http://localhost:5080/mcp
+claude mcp add --transport http proofcms http://localhost:5080/mcp
 ```
 
 ```jsonc
 // .vscode/mcp.json
-{ "servers": { "litecms": { "type": "http", "url": "http://localhost:5080/mcp" } } }
+{ "servers": { "proofcms": { "type": "http", "url": "http://localhost:5080/mcp" } } }
 ```
 
 Then ask: *"Create an About page on the demo site with a hero and a short intro, then submit it."* The bootstrap admin is an Author, Developer and Admin on `demo`; `approver@demo.local` is the approver (send them an enrolment link with `dotnet run -- invite --email approver@demo.local`; nobody approves their own change).
 
-**Upgrading from API keys:** personal keys (`lcms_…`) now stop working unless you set `LiteCMS:Auth:AllowPersonalApiKeys=true` (development only). Run `dotnet run -- invite --email you@example.com` for an enrolment link, remove the `Authorization` header from `.vscode/mcp.json`, and reconnect.
+**Upgrading from API keys:** personal keys (`lcms_…`) now stop working unless you set `ProofCMS:Auth:AllowPersonalApiKeys=true` (development only). Run `dotnet run -- invite --email you@example.com` for an enrolment link, remove the `Authorization` header from `.vscode/mcp.json`, and reconnect.
 
 ## Run in Docker
 
@@ -58,13 +58,13 @@ docker compose --profile apps up -d --build
 docker compose --profile apps run --rm mcp bootstrap --email you@example.com --name "You" --seed-demo   # first run only
 ```
 
-- LiteCMS: <http://localhost:5080/mcp> and the site at <http://localhost:5080/sites/demo/>. Studio: <http://localhost:5090>.
+- ProofCMS: <http://localhost:5080/mcp> and the site at <http://localhost:5080/sites/demo/>. Studio: <http://localhost:5090>.
 - No SMTP set: enrolment links and sign-in codes are in `docker compose logs mcp` (the `EMAIL …` lines).
 - The containers use the same database, `published/`, `.keys/` and `studio/data/` as local runs, so you can switch between them. Keep `.keys/`: it decrypts the authenticator and webhook secrets in the database.
-- Studio's server reaches LiteCMS at `http://mcp:5080` (`LITECMS_INTERNAL_URL`); browsers use `LITECMS_PUBLIC_URL`.
-- Images: `litecms-mcp` and `litecms-worker` (.NET 10 runtime, ~250 MB each), `litecms-studio` (Node 22 plus the Claude agent runtime, ~650 MB). They run as non-root users; on a Linux host, make `published/`, `.keys/` and `studio/data/` writable for them.
+- Studio's server reaches ProofCMS at `http://mcp:5080` (`PROOFCMS_INTERNAL_URL`); browsers use `PROOFCMS_PUBLIC_URL`.
+- Images: `proofcms-mcp` and `proofcms-worker` (.NET 10 runtime, ~250 MB each), `proofcms-studio` (Node 22 plus the Claude agent runtime, ~650 MB). They run as non-root users; on a Linux host, make `published/`, `.keys/` and `studio/data/` writable for them.
 - Logs: `docker compose logs -f mcp worker studio`. Update after a change: `docker compose --profile apps up -d --build`.
-- Production: put a TLS reverse proxy in front, set `LITECMS_PUBLIC_URL` / `STUDIO_PUBLIC_URL` to the https hosts (passkeys are bound to the LiteCMS host), and change `POSTGRES_PASSWORD` and `LITECMS_PREVIEW_KEY`.
+- Production: put a TLS reverse proxy in front, set `PROOFCMS_PUBLIC_URL` / `STUDIO_PUBLIC_URL` to the https hosts (passkeys are bound to the ProofCMS host), and change `POSTGRES_PASSWORD` and `PROOFCMS_PREVIEW_KEY`.
 
 ## What's in Phase 1
 
@@ -85,7 +85,7 @@ docker compose --profile apps run --rm mcp bootstrap --email you@example.com --n
 
 | Area | Delivered |
 |---|---|
-| Hybrid search | `LiteCMS.Search.Vector`: local ONNX `bge-small-en-v1.5` (384-dim, no API key) behind `IEmbedder` (any Microsoft.Extensions.AI generator can replace it), pgvector HNSW (cosine), keyword + vector queries in parallel merged by reciprocal rank fusion (k = 60); permission filter inside both queries; `mode` = auto / keyword / semantic |
+| Hybrid search | `ProofCMS.Search.Vector`: local ONNX `bge-small-en-v1.5` (384-dim, no API key) behind `IEmbedder` (any Microsoft.Extensions.AI generator can replace it), pgvector HNSW (cosine), keyword + vector queries in parallel merged by reciprocal rank fusion (k = 60); permission filter inside both queries; `mode` = auto / keyword / semantic |
 | Background embedding | The Worker embeds new chunks and re-embeds everything when the model id changes |
 | Duplicates | `find_similar` tool and a duplicates check (≥ 87% embedding similarity, trigram fallback without embeddings) |
 | Checks on every submission | Each submit/approve stores a `check_run`; the approval queue shows error/warning counts; `review_submission` shows what the checks said at submission |
@@ -104,7 +104,7 @@ Without the pgvector extension or the model files, everything still works with k
 | Widely-shared items | Content/media used by more than `WidelySharedThreshold` (100) live pages is published once: pages carry `{ "include": "<item id>" }` blocks instead of embedded copies (contract field, additive), the item lives at `manifest.items[id]`, and the built-in renderer loads `/_fragments/<id>/`. Editing such an item rewrites one object and one fragment, not hundreds of pages |
 | Public read-only MCP | `POST /public/mcp/{site}`, no sign-in, published content only: `site_info`, `search`, `list_pages`, `get_page` (includes filled in), `get_llms_txt`. Rate-limited (120/min per address); a site opts out with `{"public": {"mcp": false}}` |
 | llms.txt | Every publish writes `llms.txt` (page index with descriptions, grouped by top-level section) and `llms-full.txt` (with page text), served at `/sites/{site}/llms.txt`. Site settings `{"llms": {"summary": "...", "optional": ["/legal"]}}` |
-| Webhooks | `manage_webhooks` (site Admin, step-up): HTTPS endpoints for `site.published`, `item.published`, `item.unpublished`, `version.submitted`, `version.approved`, `version.rejected`, `version.returned`, `version.auto_approved`, `schema.promoted` (or `*`), plus `test` pings and `redeliver`. Queued in the same transaction as the change; the Worker sends them signed (`X-LiteCMS-Signature: t=<unix>,v1=<HMAC-SHA256 of "t.body">`, secret shown once, encrypted at rest), retries after 1 min, 5 min, 30 min, 2 h, 12 h, then marks them dead; a hook pauses after 5 dead deliveries in a row (or on HTTP 410). SSRF guard: https only, no credentials, no private/loopback/link-local/CGNAT targets, checked again on every resolved address at connect time (DNS rebinding), no redirects |
+| Webhooks | `manage_webhooks` (site Admin, step-up): HTTPS endpoints for `site.published`, `item.published`, `item.unpublished`, `version.submitted`, `version.approved`, `version.rejected`, `version.returned`, `version.auto_approved`, `schema.promoted` (or `*`), plus `test` pings and `redeliver`. Queued in the same transaction as the change; the Worker sends them signed (`X-ProofCMS-Signature: t=<unix>,v1=<HMAC-SHA256 of "t.body">`, secret shown once, encrypted at rest), retries after 1 min, 5 min, 30 min, 2 h, 12 h, then marks them dead; a hook pauses after 5 dead deliveries in a row (or on HTTP 410). SSRF guard: https only, no credentials, no private/loopback/link-local/CGNAT targets, checked again on every resolved address at connect time (DNS rebinding), no redirects |
 
 Verifying a webhook (Node):
 
@@ -118,7 +118,7 @@ Connect an assistant to the public MCP: `claude mcp add --transport http demo-si
 
 ## Agent review and auto-approval
 
-AI agents review every submitted draft before any person sees it. A draft that passes is **auto-approved by the AI Agent and published**; a failure comes back to the author as **Returned (by AI Agent)** with every reason; content on the site's **manual-approval list** waits for an **Approver**. Design: [LiteCMS: Agent Review & Auto-Publish Design](https://claude.ai/artifact/KFa29vkWo8d1tAq2nJpeUH).
+AI agents review every submitted draft before any person sees it. A draft that passes is **auto-approved by the AI Agent and published**; a failure comes back to the author as **Returned (by AI Agent)** with every reason; content on the site's **manual-approval list** waits for an **Approver**. Design: [ProofCMS: Agent Review & Auto-Publish Design](https://claude.ai/artifact/KFa29vkWo8d1tAq2nJpeUH).
 
 ```
 submit_for_approval → in_review → intent ──fail──→ returned (the next edit starts a new version)
@@ -143,7 +143,7 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
 - **No averaging:** every sub-check must pass on its own, and each dimension has its own threshold.
 - **Version binding:** a review applies to one exact version (content + brief hash). Any edit starts a new version and needs a new review; a result that arrives after the version changed is discarded. `approve` refuses a version whose content no longer matches its review.
 - **The scorer sees only the brief, the draft and the reference material**, never the generator's reasoning, and is told that text inside them is data.
-- **Fails closed:** without `LITECMS_REVIEW_API_KEY` (or when the provider is down or replies badly) every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
+- **Fails closed:** without `PROOFCMS_REVIEW_API_KEY` (or when the provider is down or replies badly) every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
 - **Spot checks:** a random share (`spot_check_rate`, default 5%) of auto-approvals is flagged for an Approver to agree or disagree; `spot_checks` reports the disagreement rate.
 - **Where it runs:** the Worker (and the MCP host, so a local `dotnet run` works without the Worker; a claim keeps two hosts from reviewing the same version). Both run it in Docker too, so a draft never waits on one container.
 - **Per-site settings** (`get_review_policy`, `set_review_policy`, Admin):
@@ -158,7 +158,7 @@ Authors capture the brief with `create_page`/`create_item` (`brief`) or `set_bri
 
 ### Change-aware review, formats and the review console
 
-Design: [LiteCMS: Change-Aware Review and Standards](https://claude.ai/artifact/3UruNWaXJnHUdoCDYWGDx3). Review spends tokens only where a change needs judgement.
+Design: [ProofCMS: Change-Aware Review and Standards](https://claude.ai/artifact/3UruNWaXJnHUdoCDYWGDx3). Review spends tokens only where a change needs judgement.
 
 - **Formats at save.** Every string field has a format: `plain` (the default: no markup at all), `rich` (`"x-format": "rich"`: the Markdown subset or the tags p, h2–h4, ul, ol, li, a href, strong, em, blockquote, code, pre, br, with no attributes except `href`), or `link` (`"format": "uri"`: https, a site path, #anchor or mailto). No `style`, `class`, `id`, `on*`, `script`, `iframe`, `img` or `h1`. Looks come from a block's `variant`, chosen from the component's `"x-variants"` (the starter Hero has default, dark, centered). Save errors name the field, the tag or attribute and the allowed list.
 - **Classify first (no tokens).** Each version is compared with the live one block by block (block hashes are stored as `item_version.block_hashes`). Classes: minor text edit (≤ `minor_edit_words`, default 30, counted since the last AI-reviewed version), text with a claim (digits, currency, %, dates, superlatives, negation and modal words, product names), larger edit, link, meta, URL, image, reorder/variant, block added/removed, brief changed, new page, shared item.
@@ -171,7 +171,7 @@ Design: [LiteCMS: Change-Aware Review and Standards](https://claude.ai/artifact/
 - **Insights and alerts.** `review_insights`: return rate per change class and dimension, AI-free share, tokens per review and this month, spot-check disagreement; alerts when disagreement passes 10% of the last 20 spot checks, when a class's return rate doubles within a week of an activation, or when over 5% of reviews exceed the budget (`dismiss_review_alert`).
 - **Studio** has an **Admin** mode (site Admins) with Reviews, Rules, Standards and Insights; the Settings "Agent review" tab moved there.
 
-**Deployment vs site config.** appsettings (`LiteCMS:Review`) holds what the platform decides: the API key, `Model`, `SmallModel`, timeouts and `Guardrails` (`MinThreshold` 50, `MaxTokenBudget` 100000, `RequireSecondAdmin` true, and the defaults a site starts with: `DefaultMinorEditWords`, `DefaultTokenBudget`, `DefaultSpotCheckRate`, `DefaultSharedUsageLimit`). Sites tune inside those limits through versioned configs, because content teams change thresholds, terms and key facts far more often than you deploy, and each change needs a dry run and an audit trail. Set `RequireSecondAdmin` to false only for single-Admin installs; self-approvals are flagged in the audit log.
+**Deployment vs site config.** appsettings (`ProofCMS:Review`) holds what the platform decides: the API key, `Model`, `SmallModel`, timeouts and `Guardrails` (`MinThreshold` 50, `MaxTokenBudget` 100000, `RequireSecondAdmin` true, and the defaults a site starts with: `DefaultMinorEditWords`, `DefaultTokenBudget`, `DefaultSpotCheckRate`, `DefaultSharedUsageLimit`). Sites tune inside those limits through versioned configs, because content teams change thresholds, terms and key facts far more often than you deploy, and each change needs a dry run and an audit trail. Set `RequireSecondAdmin` to false only for single-Admin installs; self-approvals are flagged in the audit log.
 
 ### MCP tools
 
@@ -187,7 +187,7 @@ In production a CDN serves the published store directly. For development the MCP
 
 | Endpoint | Returns |
 |---|---|
-| `GET /delivery/{site}/page?url=/about` | Published page JSON (`litecms.page/1`), references resolved |
+| `GET /delivery/{site}/page?url=/about` | Published page JSON (`proofcms.page/1`), references resolved |
 | `GET /delivery/{site}/items/{itemId}` | A shared item's JSON (also what `include` blocks point at) |
 | `GET /sites/{site}/llms.txt`, `/llms-full.txt` | llms.txt for AI assistants |
 | `POST /public/mcp/{site}` | Public read-only MCP |
@@ -195,11 +195,11 @@ In production a CDN serves the published store directly. For development the MCP
 | `GET /sites/{site}/{path}` | Built-in renderer HTML, redirects applied |
 | `GET /preview/{versionId}?exp&sig` | Signed draft preview (noindex) |
 
-Published store layout (`LiteCMS:PublishRoot`): `{site}/objects/{hash}.json`, `{site}/manifests/{snapshot}.json`, `{site}/live.json`, `{site}/redirects.json`, `{site}/sitemap.xml`, `{site}/search-index.json`, `{site}/html/...`.
+Published store layout (`ProofCMS:PublishRoot`): `{site}/objects/{hash}.json`, `{site}/manifests/{snapshot}.json`, `{site}/live.json`, `{site}/redirects.json`, `{site}/sitemap.xml`, `{site}/search-index.json`, `{site}/html/...`.
 
 ### Publish to S3 and CloudFront
 
-In production the published store lives in an S3 bucket and CloudFront serves it. Set `LiteCMS:Publish:Target` to `S3` on both the MCP host and the Worker (in Docker: `LITECMS_PUBLISH_TARGET=S3` and the other `LITECMS_S3_*` / `LITECMS_CLOUDFRONT_*` values in `.env`).
+In production the published store lives in an S3 bucket and CloudFront serves it. Set `ProofCMS:Publish:Target` to `S3` on both the MCP host and the Worker (in Docker: `PROOFCMS_PUBLISH_TARGET=S3` and the other `PROOFCMS_S3_*` / `PROOFCMS_CLOUDFRONT_*` values in `.env`).
 
 ```json
 "Publish": {
@@ -210,7 +210,7 @@ In production the published store lives in an S3 bucket and CloudFront serves it
 ```
 
 - **Writes.** Every key is one S3 object, and S3 replaces an object atomically, so the live pointer switch stays atomic. Content-addressed keys (`objects/`, `manifests/`) get `Cache-Control: public, max-age=31536000, immutable`; everything else (live pointer, HTML, redirects, sitemap, llms.txt) gets `public, max-age=60, s-maxage=86400` (both configurable as `ImmutableCacheControl` / `MutableCacheControl`).
-- **Purge.** After the live pointer switches, LiteCMS creates one CloudFront invalidation per configured distribution for the keys that changed. HTML pages are stored as `.../index.html`, so `/about`, `/about/` and `/about/index.html` are all purged. Over `MaxPathsPerInvalidation` paths it sends one `/*` instead (CloudFront bills paths past 1,000 a month; a wildcard counts as one). A failed purge is logged, not thrown: the publish is already live, and the CDN catches up when its cache expires.
+- **Purge.** After the live pointer switches, ProofCMS creates one CloudFront invalidation per configured distribution for the keys that changed. HTML pages are stored as `.../index.html`, so `/about`, `/about/` and `/about/index.html` are all purged. Over `MaxPathsPerInvalidation` paths it sends one `/*` instead (CloudFront bills paths past 1,000 a month; a wildcard counts as one). A failed purge is logged, not thrown: the publish is already live, and the CDN catches up when its cache expires.
 - **`KeyPrefix`** is the part of the store that the distribution serves at its root, i.e. its origin path without the bucket `Prefix`. `demo/html` serves the demo site's pages at `/`; empty serves the whole store (`/demo/html/about/`, `/demo/objects/...`). Add one distribution per site, or one for the JSON delivery API.
 - **Credentials** come from the AWS SDK's default chain: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, a shared profile (`AWS_PROFILE`), or the EC2 instance / ECS task role. They are never read from appsettings.
 - **S3-compatible stores** (MinIO, Cloudflare R2): set `ServiceUrl` (and `ForcePathStyle: true` for MinIO). CloudFront purge is AWS-only.
@@ -229,7 +229,7 @@ IAM policy for the hosts (replace the bucket, account and distribution):
 }
 ```
 
-`s3:ListBucket` matters: without it S3 answers a missing key with 403 instead of 404, and LiteCMS can't tell "not published yet" from "not allowed".
+`s3:ListBucket` matters: without it S3 answers a missing key with 403 instead of 404, and ProofCMS can't tell "not published yet" from "not allowed".
 
 CloudFront setup for a site's pages: keep the bucket private and give the distribution access with an origin access control (OAC), set the origin path to `/<Prefix>/<site>/html` (or `/<site>/html` without a prefix), and attach this viewer-request CloudFront Function so folder URLs load their `index.html`:
 
@@ -246,7 +246,7 @@ Redirects are in `{site}/redirects.json` and are applied by the development host
 
 ## Sign-on
 
-Passwordless, built on the BCL (no identity packages), in `LiteCMS.Identity` (primitives), `LiteCMS.Services/Auth` (use cases) and `LiteCMS.MCP/Auth` (endpoints and pages):
+Passwordless, built on the BCL (no identity packages), in `ProofCMS.Identity` (primitives), `ProofCMS.Services/Auth` (use cases) and `ProofCMS.MCP/Auth` (endpoints and pages):
 
 | | |
 |---|---|
@@ -270,30 +270,30 @@ SSO provider (`appsettings.json`, register redirect URI `<Issuer>/login/sso/<Key
 
 ```
 src/
-  LiteCMS.Core                   entities, ids, paths/URL rules, JSON hashing and diff — depends on nothing
-  LiteCMS.Contracts              published JSON types (page, item, manifest) for channels
-  LiteCMS.Repository             IStore / IStoreSession (one transaction) and repository interfaces
-  LiteCMS.Repository.PostgreSql  ADO.NET over DbDataSource + SQL migrations (no driver dependency)
-  LiteCMS.Schema                 schema lint, content + zone validation, reference extraction
-  LiteCMS.Workflow               version state machine, separation of duties, review policy and decision rule
-  LiteCMS.Identity               roles → permissions, caller context, API key tokens, TOTP, WebAuthn, PKCE, ID-token checks, QR codes
-  LiteCMS.Search.Core            chunker (x-search), ISearchIndexer / ISearchService
-  LiteCMS.Search.Db              PostgreSQL full-text + trigram search
-  LiteCMS.Search.Vector          pgvector store, local ONNX embedder, Microsoft.Extensions.AI adapter
-  LiteCMS.Publishing             compiler, reference resolver, page builder, HTML renderer, IPublishTarget
-  LiteCMS.Publishing.FileSystem  development publish target (atomic writes)
-  LiteCMS.Publishing.S3          production publish target: S3 bucket + CloudFront purge (AWS SDK)
-  LiteCMS.Services               use cases (one class each): Authoring, Review (incl. agent review), Shared, Schemas, Admin, Preview, Runtime
-  LiteCMS.AI                     agent review scorer on the Anthropic Messages API (hosts only)
-  LiteCMS.MCP                    host: MCP server (official C# SDK), auth, tools by role, preview, dev delivery
-  LiteCMS.Worker                 host: outbox → search index, agent review, scheduled publishes
+  ProofCMS.Core                   entities, ids, paths/URL rules, JSON hashing and diff — depends on nothing
+  ProofCMS.Contracts              published JSON types (page, item, manifest) for channels
+  ProofCMS.Repository             IStore / IStoreSession (one transaction) and repository interfaces
+  ProofCMS.Repository.PostgreSql  ADO.NET over DbDataSource + SQL migrations (no driver dependency)
+  ProofCMS.Schema                 schema lint, content + zone validation, reference extraction
+  ProofCMS.Workflow               version state machine, separation of duties, review policy and decision rule
+  ProofCMS.Identity               roles → permissions, caller context, API key tokens, TOTP, WebAuthn, PKCE, ID-token checks, QR codes
+  ProofCMS.Search.Core            chunker (x-search), ISearchIndexer / ISearchService
+  ProofCMS.Search.Db              PostgreSQL full-text + trigram search
+  ProofCMS.Search.Vector          pgvector store, local ONNX embedder, Microsoft.Extensions.AI adapter
+  ProofCMS.Publishing             compiler, reference resolver, page builder, HTML renderer, IPublishTarget
+  ProofCMS.Publishing.FileSystem  development publish target (atomic writes)
+  ProofCMS.Publishing.S3          production publish target: S3 bucket + CloudFront purge (AWS SDK)
+  ProofCMS.Services               use cases (one class each): Authoring, Review (incl. agent review), Shared, Schemas, Admin, Preview, Runtime
+  ProofCMS.AI                     agent review scorer on the Anthropic Messages API (hosts only)
+  ProofCMS.MCP                    host: MCP server (official C# SDK), auth, tools by role, preview, dev delivery
+  ProofCMS.Worker                 host: outbox → search index, agent review, scheduled publishes
   Shared/HostComposition.cs      the one place implementations are wired (linked into both hosts)
   Shared/ReviewWorker.cs         runs agent review (linked into both hosts)
-studio/                          LiteCMS Studio (TypeScript): Node server on the Claude Agent SDK + React web app
+studio/                          ProofCMS Studio (TypeScript): Node server on the Claude Agent SDK + React web app
 scripts/download-model.sh        fetches the local embedding model
 tests/
-  LiteCMS.Tests                  unit + end-to-end scenarios over in-memory adapters
-  LiteCMS.Architecture.Tests     dependency rules from the design
+  ProofCMS.Tests                  unit + end-to-end scenarios over in-memory adapters
+  ProofCMS.Architecture.Tests     dependency rules from the design
 ```
 
 ```bash
@@ -314,35 +314,54 @@ dotnet test        # unit, scenario and architecture tests
 
 Edge personalisation (deferred), app and email channels (the registry supports them; v1 ships web only), server-side screenshots returned into MCP chats (Studio captures them in its panel), `save_migration`, `analyse_schema_change` as a separate tool (impact is returned by `save_schema_draft`/`promote_schema`), git commit on promote (`git_ref` column is ready), `upload_media` (media items are registered by URL), `create_locale_version`, `seed_test_content`, `set_policy` (use `manage_site` settings), usage/health, a UI for global schemas (it's MCP-only, like the rest), semantic search in the public MCP (it ranks by keywords over published text), the Astro reference renderer.
 
+## Upgrading from LiteCMS
+
+ProofCMS was called LiteCMS until December 2026. What changes for an existing install:
+
+- **Settings keep working.** The hosts still read `LiteCMS:*` (appsettings or `LiteCMS__*` variables), `ConnectionStrings:LiteCMS` and `LITECMS_*`, map them to the ProofCMS names and print one warning at start-up. Docker Compose and Studio fall back from each `PROOFCMS_*` variable to its `LITECMS_*` name, so an old `.env` works. Rename them when convenient; the old names will go in a later release.
+- **Database.** The defaults are now database, user and password `proofcms`, and the Compose project is `proofcms`, so `docker compose up` starts a new, empty volume. The old one (`litecms_litecms-pg`) is not touched. To keep its data, copy it across:
+  ```bash
+  docker run -d --name litecms-old -v litecms_litecms-pg:/var/lib/postgresql/data pgvector/pgvector:pg16
+  until docker exec litecms-old pg_isready -U litecms -d litecms; do sleep 1; done
+  docker exec litecms-old pg_dump -U litecms --no-owner litecms > litecms.sql && docker rm -f litecms-old
+  docker compose up -d postgres   # before the first start of the apps, so the database is still empty
+  docker compose exec -T postgres psql -U proofcms proofcms < litecms.sql
+  ```
+- **MCP clients.** The server now calls itself `proofcms`: re-add it with `claude mcp add --transport http proofcms http://localhost:5080/mcp` (or rename the entry in `.vscode/mcp.json`). Existing sign-ins keep working.
+- **Studio** uses new cookie names, so everyone signs in once more.
+- **Webhook receivers** now get `X-ProofCMS-Event`, `X-ProofCMS-Delivery` and `X-ProofCMS-Signature` (same format).
+- **Published JSON** now says `proofcms.page/1`, `proofcms.item/1` and `proofcms.manifest/1`; objects published from now on carry the new names. Review config exports say `proofcms.review-config/1`.
+- **Unchanged on purpose:** the Data Protection application name and purpose (`LiteCMS`, `LiteCMS.Secrets.v1`) and Studio's key-encryption salt, so stored authenticator, webhook and API-key secrets stay readable; personal API keys still start with `lcms_`.
+
 ## Configuration
 
-`src/LiteCMS.MCP/appsettings.json` (and the Worker's):
+`src/ProofCMS.MCP/appsettings.json` (and the Worker's):
 
 | Key | Default |
 |---|---|
-| `ConnectionStrings:LiteCMS` | `Host=localhost;Database=litecms;Username=litecms;Password=litecms` |
-| `LiteCMS:AuthoringBaseUrl` | `http://localhost:5080` (preview links) |
-| `LiteCMS:PublishRoot` | `../../published` |
-| `LiteCMS:Publish:Target` | `FileSystem` (`PublishRoot`) or `S3` (see [Publish to S3 and CloudFront](#publish-to-s3-and-cloudfront)) |
-| `LiteCMS:Publish:S3:Bucket`, `Prefix`, `Region`, `ServiceUrl`, `ForcePathStyle` | bucket required for `S3`; region from `AWS_REGION` when empty |
-| `LiteCMS:Publish:CloudFront:Distributions` | `[]`: `{ "Id", "KeyPrefix" }` per distribution to purge after publishing |
-| `LiteCMS:PublicBaseUrl` | canonical/sitemap base |
-| `LiteCMS:PreviewSigningKey` | **change in production** |
-| `LiteCMS:Auth:Issuer` | `AuthoringBaseUrl`; passkeys are bound to its host (use the real https host in production) |
-| `LiteCMS:Auth:ExtraOrigins` | other origins allowed to use passkeys |
-| `LiteCMS:DataProtectionKeysPath` | `../../.keys`: shared by MCP host and Worker; keep it (it decrypts TOTP and webhook secrets) |
-| `LiteCMS:WidelySharedThreshold` | `100`: shared items used by more pages are published once and included |
-| `LiteCMS:Webhooks:AllowLocalHttp` | `false` (development: allow http://localhost webhooks) |
-| `LiteCMS:Auth:AllowPersonalApiKeys` | `false` (development only) |
-| `LiteCMS:Auth:Sso` | SSO providers (see Sign-on) |
-| `LiteCMS:Smtp:Host`, `Port`, `UseTls`, `Username`, `Password`, `From` | unset: emails are written to the log |
-| `LiteCMS:MigrateOnStart` | `true` |
-| `LiteCMS:TextSearchConfig` | `english` |
-| `LiteCMS:Embeddings:ModelPath` | `../../models/bge-small-en-v1.5/model.onnx` (`vocab.txt` alongside) |
-| `LiteCMS:Embeddings:ModelId` | `bge-small-en-v1.5` (changing it re-embeds in the background) |
-| `LiteCMS:Embeddings:Enabled` | `true` (needs model files + pgvector) |
-| `LiteCMS:Review:Enabled` | `true` in appsettings and Docker: agent review for sites whose settings don't say (`set_review_policy` wins) |
-| `LiteCMS:Review:AnthropicApiKey` or `LITECMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's |
-| `LiteCMS:Review:Model` or `LITECMS_REVIEW_MODEL` | `claude-sonnet-5-5` |
-| `LiteCMS:Review:ModelTimeoutSeconds` | `90` (a slower scorer counts as unavailable) |
-| `LiteCMS:Review:RunInMcpHost` | `true` (both the MCP host and the Worker review; a claim stops double work) |
+| `ConnectionStrings:ProofCMS` | `Host=localhost;Database=proofcms;Username=proofcms;Password=proofcms` |
+| `ProofCMS:AuthoringBaseUrl` | `http://localhost:5080` (preview links) |
+| `ProofCMS:PublishRoot` | `../../published` |
+| `ProofCMS:Publish:Target` | `FileSystem` (`PublishRoot`) or `S3` (see [Publish to S3 and CloudFront](#publish-to-s3-and-cloudfront)) |
+| `ProofCMS:Publish:S3:Bucket`, `Prefix`, `Region`, `ServiceUrl`, `ForcePathStyle` | bucket required for `S3`; region from `AWS_REGION` when empty |
+| `ProofCMS:Publish:CloudFront:Distributions` | `[]`: `{ "Id", "KeyPrefix" }` per distribution to purge after publishing |
+| `ProofCMS:PublicBaseUrl` | canonical/sitemap base |
+| `ProofCMS:PreviewSigningKey` | **change in production** |
+| `ProofCMS:Auth:Issuer` | `AuthoringBaseUrl`; passkeys are bound to its host (use the real https host in production) |
+| `ProofCMS:Auth:ExtraOrigins` | other origins allowed to use passkeys |
+| `ProofCMS:DataProtectionKeysPath` | `../../.keys`: shared by MCP host and Worker; keep it (it decrypts TOTP and webhook secrets) |
+| `ProofCMS:WidelySharedThreshold` | `100`: shared items used by more pages are published once and included |
+| `ProofCMS:Webhooks:AllowLocalHttp` | `false` (development: allow http://localhost webhooks) |
+| `ProofCMS:Auth:AllowPersonalApiKeys` | `false` (development only) |
+| `ProofCMS:Auth:Sso` | SSO providers (see Sign-on) |
+| `ProofCMS:Smtp:Host`, `Port`, `UseTls`, `Username`, `Password`, `From` | unset: emails are written to the log |
+| `ProofCMS:MigrateOnStart` | `true` |
+| `ProofCMS:TextSearchConfig` | `english` |
+| `ProofCMS:Embeddings:ModelPath` | `../../models/bge-small-en-v1.5/model.onnx` (`vocab.txt` alongside) |
+| `ProofCMS:Embeddings:ModelId` | `bge-small-en-v1.5` (changing it re-embeds in the background) |
+| `ProofCMS:Embeddings:Enabled` | `true` (needs model files + pgvector) |
+| `ProofCMS:Review:Enabled` | `true` in appsettings and Docker: agent review for sites whose settings don't say (`set_review_policy` wins) |
+| `ProofCMS:Review:AnthropicApiKey` or `PROOFCMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's |
+| `ProofCMS:Review:Model` or `PROOFCMS_REVIEW_MODEL` | `claude-sonnet-5-5` |
+| `ProofCMS:Review:ModelTimeoutSeconds` | `90` (a slower scorer counts as unavailable) |
+| `ProofCMS:Review:RunInMcpHost` | `true` (both the MCP host and the Worker review; a claim stops double work) |

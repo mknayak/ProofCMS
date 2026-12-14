@@ -32,10 +32,10 @@ function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   return (
     <div className="center">
       <div className="card login">
-        <h1 className="brand">LiteCMS <b>Studio</b></h1>
-        <p className="muted">Sign in with your LiteCMS account: a passkey, your organisation's sign-in, or an email code with your authenticator app.</p>
+        <h1 className="brand">ProofCMS <b>Studio</b></h1>
+        <p className="muted">Sign in with your ProofCMS account: a passkey, your organisation's sign-in, or an email code with your authenticator app.</p>
         {error && <div className="error">{error}</div>}
-        <a className="btn pri" href="/api/oauth/start">Sign in with LiteCMS</a>
+        <a className="btn pri" href="/api/oauth/start">Sign in with ProofCMS</a>
         {apiKeyLogin && (
           <form onSubmit={submit}>
             <p className="muted">Development: or paste a personal API key.</p>
@@ -255,7 +255,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     else void startTask({ promptId: p.id, text: contextOnly(pointers) });
   };
 
-  /** Canvas and review buttons: one LiteCMS tool each, no model. */
+  /** Canvas and review buttons: one ProofCMS tool each, no model. */
   const act = async (action: string, body: Record<string, unknown>, done: string) => {
     try {
       await api("/api/actions", { body: { site, action, ...body } });
@@ -266,7 +266,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       const msg = (e as Error).message;
       if (/StepUpRequired/.test(msg)) {
         const cfg = await api<{ stepUpUrl: string }>("/api/auth-config").catch(() => null);
-        setNotice({ text: "Confirm it's you in LiteCMS, then press the button again.", stepUp: cfg?.stepUpUrl });
+        setNotice({ text: "Confirm it's you in ProofCMS, then press the button again.", stepUp: cfg?.stepUpUrl });
       } else setNotice({ text: msg, tone: "error" });
       return false;
     }
@@ -284,7 +284,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   return (
     <div className={`studio ${mode}`}>
       <header className="top">
-        <span className="brand">LiteCMS <b>Studio</b></span>
+        <span className="brand">ProofCMS <b>Studio</b></span>
         <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); }}>
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
@@ -347,7 +347,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       {notice && (
         <div className={`toast ${notice.tone ?? ""}`} role="status">
           {notice.text}
-          {notice.stepUp && <> <a href={`${notice.stepUp}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in LiteCMS</a></>}
+          {notice.stepUp && <> <a href={`${notice.stepUp}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in ProofCMS</a></>}
           <button className="x" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
         </div>
       )}
@@ -558,7 +558,7 @@ function Start({ prompts, siteName, onPrompt, onSend }: { prompts: Prompt[]; sit
   return (
     <div className="scrolly start">
       <h3>What do you want to work on?</h3>
-      <p className="muted">Describe it in your own words. LiteCMS works out where it lives.</p>
+      <p className="muted">Describe it in your own words. ProofCMS works out where it lives.</p>
       <div className="cards">
         {starters.map((p) => (
           <button key={p.id} className="card-btn" onClick={() => onPrompt(p)}><b>{p.title}</b><span>{firstLine(p.body.replace(/\{site\}/g, siteName).replace(/\{[a-z_]+\}/g, "…"))}</span></button>
@@ -612,7 +612,7 @@ function Chat({ items, busy, onConfirm, onSend }: { items: ChatItem[]; busy: boo
             <div key={n} className="confirm">
               <div><strong>Confirm it's you</strong> to {i.action.replace(/_/g, " ")}: publishing and admin changes need a passkey or authenticator check from the last 15 minutes.</div>
               <div className="actions">
-                <a className="btn pri" href={`${i.url}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in LiteCMS</a>
+                <a className="btn pri" href={`${i.url}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in ProofCMS</a>
                 <button className="btn ghost" onClick={() => onSend("Done, I confirmed it's me. Please try again.")}>I've confirmed, retry</button>
               </div>
             </div>
@@ -663,7 +663,7 @@ function Composer({ busy, hasTask, pointers, onSend, onDrop }: {
       )}
       <form className="row" onSubmit={submit}>
         <textarea value={text} aria-label="Message"
-          placeholder={pointers.some((p) => p.key.startsWith("block:")) ? "What should change in this block?" : hasTask ? "Reply…" : "Ask LiteCMS to create or change something…"}
+          placeholder={pointers.some((p) => p.key.startsWith("block:")) ? "What should change in this block?" : hasTask ? "Reply…" : "Ask ProofCMS to create or change something…"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(e); } }} rows={2} />
         <button className="btn pri" disabled={!text.trim() || busy}>Send</button>
@@ -808,7 +808,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
           )}
           {detail?.preview?.url && <a className="btn ghost" href={detail.preview.url} target="_blank" rel="noreferrer">Open preview ↗</a>}
           <span className="sp" />
-          <span className="meta hide-sm">Buttons call LiteCMS directly · no tokens</span>
+          <span className="meta hide-sm">Buttons call ProofCMS directly · no tokens</span>
         </div>
       )}
     </section>
@@ -827,7 +827,7 @@ function PickablePreview({ detail, selected, onPick, onReload }: {
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.data?.source !== "litecms-preview" || e.data?.kind !== "block") return;
+      if (e.source !== frame.current?.contentWindow || e.data?.source !== "proofcms-preview" || e.data?.kind !== "block") return;
       onPick(typeof e.data.block === "string" ? e.data.block : null, typeof e.data.include === "string" ? e.data.include : null, String(e.data.text ?? ""));
     };
     addEventListener("message", onMsg);
@@ -1091,7 +1091,7 @@ function verdictOf(status: ReviewStatus): { cls: string; title: string; text: st
     const unscored = r.dimensions.some((d) => d.error);
     const title = unscored ? "Not scored by AI · waiting for an Approver" : "Passed · waiting for an Approver";
     const fix = unscored && /no AI provider/i.test(r.reason ?? "")
-      ? " To turn AI review on, set LITECMS_REVIEW_API_KEY in LiteCMS's .env (the review key is separate from Studio's AI key) and restart the mcp and worker containers."
+      ? " To turn AI review on, set PROOFCMS_REVIEW_API_KEY in ProofCMS's .env (the review key is separate from Studio's AI key) and restart the mcp and worker containers."
       : "";
     return { cls: "v-await", title, text: `${r.reason ?? ""}.${fix}` };
   }

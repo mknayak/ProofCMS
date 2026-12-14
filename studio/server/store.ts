@@ -17,7 +17,7 @@ type Data = {
   appKey?: KeyRecord;
   siteKeys: Record<string, KeyRecord>;
   userKeys: Record<string, { enc: string; hint: string; at: string }>;
-  /** OAuth client ids Studio registered with LiteCMS, by "issuer|redirect_uri". Public clients: no secret. */
+  /** OAuth client ids Studio registered with ProofCMS, by "issuer|redirect_uri". Public clients: no secret. */
   oauthClients: Record<string, string>;
   defaultAllowance?: { tokens: number; setBy: string; at: string };
   allowances: Record<string, { tokens: number; setBy: string; at: string }>;

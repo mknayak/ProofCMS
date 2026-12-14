@@ -4,7 +4,7 @@ import { decrypt, encrypt } from "./crypto.js";
 import { clients } from "./store.js";
 
 /**
- * Studio as an OAuth 2.1 public client of LiteCMS: dynamic client registration, authorization code + PKCE (S256),
+ * Studio as an OAuth 2.1 public client of ProofCMS: dynamic client registration, authorization code + PKCE (S256),
  * refresh-token rotation. Tokens stay on the Studio server (encrypted in memory), never in the browser.
  * Access tokens last 30 minutes and are refreshed on demand; refresh stops 24 hours after sign-in, then the user signs in again.
  */
@@ -12,7 +12,7 @@ type Metadata = { issuer: string; authorization_endpoint: string; token_endpoint
 type TokenResponse = { access_token: string; refresh_token: string; expires_in: number };
 
 export class SignInExpired extends Error {
-  constructor() { super("Your LiteCMS sign-in has ended. Sign in again."); }
+  constructor() { super("Your ProofCMS sign-in has ended. Sign in again."); }
 }
 
 let metadata: Promise<Metadata> | undefined;
@@ -22,13 +22,13 @@ export const stepUpUrl = () => `${issuer()}/step-up`;
 
 async function meta(): Promise<Metadata> {
   metadata ??= fetch(serverUrl(`${issuer()}/.well-known/oauth-authorization-server`)).then(async (r) => {
-    if (!r.ok) throw new Error(`LiteCMS at ${issuer()} has no OAuth metadata (HTTP ${r.status}). Is it the sign-on build?`);
+    if (!r.ok) throw new Error(`ProofCMS at ${issuer()} has no OAuth metadata (HTTP ${r.status}). Is it the sign-on build?`);
     return (await r.json()) as Metadata;
   }).catch((e) => { metadata = undefined; throw e; });
   return metadata;
 }
 
-/** Registers Studio once per LiteCMS issuer and redirect URI (RFC 7591); the client id is kept in Studio's store. */
+/** Registers Studio once per ProofCMS issuer and redirect URI (RFC 7591); the client id is kept in Studio's store. */
 async function clientId(): Promise<string> {
   const key = `${issuer()}|${redirectUri()}`;
   const known = clients.get(key);
@@ -36,9 +36,9 @@ async function clientId(): Promise<string> {
   const m = await meta();
   const r = await fetch(serverUrl(m.registration_endpoint), {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: "LiteCMS Studio", redirect_uris: [redirectUri()], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" }),
+    body: JSON.stringify({ client_name: "ProofCMS Studio", redirect_uris: [redirectUri()], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" }),
   });
-  if (!r.ok) throw new Error(`LiteCMS refused client registration: ${await r.text()}`);
+  if (!r.ok) throw new Error(`ProofCMS refused client registration: ${await r.text()}`);
   const id = ((await r.json()) as { client_id: string }).client_id;
   clients.set(key, id);
   return id;
@@ -56,7 +56,7 @@ export async function startSignIn(browser: string): Promise<string> {
   pending.set(state, { verifier, browser, at: Date.now() });
   for (const [k, v] of pending) if (Date.now() - v.at > 10 * 60_000) pending.delete(k);
   const q = new URLSearchParams({
-    response_type: "code", client_id: await clientId(), redirect_uri: redirectUri(), scope: "litecms", state,
+    response_type: "code", client_id: await clientId(), redirect_uri: redirectUri(), scope: "proofcms", state,
     code_challenge: b64url(createHash("sha256").update(verifier).digest()), code_challenge_method: "S256", resource: config.mcpUrl,
   });
   return `${m.authorization_endpoint}?${q}`;

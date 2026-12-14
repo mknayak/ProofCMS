@@ -1,8 +1,8 @@
 {
-  "name": "litecms-studio",
+  "name": "proofcms-studio",
   "version": "0.1.0",
   "private": true,
-  "description": "LiteCMS Studio: a thin chat-first web app for authors and approvers, built on the Claude Agent SDK. It is an MCP client of LiteCMS.MCP.",
+  "description": "ProofCMS Studio: a thin chat-first web app for authors and approvers, built on the Claude Agent SDK. It is an MCP client of ProofCMS.MCP.",
   "type": "module",
   "scripts": {
     "dev": "concurrently -n server,web \"tsx watch server/index.ts\" \"vite --config web/vite.config.ts\"",

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ProofCMS.Services/ProofCMS.Services.csproj" />
+    <ProjectReference Include="../../src/ProofCMS.AI/ProofCMS.AI.csproj" />
+    <ProjectReference Include="../../src/ProofCMS.Publishing.S3/ProofCMS.Publishing.S3.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../src/Shared/LegacySettings.cs" Link="LegacySettings.cs" />
+  </ItemGroup>
+</Project>

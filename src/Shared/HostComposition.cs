@@ -1,35 +1,35 @@
 using System.Data.Common;
-using LiteCMS.Core;
-using LiteCMS.Publishing;
-using LiteCMS.Publishing.FileSystem;
-using LiteCMS.Publishing.S3;
-using LiteCMS.Repository;
-using LiteCMS.Repository.PostgreSql;
-using LiteCMS.Search;
-using LiteCMS.Search.Db;
-using LiteCMS.Search.Vector;
-using LiteCMS.Services;
-using LiteCMS.Services.Auth;
+using ProofCMS.Core;
+using ProofCMS.Publishing;
+using ProofCMS.Publishing.FileSystem;
+using ProofCMS.Publishing.S3;
+using ProofCMS.Repository;
+using ProofCMS.Repository.PostgreSql;
+using ProofCMS.Search;
+using ProofCMS.Search.Db;
+using ProofCMS.Search.Vector;
+using ProofCMS.Services;
+using ProofCMS.Services.Auth;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
-namespace LiteCMS.Hosting;
+namespace ProofCMS.Hosting;
 
 /// <summary>
 /// The one place implementations are chosen (hosts only, per the dependency rules):
 /// PostgreSQL store and search, publish target (file system or S3 + CloudFront), publish compiler.
-/// Shared by LiteCMS.MCP and LiteCMS.Worker (linked source file).
+/// Shared by ProofCMS.MCP and ProofCMS.Worker (linked source file).
 /// </summary>
 public static class HostComposition
 {
-    public static IServiceCollection AddLiteCms(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddProofCms(this IServiceCollection services, IConfiguration config)
     {
-        var connectionString = config.GetConnectionString("LiteCMS")
-            ?? throw new InvalidOperationException("Set ConnectionStrings:LiteCMS (appsettings.json or LITECMS__ env).");
-        var section = config.GetSection("LiteCMS");
+        var connectionString = config.GetConnectionString("ProofCMS")
+            ?? throw new InvalidOperationException("Set ConnectionStrings:ProofCMS (appsettings.json or PROOFCMS__ env).");
+        var section = config.GetSection("ProofCMS");
         var cms = new CmsOptions
         {
             AuthoringBaseUrl = section["AuthoringBaseUrl"] ?? "http://localhost:5080",
@@ -45,7 +45,7 @@ public static class HostComposition
         // Platform guardrails and defaults: deployment config, not per-site settings. Sites tune inside them via versioned review configs.
         var g = section.GetSection("Review:Guardrails");
         int GI(string k, int d) => int.TryParse(g[k], out var v) ? v : d;
-        cms.ReviewGuardrails = new LiteCMS.Workflow.ReviewGuardrails(
+        cms.ReviewGuardrails = new ProofCMS.Workflow.ReviewGuardrails(
             MinThreshold: GI("MinThreshold", 50), MaxTokenBudget: GI("MaxTokenBudget", 100_000),
             RequireSecondAdmin: !string.Equals(g["RequireSecondAdmin"], "false", StringComparison.OrdinalIgnoreCase),
             DefaultMinorEditWords: GI("DefaultMinorEditWords", 30), DefaultTokenBudget: GI("DefaultTokenBudget", 15_000),
@@ -54,13 +54,13 @@ public static class HostComposition
         // The organisation's key for review scoring (not a Studio user's key). Without one, review fails closed: drafts go to an Approver.
         // An empty value (e.g. compose passing an unset variable) means "not set", so the next source is tried.
         static string? Set(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-        var reviewKey = Set(section["Review:AnthropicApiKey"]) ?? Set(config["LITECMS_REVIEW_API_KEY"]) ?? Set(config["STUDIO_ANTHROPIC_API_KEY"]);
-        var anthropic = new LiteCMS.AI.AnthropicOptions
+        var reviewKey = Set(section["Review:AnthropicApiKey"]) ?? Set(config["PROOFCMS_REVIEW_API_KEY"]) ?? Set(config["STUDIO_ANTHROPIC_API_KEY"]);
+        var anthropic = new ProofCMS.AI.AnthropicOptions
         {
             ApiKey = reviewKey ?? "",
-            Model = section["Review:Model"] ?? config["LITECMS_REVIEW_MODEL"] ?? "claude-sonnet-5-5",
+            Model = section["Review:Model"] ?? config["PROOFCMS_REVIEW_MODEL"] ?? "claude-sonnet-5-5",
             // Small model for brand and terminology judgement; empty = the main model for everything.
-            SmallModel = section["Review:SmallModel"] ?? config["LITECMS_REVIEW_SMALL_MODEL"] ?? "",
+            SmallModel = section["Review:SmallModel"] ?? config["PROOFCMS_REVIEW_SMALL_MODEL"] ?? "",
             BaseUrl = section["Review:AnthropicBaseUrl"] ?? "https://api.anthropic.com",
         };
         var publishing = new PublishingOptions
@@ -102,6 +102,8 @@ public static class HostComposition
         services.AddSingleton<IPublisher>(sp => sp.GetRequiredService<PublishCompiler>());
         // Recoverable secrets (TOTP, webhook signing keys) are encrypted with Data Protection. MCP host and Worker share the keys.
         var keysPath = section["DataProtectionKeysPath"] ?? section["Auth:DataProtectionKeysPath"] ?? Path.Combine(AppContext.BaseDirectory, "keys");
+        // Keep the pre-rename application name: Data Protection isolates keys by it, so changing it would make
+        // every stored TOTP and webhook secret unreadable.
         services.AddDataProtection().SetApplicationName("LiteCMS").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
         services.AddSingleton(sp =>
@@ -109,7 +111,7 @@ public static class HostComposition
             var ctx = ActivatorUtilities.CreateInstance<CmsContext>(sp);
             ctx.Secrets = sp.GetRequiredService<ISecretProtector>();
             if (!string.IsNullOrWhiteSpace(anthropic.ApiKey))
-                ctx.ReviewModel = new LiteCMS.AI.AnthropicReviewModel(new HttpClient { Timeout = TimeSpan.FromSeconds(120) }, anthropic);
+                ctx.ReviewModel = new ProofCMS.AI.AnthropicReviewModel(new HttpClient { Timeout = TimeSpan.FromSeconds(120) }, anthropic);
             return ctx;
         });
         services.AddSingleton<Authenticator>();
@@ -118,14 +120,14 @@ public static class HostComposition
 
         // Use cases: one class per use case, all stateless over CmsContext.
         foreach (var type in typeof(CmsContext).Assembly.GetExportedTypes())
-            if (type is { IsClass: true, IsAbstract: false } && type.Namespace?.StartsWith("LiteCMS.Services", StringComparison.Ordinal) == true
+            if (type is { IsClass: true, IsAbstract: false } && type.Namespace?.StartsWith("ProofCMS.Services", StringComparison.Ordinal) == true
                 && type.GetConstructors().Any(c => c.GetParameters() is [{ ParameterType: var p }] && p == typeof(CmsContext)))
                 services.AddSingleton(type);
         return services;
     }
 
     /// <summary>
-    /// The published store: <c>LiteCMS:Publish:Target</c> = <c>FileSystem</c> (default, development) or <c>S3</c>
+    /// The published store: <c>ProofCMS:Publish:Target</c> = <c>FileSystem</c> (default, development) or <c>S3</c>
     /// (production: S3 bucket, optional CloudFront purge). AWS credentials come from the SDK's default chain
     /// (environment, shared profile, or the instance/task role), never from appsettings.
     /// </summary>
@@ -138,7 +140,7 @@ public static class HostComposition
             return;
         }
         if (!string.Equals(kind, "S3", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"LiteCMS:Publish:Target must be FileSystem or S3, not '{kind}'.");
+            throw new InvalidOperationException($"ProofCMS:Publish:Target must be FileSystem or S3, not '{kind}'.");
 
         var s3Options = section.GetSection("Publish:S3").Get<S3PublishOptions>() ?? new S3PublishOptions();
         var cdnOptions = section.GetSection("Publish:CloudFront").Get<CloudFrontOptions>() ?? new CloudFrontOptions();
@@ -155,7 +157,7 @@ public static class HostComposition
                 // CloudFront is a global service; its API lives in us-east-1.
                 ? new CloudFrontPurger(new Amazon.CloudFront.AmazonCloudFrontClient(Amazon.RegionEndpoint.USEast1), cdnOptions)
                 : null;
-            var log = sp.GetService<ILoggerFactory>()?.CreateLogger("LiteCMS.Publishing.S3");
+            var log = sp.GetService<ILoggerFactory>()?.CreateLogger("ProofCMS.Publishing.S3");
             return new S3PublishTarget(sp.GetRequiredService<Amazon.S3.IAmazonS3>(), s3Options, purger,
                 e => log?.LogWarning(e, "CDN purge failed after publish; the CDN serves the old copy until its cache expires."));
         });
@@ -164,6 +166,7 @@ public static class HostComposition
 
 public sealed class DataProtectionSecretProtector(IDataProtectionProvider provider) : ISecretProtector
 {
+    // Pre-rename purpose string, kept on purpose: secrets protected under it must stay readable.
     private readonly IDataProtector _p = provider.CreateProtector("LiteCMS.Secrets.v1");
     public string Protect(byte[] secret) => Convert.ToBase64String(_p.Protect(secret));
     public byte[] Unprotect(string protectedSecret) => _p.Unprotect(Convert.FromBase64String(protectedSecret));

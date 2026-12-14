@@ -6,7 +6,7 @@ import { query, type Query, type SDKMessage, type SDKUserMessage, type Permissio
 import { config } from "./config.js";
 import { newId } from "./crypto.js";
 import { stepUpUrl, type TokenSource } from "./auth.js";
-import { LiteCms, STUDIO_AGENT, type ToolInfo } from "./litecms.js";
+import { ProofCms, STUDIO_AGENT, type ToolInfo } from "./proofcms.js";
 import type { ChatLine } from "./store.js";
 
 /**
@@ -34,7 +34,7 @@ export type TaskEvent =
   | { type: "bound"; item: string }
   | { type: "closed" };
 
-const SERVER = "litecms";
+const SERVER = "proofcms";
 const PREFIX = `mcp__${SERVER}__`;
 
 /** A simple async queue that feeds user messages into one long-running agent session (streaming input). */
@@ -74,8 +74,8 @@ export type TaskOptions = {
   site: string;
   roles: string[];
   anthropicKey: string;
-  liteCms: LiteCms;
-  /** The signed-in user's LiteCMS credential. The agent reaches LiteCMS through Studio's per-task proxy, which adds fresh tokens. */
+  proofCms: ProofCms;
+  /** The signed-in user's ProofCMS credential. The agent reaches ProofCMS through Studio's per-task proxy, which adds fresh tokens. */
   auth: TokenSource;
   /** The page (or item) this chat is about; null for a general question until it leads to one. */
   item: string | null;
@@ -90,12 +90,12 @@ export type TaskOptions = {
 
 /**
  * One chat per task, and one task per page: opening another page starts a fresh task (the old transcript is saved, not resent).
- * The agent sees only LiteCMS tools (built-in shell/file tools are off). Read-only tools and draft edits run without asking;
+ * The agent sees only ProofCMS tools (built-in shell/file tools are off). Read-only tools and draft edits run without asking;
  * submitting, moves, publishing and edits to shared items wait for the user's button click (no model round-trip).
  */
 export class Task {
   readonly id = newId("task");
-  /** Bearer secret for this task's MCP proxy (the agent never holds a LiteCMS token). */
+  /** Bearer secret for this task's MCP proxy (the agent never holds a ProofCMS token). */
   readonly proxySecret = randomBytes(32).toString("base64url");
   readonly createdAt = Date.now();
   lastActivity = Date.now();
@@ -121,9 +121,9 @@ export class Task {
   get userId() { return this.opts.userId; }
 
   async start(firstMessage: string) {
-    const tools: ToolInfo[] = await this.opts.liteCms.listTools();
+    const tools: ToolInfo[] = await this.opts.proofCms.listTools();
     this.readOnly = new Set(tools.filter((t) => t.readOnly).map((t) => PREFIX + t.name));
-    const cwd = join(tmpdir(), "litecms-studio", this.id);
+    const cwd = join(tmpdir(), "proofcms-studio", this.id);
     mkdirSync(cwd, { recursive: true });
 
     this.run = query({
@@ -136,7 +136,7 @@ export class Task {
           [SERVER]: { type: "http", url: `http://127.0.0.1:${config.port}/mcp-proxy/${this.id}`, headers: { Authorization: `Bearer ${this.proxySecret}` } },
         },
         strictMcpConfig: true,
-        tools: [], // no shell, file or web tools: only mcp__litecms__*
+        tools: [], // no shell, file or web tools: only mcp__proofcms__*
         // Read-only tools are allowed inside canUseTool (not via allowedTools) so every call passes one gate.
         canUseTool: (name, input, { signal }) => this.canUseTool(name, input, signal),
         settingSources: [],
@@ -185,7 +185,7 @@ export class Task {
     for (const [id, r] of this.pending) { r(false, "Task closed"); this.pending.delete(id); }
     this.queue.close();
     this.run?.close();
-    void this.opts.liteCms.close();
+    void this.opts.proofCms.close();
     this.emit({ type: "closed" });
   }
 
@@ -237,7 +237,7 @@ export class Task {
     if (ref.startsWith("/data/")) return ref;
     if (!ref.startsWith("itm_")) return null;
     if (!this.paths.has(ref)) {
-      const d = await this.opts.liteCms.call<any>("get_item", { item: ref, site: this.opts.site }).catch(() => null);
+      const d = await this.opts.proofCms.call<any>("get_item", { item: ref, site: this.opts.site }).catch(() => null);
       this.paths.set(ref, String(d?.item?.path ?? ""));
     }
     const path = this.paths.get(ref)!;
@@ -245,7 +245,7 @@ export class Task {
   }
 
   private async canUseTool(name: string, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> {
-    if (!name.startsWith(PREFIX)) return { behavior: "deny", message: "Studio only allows LiteCMS tools." };
+    if (!name.startsWith(PREFIX)) return { behavior: "deny", message: "Studio only allows ProofCMS tools." };
     if (this.readOnly.has(name) || input.dry_run === true) return { behavior: "allow", updatedInput: input };
     const tool = name.slice(PREFIX.length);
     const shared = APPLY_WITHOUT_ASKING.has(tool) && tool !== "create_item" ? await this.targetsShared(input) : null;
@@ -328,7 +328,7 @@ export class Task {
     }
   }
 
-  /** Fills the side panel with direct LiteCMS calls, so previews, diffs and checks never enter the model's context. */
+  /** Fills the side panel with direct ProofCMS calls, so previews, diffs and checks never enter the model's context. */
   private async updatePanel(tool: string, input: Record<string, unknown>, resultText: string) {
     let result: Record<string, any> = {};
     try { result = JSON.parse(resultText); } catch { return; }
@@ -342,7 +342,7 @@ export class Task {
     if (target && this.opts.item && target !== this.opts.item && !writes.includes(tool) && !target.startsWith("ver_")) return;
     const reviews = ["review_submission", "get_item", "check_draft", "get_preview", "get_review"];
     if (!target || (!writes.includes(tool) && !reviews.includes(tool))) return;
-    const lc = this.opts.liteCms;
+    const lc = this.opts.proofCms;
     const site = typeof input.site === "string" ? input.site : this.opts.site;
     try {
       // Tell the canvas which item this was about, so it opens (or reloads) it next to the chat.
@@ -364,8 +364,8 @@ export class Task {
 
 function systemPrompt(o: TaskOptions): string {
   return [
-    `You are LiteCMS Studio, helping ${o.userName} work on the site "${o.site}". Their roles on this site: ${o.roles.join(", ") || "none"}.`,
-    "You can only use the LiteCMS tools. LiteCMS has no other authoring UI: everything happens through you.",
+    `You are ProofCMS Studio, helping ${o.userName} work on the site "${o.site}". Their roles on this site: ${o.roles.join(", ") || "none"}.`,
+    "You can only use the ProofCMS tools. ProofCMS has no other authoring UI: everything happens through you.",
     "For a new request, first decide whether it is a page (has a URL) or reusable content. For pages, propose URL, title and description with propose_page and confirm them before create_page.",
     "Search (search_content, find_similar) before creating; reuse shared items by reference.",
     "Every page or item needs a brief (audience, purpose, key points, call to action, approved sources): fill it from the conversation with the brief argument of create_page/create_item or with set_brief, and ask only for what's missing. AI review scores the draft against it.",

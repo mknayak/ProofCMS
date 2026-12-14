@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.Publishing.S3</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="AWSSDK.CloudFront" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+    <ProjectReference Include="../ProofCMS.Publishing/ProofCMS.Publishing.csproj" />
+  </ItemGroup>
+</Project>

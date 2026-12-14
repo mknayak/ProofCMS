@@ -1,8 +1,8 @@
-using LiteCMS.Services.Review;
+using ProofCMS.Services.Review;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace LiteCMS.Hosting;
+namespace ProofCMS.Hosting;
 
 /// <summary>
 /// Runs agent review on submitted drafts. Polls every 2 seconds while there is work and backs off when idle.

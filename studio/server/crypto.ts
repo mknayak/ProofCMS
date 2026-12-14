@@ -3,6 +3,7 @@ import { config } from "./config.js";
 
 // Keys are encrypted at rest with AES-256-GCM. The data key is derived from STUDIO_SECRET;
 // in production put STUDIO_SECRET in a secret manager / KMS.
+// The salt keeps its pre-rename value: changing it would make every stored key unreadable.
 const key = scryptSync(config.secret, "litecms-studio/v1", 32);
 
 export function encrypt(plain: string): string {

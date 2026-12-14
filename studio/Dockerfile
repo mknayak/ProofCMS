@@ -1,4 +1,4 @@
-# LiteCMS Studio: builds the server (tsc) and web app (Vite), then runs on Node 22 without dev dependencies.
+# ProofCMS Studio: builds the server (tsc) and web app (Vite), then runs on Node 22 without dev dependencies.
 # Used by ../docker-compose.yml (profile "apps"); build context is this folder.
 
 FROM node:22-bookworm-slim AS build

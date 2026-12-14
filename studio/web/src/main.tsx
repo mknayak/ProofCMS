@@ -18,7 +18,7 @@ class ErrorScreen extends Component<{ children: ReactNode }, { error: Error | nu
       <div className="center">
         <div className="card" style={{ maxWidth: 720 }}>
           <h2>Something went wrong in Studio</h2>
-          <p>Reload to continue; your drafts are saved in LiteCMS. If it happens again, send this to your admin:</p>
+          <p>Reload to continue; your drafts are saved in ProofCMS. If it happens again, send this to your admin:</p>
           <pre className="small" style={{ whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto" }}>{`${error.name}: ${error.message}\n${(error.stack ?? "").split("\n").slice(1, 6).join("\n")}${info ? `\n\nIn:${info.split("\n").slice(0, 8).join("\n")}` : ""}`}</pre>
           <button onClick={() => location.reload()}>Reload</button>
         </div>

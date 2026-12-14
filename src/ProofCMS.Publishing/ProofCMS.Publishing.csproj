@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.Publishing</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+    <ProjectReference Include="../ProofCMS.Repository/ProofCMS.Repository.csproj" />
+    <ProjectReference Include="../ProofCMS.Schema/ProofCMS.Schema.csproj" />
+    <ProjectReference Include="../ProofCMS.Contracts/ProofCMS.Contracts.csproj" />
+  </ItemGroup>
+</Project>

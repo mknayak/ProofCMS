@@ -8,6 +8,6 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <Company>TechWayFit</Company>
-    <Product>LiteCMS</Product>
+    <Product>ProofCMS</Product>
   </PropertyGroup>
 </Project>

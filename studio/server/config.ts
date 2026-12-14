@@ -15,14 +15,19 @@ function num(name: string, fallback: number): number {
   return Number.isFinite(v) && v > 0 ? v : fallback;
 }
 
+/** Reads a PROOFCMS_* variable, falling back to its pre-rename LITECMS_* name. */
+function env(name: string): string | undefined {
+  return process.env[`PROOFCMS_${name}`] || process.env[`LITECMS_${name}`] || undefined;
+}
+
 export const config = {
-  /** LiteCMS as browsers reach it: sign-in, step-up and preview links, and the token audience. */
-  mcpUrl: process.env.LITECMS_MCP_URL ?? "http://localhost:5080/mcp",
+  /** ProofCMS as browsers reach it: sign-in, step-up and preview links, and the token audience. */
+  mcpUrl: env("MCP_URL") ?? "http://localhost:5080/mcp",
   /**
-   * Optional: where Studio's own server reaches LiteCMS when that differs from the browser address,
+   * Optional: where Studio's own server reaches ProofCMS when that differs from the browser address,
    * e.g. http://mcp:5080 inside Docker Compose. Only the origin is used; paths stay the same.
    */
-  internalUrl: (process.env.LITECMS_INTERNAL_URL ?? "").replace(/\/$/, ""),
+  internalUrl: (env("INTERNAL_URL") ?? "").replace(/\/$/, ""),
   secret: process.env.STUDIO_SECRET ?? "",
   port: num("PORT", 5090),
   model: process.env.STUDIO_MODEL ?? "claude-sonnet-5-5",
@@ -36,13 +41,13 @@ export const config = {
   webDist: resolve(process.cwd(), "dist/web"),
   /** Where browsers reach Studio (the OAuth redirect goes to <publicUrl>/api/oauth/callback). In dev with Vite: http://localhost:5173. */
   publicUrl: (process.env.STUDIO_PUBLIC_URL ?? `http://localhost:${num("PORT", 5090)}`).replace(/\/$/, ""),
-  /** Development fallback: sign in by pasting a personal API key (LiteCMS must allow personal keys too). */
+  /** Development fallback: sign in by pasting a personal API key (ProofCMS must allow personal keys too). */
   allowApiKey: /^(1|true|yes)$/i.test(process.env.STUDIO_ALLOW_API_KEY ?? ""),
-  /** Sessions end after this much inactivity (and always when the LiteCMS sign-in ends, 24 hours after login). */
+  /** Sessions end after this much inactivity (and always when the ProofCMS sign-in ends, 24 hours after login). */
   sessionIdleMs: 12 * 60 * 60 * 1000,
 };
 
-/** Rewrites a LiteCMS URL (from config or OAuth metadata) to the address Studio's server should call. */
+/** Rewrites a ProofCMS URL (from config or OAuth metadata) to the address Studio's server should call. */
 export function serverUrl(url: string | URL): string {
   const u = String(url);
   if (!config.internalUrl) return u;
@@ -51,7 +56,7 @@ export function serverUrl(url: string | URL): string {
 }
 
 if (config.internalUrl && !/^https?:\/\/[^/]+/.test(config.internalUrl)) {
-  console.error("LITECMS_INTERNAL_URL must be an http(s) origin, e.g. http://mcp:5080.");
+  console.error("PROOFCMS_INTERNAL_URL must be an http(s) origin, e.g. http://mcp:5080.");
   process.exit(1);
 }
 
