@@ -9,7 +9,6 @@ using LiteCMS.MCP.Auth;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using LiteCMS.Publishing;
-using LiteCMS.Publishing.FileSystem;
 using LiteCMS.Repository.PostgreSql;
 using LiteCMS.Services;
 using ModelContextProtocol.Server;
@@ -196,7 +195,7 @@ app.MapGet("/preview/{versionId}/json", async (string versionId, long exp, strin
 });
 
 // ---- Development delivery plane. In production a CDN serves the published store directly.
-var target = app.Services.GetRequiredService<FileSystemPublishTarget>();
+var target = app.Services.GetRequiredService<IPublishTarget>();
 async Task<Manifest?> LiveManifest(string site, CancellationToken ct) =>
     await app.Services.GetRequiredService<PublishCompiler>().ReadLiveManifestAsync(site, ct);
 

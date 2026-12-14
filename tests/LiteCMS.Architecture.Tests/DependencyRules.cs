@@ -10,7 +10,7 @@ public class DependencyRules
     [
         "LiteCMS.Core", "LiteCMS.Contracts", "LiteCMS.Repository", "LiteCMS.Schema", "LiteCMS.Workflow", "LiteCMS.Identity",
         "LiteCMS.Search.Core", "LiteCMS.Publishing", "LiteCMS.Services", "LiteCMS.Repository.PostgreSql", "LiteCMS.Search.Db",
-        "LiteCMS.Publishing.FileSystem",
+        "LiteCMS.Publishing.FileSystem", "LiteCMS.Publishing.S3",
     ];
 
     private static HashSet<string> RefsOf(string assembly) =>
@@ -37,6 +37,7 @@ public class DependencyRules
         Assert.DoesNotContain("LiteCMS.Repository.PostgreSql", refs);
         Assert.DoesNotContain("LiteCMS.Search.Db", refs);
         Assert.DoesNotContain("LiteCMS.Publishing.FileSystem", refs);
+        Assert.DoesNotContain("LiteCMS.Publishing.S3", refs);
     }
 
     [Fact]
@@ -67,6 +68,13 @@ public class DependencyRules
         if (!File.Exists(path)) return;
         var refs = Assembly.LoadFrom(path).GetReferencedAssemblies().Select(a => a.Name!).ToList();
         Assert.DoesNotContain(refs, r => r.StartsWith("Npgsql") || r.StartsWith("ModelContextProtocol") || r == "LiteCMS.Repository.PostgreSql");
+    }
+
+    [Fact]
+    public void Publish_targets_depend_only_on_core_and_publishing()
+    {
+        foreach (var a in new[] { "LiteCMS.Publishing.FileSystem", "LiteCMS.Publishing.S3" })
+            Assert.True(RefsOf(a).IsSubsetOf(["LiteCMS.Core", "LiteCMS.Publishing"]), $"{a} → {string.Join(", ", RefsOf(a))}");
     }
 
     [Fact]

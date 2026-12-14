@@ -197,6 +197,53 @@ In production a CDN serves the published store directly. For development the MCP
 
 Published store layout (`LiteCMS:PublishRoot`): `{site}/objects/{hash}.json`, `{site}/manifests/{snapshot}.json`, `{site}/live.json`, `{site}/redirects.json`, `{site}/sitemap.xml`, `{site}/search-index.json`, `{site}/html/...`.
 
+### Publish to S3 and CloudFront
+
+In production the published store lives in an S3 bucket and CloudFront serves it. Set `LiteCMS:Publish:Target` to `S3` on both the MCP host and the Worker (in Docker: `LITECMS_PUBLISH_TARGET=S3` and the other `LITECMS_S3_*` / `LITECMS_CLOUDFRONT_*` values in `.env`).
+
+```json
+"Publish": {
+  "Target": "S3",
+  "S3": { "Bucket": "my-site-published", "Prefix": "", "Region": "ap-southeast-1" },
+  "CloudFront": { "Distributions": [ { "Id": "E2ABCDEF123456", "KeyPrefix": "demo/html" } ], "MaxPathsPerInvalidation": 50 }
+}
+```
+
+- **Writes.** Every key is one S3 object, and S3 replaces an object atomically, so the live pointer switch stays atomic. Content-addressed keys (`objects/`, `manifests/`) get `Cache-Control: public, max-age=31536000, immutable`; everything else (live pointer, HTML, redirects, sitemap, llms.txt) gets `public, max-age=60, s-maxage=86400` (both configurable as `ImmutableCacheControl` / `MutableCacheControl`).
+- **Purge.** After the live pointer switches, LiteCMS creates one CloudFront invalidation per configured distribution for the keys that changed. HTML pages are stored as `.../index.html`, so `/about`, `/about/` and `/about/index.html` are all purged. Over `MaxPathsPerInvalidation` paths it sends one `/*` instead (CloudFront bills paths past 1,000 a month; a wildcard counts as one). A failed purge is logged, not thrown: the publish is already live, and the CDN catches up when its cache expires.
+- **`KeyPrefix`** is the part of the store that the distribution serves at its root, i.e. its origin path without the bucket `Prefix`. `demo/html` serves the demo site's pages at `/`; empty serves the whole store (`/demo/html/about/`, `/demo/objects/...`). Add one distribution per site, or one for the JSON delivery API.
+- **Credentials** come from the AWS SDK's default chain: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, a shared profile (`AWS_PROFILE`), or the EC2 instance / ECS task role. They are never read from appsettings.
+- **S3-compatible stores** (MinIO, Cloudflare R2): set `ServiceUrl` (and `ForcePathStyle: true` for MinIO). CloudFront purge is AWS-only.
+- **Development delivery** (`/sites/...`, `/delivery/...`) reads through the same target, so it works against the bucket too.
+
+IAM policy for the hosts (replace the bucket, account and distribution):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::my-site-published/*" },
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::my-site-published" },
+    { "Effect": "Allow", "Action": "cloudfront:CreateInvalidation", "Resource": "arn:aws:cloudfront::123456789012:distribution/E2ABCDEF123456" }
+  ]
+}
+```
+
+`s3:ListBucket` matters: without it S3 answers a missing key with 403 instead of 404, and LiteCMS can't tell "not published yet" from "not allowed".
+
+CloudFront setup for a site's pages: keep the bucket private and give the distribution access with an origin access control (OAC), set the origin path to `/<Prefix>/<site>/html` (or `/<site>/html` without a prefix), and attach this viewer-request CloudFront Function so folder URLs load their `index.html`:
+
+```js
+function handler(event) {
+  var r = event.request;
+  if (r.uri.endsWith('/')) r.uri += 'index.html';
+  else if (!r.uri.split('/').pop().includes('.')) r.uri += '/index.html';
+  return r;
+}
+```
+
+Redirects are in `{site}/redirects.json` and are applied by the development host only; at the edge, apply them with CloudFront Functions or your frontend.
+
 ## Sign-on
 
 Passwordless, built on the BCL (no identity packages), in `LiteCMS.Identity` (primitives), `LiteCMS.Services/Auth` (use cases) and `LiteCMS.MCP/Auth` (endpoints and pages):
@@ -235,6 +282,7 @@ src/
   LiteCMS.Search.Vector          pgvector store, local ONNX embedder, Microsoft.Extensions.AI adapter
   LiteCMS.Publishing             compiler, reference resolver, page builder, HTML renderer, IPublishTarget
   LiteCMS.Publishing.FileSystem  development publish target (atomic writes)
+  LiteCMS.Publishing.S3          production publish target: S3 bucket + CloudFront purge (AWS SDK)
   LiteCMS.Services               use cases (one class each): Authoring, Review (incl. agent review), Shared, Schemas, Admin, Preview, Runtime
   LiteCMS.AI                     agent review scorer on the Anthropic Messages API (hosts only)
   LiteCMS.MCP                    host: MCP server (official C# SDK), auth, tools by role, preview, dev delivery
@@ -275,6 +323,9 @@ Edge personalisation (deferred), app and email channels (the registry supports t
 | `ConnectionStrings:LiteCMS` | `Host=localhost;Database=litecms;Username=litecms;Password=litecms` |
 | `LiteCMS:AuthoringBaseUrl` | `http://localhost:5080` (preview links) |
 | `LiteCMS:PublishRoot` | `../../published` |
+| `LiteCMS:Publish:Target` | `FileSystem` (`PublishRoot`) or `S3` (see [Publish to S3 and CloudFront](#publish-to-s3-and-cloudfront)) |
+| `LiteCMS:Publish:S3:Bucket`, `Prefix`, `Region`, `ServiceUrl`, `ForcePathStyle` | bucket required for `S3`; region from `AWS_REGION` when empty |
+| `LiteCMS:Publish:CloudFront:Distributions` | `[]`: `{ "Id", "KeyPrefix" }` per distribution to purge after publishing |
 | `LiteCMS:PublicBaseUrl` | canonical/sitemap base |
 | `LiteCMS:PreviewSigningKey` | **change in production** |
 | `LiteCMS:Auth:Issuer` | `AuthoringBaseUrl`; passkeys are bound to its host (use the real https host in production) |
