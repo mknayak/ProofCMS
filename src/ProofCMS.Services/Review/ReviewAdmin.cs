@@ -17,9 +17,9 @@ public sealed record ReviewConfigView(
     public static ReviewConfigView From(ReviewConfig c) => new(c.Id, Shape.Enum(c.Kind), c.Version, Shape.Enum(c.Status), Json.ParseObject(c.Body), c.Note,
         c.ProposedBy, c.ProposedAt, c.ApprovedBy, c.ApprovedAt, c.ActivatedAt, c.RetiredAt, c.DryRunId, c.RejectedReason, c.Status switch
         {
-            ReviewConfigStatus.Draft when c.DryRunId is null => "Run a dry review (dry_run_review_config) to see what would change.",
-            ReviewConfigStatus.Draft => "A different Admin approves it (approve_review_config) to make it active.",
-            ReviewConfigStatus.Active => "Active. Insights compares it with the previous version; rollback_review_config restores that one.",
+            ReviewConfigStatus.Draft when c.DryRunId is null => "Run a dry review (review_config action=dry_run) to see what would change.",
+            ReviewConfigStatus.Draft => "A different Admin approves it (review_config action=approve) to make it active.",
+            ReviewConfigStatus.Active => "Active. Insights compares it with the previous version; review_config action=rollback restores that one.",
             _ => "Kept for the record.",
         });
 }
@@ -116,7 +116,7 @@ public sealed class DryRunReviewConfig(CmsContext ctx)
     public async Task<WriteResult<DryRunResult>> ExecuteAsync(CallerContext caller, DryRunInput input, WriteOptions opts, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
-        var cfg = await s.ReviewConfigs.GetAsync(input.ConfigId, ct) ?? throw CmsException.NotFound("Review config", input.ConfigId, "review_configs lists them.");
+        var cfg = await s.ReviewConfigs.GetAsync(input.ConfigId, ct) ?? throw CmsException.NotFound("Review config", input.ConfigId, "review_config action=list shows them.");
         caller.Require(cfg.SiteId, Permission.ManageSites);
         if (cfg.Status != ReviewConfigStatus.Draft) throw CmsException.Conflict($"v{cfg.Version} is {Shape.Enum(cfg.Status)}; only drafts are dry-run.");
         var st = await s.Sites.GetAsync(cfg.SiteId, ct) ?? throw CmsException.NotFound("Site", cfg.SiteId);
@@ -199,7 +199,7 @@ public sealed class ApproveReviewConfig(CmsContext ctx)
         var cfg = await s.ReviewConfigs.GetAsync(input.ConfigId, ct) ?? throw CmsException.NotFound("Review config", input.ConfigId);
         caller.Require(cfg.SiteId, Permission.ManageSites);
         if (cfg.Status != ReviewConfigStatus.Draft) throw CmsException.Conflict($"v{cfg.Version} is {Shape.Enum(cfg.Status)}; only drafts can be approved.");
-        if (cfg.DryRunId is null) throw CmsException.Invalid("Run a dry review first.", "dry_run_review_config shows what this version would change.");
+        if (cfg.DryRunId is null) throw CmsException.Invalid("Run a dry review first.", "review_config action=dry_run shows what this version would change.");
         var self = cfg.ProposedBy == caller.UserId;
         if (self && ctx.Options.ReviewGuardrails.RequireSecondAdmin)
             throw CmsException.Forbidden("You proposed this version, so a different Admin must approve it.", "Ask another Admin of this site.");
@@ -288,7 +288,7 @@ public sealed class ExportReviewConfig(CmsContext ctx)
         return new ReviewConfigExport("proofcms.review-config/1", st.Key, ctx.Clock.UtcNow, rules is null ? ctx.ReviewPolicyFor(st).ToJson() : Json.ParseObject(rules.Body),
             Body(brand), Body(policy), new JsonObject { ["rules"] = rules?.Version, ["brand"] = brand?.Version, ["policy"] = policy?.Version },
             new JsonObject { ["min_threshold"] = g.MinThreshold, ["max_token_budget"] = g.MaxTokenBudget, ["require_second_admin"] = g.RequireSecondAdmin },
-            "For each of rules, brand and policy: propose_review_config(site, kind, body), then dry_run_review_config and approve_review_config by a second Admin.");
+            "For each of rules, brand and policy: review_config(action=propose, site, kind, body), then action=dry_run, and action=approve by a second Admin.");
     }
 }
 

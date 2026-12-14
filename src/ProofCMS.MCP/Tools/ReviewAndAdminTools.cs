@@ -127,32 +127,38 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
     public Task<string> SetReviewPolicy(string site, [Description("Merge patch for the review settings.")] JsonElement patch, bool dry_run = false, string? idempotency_key = null) =>
         Write("set_review_policy", dry_run, idempotency_key, (c, o) => new SetReviewPolicy(ctx).ExecuteAsync(c, new SetReviewPolicyInput(site, Obj(patch)!), o));
 
-    [McpServerTool(Name = "review_configs", ReadOnly = true), Description("Every version of the site's agent review rules and brand/policy standards (draft, active, retired, rejected), newest first, with what applies now. kind: rules, brand or policy (omit for all).")]
-    public Task<string> ReviewConfigs(string site, string? kind = null) => Read(c => new ListReviewConfigs(ctx).ExecuteAsync(c, site, kind));
-
-    [McpServerTool(Name = "propose_review_config"), Description("Proposes a new version (a draft) of the review rules or the brand/policy standards. kind=rules: body is the full rules JSON, or patch merges into the current rules (thresholds, manual_approval, minor_edit_words, token_budget, shared_usage_limit, allowed_link_domains, product_names, dimensions, spot_check_rate). kind=brand|policy: body/patch with sources [{ name, kind: guide|terms|policy, text } or { ref: \"/data/...\" }] are prepared by code into numbered rules, preferred_terms [{use, not}], banned_terms, key_facts [{fact, value, unit, valid_until, source, match}] and ~300-word passages; you can also write rules, terms, names, domains and key_facts directly. A draft needs a dry run, then a different Admin's approval.")]
-    public Task<string> ProposeReviewConfig(string site, [Description("rules, brand or policy")] string kind, JsonElement? body = null, JsonElement? patch = null, string? note = null,
-        bool dry_run = false, string? idempotency_key = null) =>
-        Write("propose_review_config", dry_run, idempotency_key, (c, o) => new ProposeReviewConfig(ctx).ExecuteAsync(c, new ProposeReviewConfigInput(site, kind, Obj(body), Obj(patch), note), o));
-
-    [McpServerTool(Name = "dry_run_review_config"), Description("Runs a draft review config beside the active one on recent pages (default 20, plus any item ids or paths you list) and shows which results would change and the prompt size. Uses recorded scores and code checks: no AI tokens. Required before approval.")]
-    public Task<string> DryRunReviewConfig(string config_id, string[]? items = null, int sample = 20, string? idempotency_key = null) =>
-        Write("dry_run_review_config", false, idempotency_key, (c, o) => new DryRunReviewConfig(ctx).ExecuteAsync(c, new DryRunInput(config_id, items, sample), o));
-
-    [McpServerTool(Name = "approve_review_config"), Description("Activates a draft review config after its dry run. A different Admin from the one who proposed it must approve; needs a recent sign-in (step-up). Earlier reviews keep the version they used.")]
-    public Task<string> ApproveReviewConfig(string config_id, bool dry_run = false, string? idempotency_key = null) =>
-        Write("approve_review_config", dry_run, idempotency_key, (c, o) => new ApproveReviewConfig(ctx).ExecuteAsync(c, new ConfigDecisionInput(config_id), o));
-
-    [McpServerTool(Name = "reject_review_config"), Description("Closes a draft review config without activating it.")]
-    public Task<string> RejectReviewConfig(string config_id, string? reason = null, bool dry_run = false, string? idempotency_key = null) =>
-        Write("reject_review_config", dry_run, idempotency_key, (c, o) => new RejectReviewConfig(ctx).ExecuteAsync(c, new ConfigDecisionInput(config_id, reason), o));
-
-    [McpServerTool(Name = "rollback_review_config"), Description("Restores the previously active version of the review rules or a standards set (kind: rules, brand or policy). One action, audited; needs step-up.")]
-    public Task<string> RollbackReviewConfig(string site, string kind, bool dry_run = false, string? idempotency_key = null) =>
-        Write("rollback_review_config", dry_run, idempotency_key, (c, o) => new RollbackReviewConfig(ctx).ExecuteAsync(c, site, kind, o));
-
-    [McpServerTool(Name = "export_review_config", ReadOnly = true), Description("The site's active review rules and brand/policy standards as one JSON document (plus the deployment's guardrails), for keeping in git or copying to another site. To import, call propose_review_config with each part as body; it then needs a dry run and a second Admin's approval like any change.")]
-    public Task<string> ExportReviewConfig(string site) => Read(c => new ExportReviewConfig(ctx).ExecuteAsync(c, site));
+    [McpServerTool(Name = "review_config"), Description("The site's agent review rules and brand/policy standards, versioned; a change goes draft → dry run → a different Admin's approval. action: list (site, kind?: every version, newest first, and what applies now) | export (site: the active rules and standards as one JSON document, for git or another site) | propose (site, kind, body or patch, note?: a new draft; see below) | dry_run (config_id, items?, sample?: runs the draft beside the active one on recent pages with recorded scores and code checks, no AI tokens; required before approval) | approve (config_id: activates a dry-run draft; a different Admin than the proposer, needs step-up; earlier reviews keep the version they used) | reject (config_id, reason?) | rollback (site, kind: restores the previously active version; needs step-up). kind is rules, brand or policy. propose kind=rules: body is the full rules JSON, or patch merges into the current rules (thresholds, manual_approval, minor_edit_words, token_budget, shared_usage_limit, allowed_link_domains, product_names, dimensions, spot_check_rate). kind=brand|policy: sources [{ name, kind: guide|terms|policy, text } or { ref: \"/data/...\" }] are prepared by code into numbered rules, preferred_terms [{use, not}], banned_terms, key_facts [{fact, value, unit, valid_until, source, match}] and ~300-word passages; you can also write rules, terms, names, domains and key_facts directly. To import an export, propose each part as body.")]
+    public Task<string> ReviewConfig(
+        [Description("list, export, propose, dry_run, approve, reject or rollback.")] string action,
+        [Description("Site key (list, export, propose, rollback).")] string? site = null,
+        [Description("rules, brand or policy (propose, rollback; optional filter for list).")] string? kind = null,
+        [Description("Draft id (dry_run, approve, reject).")] string? config_id = null,
+        [Description("Full JSON for the new version (propose).")] JsonElement? body = null,
+        [Description("Merge patch onto the active version (propose).")] JsonElement? patch = null,
+        [Description("Why (propose: note; reject: reason).")] string? note = null,
+        [Description("Item ids or paths to include in the dry run.")] string[]? items = null,
+        [Description("Recent pages to sample in the dry run (default 20).")] int sample = 20,
+        bool dry_run = false, string? idempotency_key = null)
+    {
+        string Need(string? value, string param) => string.IsNullOrWhiteSpace(value)
+            ? throw new McpException($"review_config action={action} needs {param}.") : value;
+        return action.Trim().ToLowerInvariant() switch
+        {
+            "list" => Read(c => new ListReviewConfigs(ctx).ExecuteAsync(c, Need(site, "site"), kind)),
+            "export" => Read(c => new ExportReviewConfig(ctx).ExecuteAsync(c, Need(site, "site"))),
+            "propose" => Write("review_config.propose", dry_run, idempotency_key, (c, o) => new ProposeReviewConfig(ctx).ExecuteAsync(c,
+                new ProposeReviewConfigInput(Need(site, "site"), Need(kind, "kind"), Obj(body), Obj(patch), note), o)),
+            "dry_run" => Write("review_config.dry_run", false, idempotency_key, (c, o) => new DryRunReviewConfig(ctx).ExecuteAsync(c,
+                new DryRunInput(Need(config_id, "config_id"), items, sample), o)),
+            "approve" => Write("review_config.approve", dry_run, idempotency_key, (c, o) => new ApproveReviewConfig(ctx).ExecuteAsync(c,
+                new ConfigDecisionInput(Need(config_id, "config_id")), o)),
+            "reject" => Write("review_config.reject", dry_run, idempotency_key, (c, o) => new RejectReviewConfig(ctx).ExecuteAsync(c,
+                new ConfigDecisionInput(Need(config_id, "config_id"), note), o)),
+            "rollback" => Write("review_config.rollback", dry_run, idempotency_key, (c, o) => new RollbackReviewConfig(ctx).ExecuteAsync(c,
+                Need(site, "site"), Need(kind, "kind"), o)),
+            _ => throw new McpException($"Unknown action '{action}'. Use list, export, propose, dry_run, approve, reject or rollback."),
+        };
+    }
 
     [McpServerTool(Name = "review_list", ReadOnly = true), Description("Every agent review on the site, newest first: outcome, change classes, failed dimensions, author, tokens and whether AI was used. Filters: outcome (auto_approved, awaiting_approval, returned, superseded), change_class (e.g. \"Text edit with a claim\"), dimension (intent, brand, policy, ui: failed), author (user id), since (ISO date).")]
     public Task<string> ReviewList(string site, string? outcome = null, string? change_class = null, string? dimension = null, string? author = null,

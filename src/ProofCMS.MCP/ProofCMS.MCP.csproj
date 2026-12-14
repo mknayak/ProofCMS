@@ -21,4 +21,8 @@
     <ProjectReference Include="../ProofCMS.Publishing.FileSystem/ProofCMS.Publishing.FileSystem.csproj" />
     <ProjectReference Include="../ProofCMS.Publishing.S3/ProofCMS.Publishing.S3.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Skills/{role}/{name}/SKILL.md (+ supporting files), served over MCP. -->
+    <EmbeddedResource Include="Skills/**/*.md" LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

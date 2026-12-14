@@ -12,12 +12,15 @@ namespace ProofCMS.MCP.Tools;
 [McpServerToolType, ToolProfile]
 public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
 {
-    [McpServerTool(Name = "whoami", ReadOnly = true), Description("Returns the signed-in user, their roles per site, and which ProofCMS tools they can use. Call this first.")]
+    [McpServerTool(Name = "whoami", ReadOnly = true), Description("Returns the signed-in user, their roles per site, the tools and skills on this endpoint, and the other endpoints they can connect to. Call this first.")]
     public Task<string> WhoAmI() => Read(async c =>
     {
         var me = await new WhoAmI(ctx).ExecuteAsync(c);
+        var endpoint = Endpoint;
         var roles = c.AllRoles();
-        return new { me, tools = ToolCatalog.RolesByTool.Keys.Where(t => ToolCatalog.Visible(t, roles)).Order().ToList() };
+        var skills = Skills.SkillCatalog.For(endpoint, roles).Select(s => new { name = s.Name, uri = s.Uri, description = s.Description }).ToList();
+        var endpoints = McpEndpoint.Every.Where(e => e.Role is null || roles.Contains(e.Role.Value)).Select(e => e.Path).ToList();
+        return new { me, endpoint = endpoint.Path, tools = ToolCatalog.ToolsFor(endpoint, roles), skills, endpoints };
     });
 
     [McpServerTool(Name = "browse_hierarchy", ReadOnly = true), Description("Lists the content tree under a path (/web for pages, /data for reusable items), with each node's kind, URL and state.")]
@@ -59,6 +62,7 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
     public Task<string> GetSchema(string site, [Description("Schema key, e.g. LandingPage.")] string key, [Description("Include the raw JSON Schema.")] bool include_json = false) =>
         Read(c => new GetSchema(ctx).ExecuteAsync(c, site, key, include_json));
 
+    [ShownOn(Role.Author, Role.Developer)]
     [McpServerTool(Name = "search_components", ReadOnly = true), Description("Finds registered components and the page zones that allow them. Use it instead of guessing component names.")]
     public Task<string> SearchComponents(string site, string? query = null, [Description("Only zones of this page schema.")] string? page_schema = null, string? zone = null) =>
         Read(c => new SearchComponents(ctx).ExecuteAsync(c, site, query, page_schema, zone));
@@ -68,6 +72,7 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
 
     // Shared, not Author-only: approvers re-run the checks during review (links can break after submission),
     // and Studio fills its Checks panel with it. Reading drafts is still checked in the use case.
+    [ShownOn(Role.Author, Role.Approver)]
     [McpServerTool(Name = "check_draft", ReadOnly = true), Description("Runs the checks an approver will see: schema validity, links, SEO, accessibility, brand policy. Works on drafts and on versions waiting for approval.")]
     public Task<string> CheckDraft(string item, string? site = null) => Read(c => new ProofCMS.Services.Authoring.CheckDraft(ctx).ExecuteAsync(c, item, site));
 
@@ -75,24 +80,19 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
     public Task<string> GetPreview([Description("Item id/path/URL (latest version) or a version id (ver_...).")] string item, string? site = null) =>
         Read(c => new GetPreview(ctx).ExecuteAsync(c, item, site));
 
+    [ShownOn(Role.Author, Role.Approver, Role.Admin)]
     [McpServerTool(Name = "diff_versions", ReadOnly = true), Description("Field-level diff between two versions of the same item.")]
     public Task<string> DiffVersions(string from_version, string to_version) => Read(c => new DiffVersions(ctx).ExecuteAsync(c, from_version, to_version));
 
+    [ShownOn(Role.Author, Role.Approver)]
     [McpServerTool(Name = "find_similar", ReadOnly = true), Description("Finds near-duplicate or reusable items for a text or an existing item, with a similarity score. Call it before creating something new.")]
     public Task<string> FindSimilar([Description("Text of what you are about to create.")] string? text = null,
         [Description("Or an existing item id/path/URL to compare.")] string? item = null, string? site = null, string? schema = null, int take = 5) =>
         Read(c => new FindSimilar(ctx).ExecuteAsync(c, new FindSimilarInput(text, item, site, schema, take)));
 
+    [ShownOn(Role.Developer, Role.Admin)]
     [McpServerTool(Name = "list_channels", ReadOnly = true), Description("Channels that render this site's JSON (web built in), with how each renders every component.")]
     public Task<string> ListChannels(string site) => Read(c => new ListChannels(ctx).ExecuteAsync(c, site));
-
-    [McpServerTool(Name = "list_prompt_templates", ReadOnly = true), Description("Starter prompts and common prompt templates for your roles on a site (placeholders in {braces}).")]
-    public Task<string> ListPromptTemplates(string? site = null) => Read(c => new ListPromptTemplates(ctx).ExecuteAsync(c, site));
-
-    [McpServerTool(Name = "use_prompt_template"), Description("Fills a prompt template's placeholders and returns the text to act on. Only a usage counter is recorded.")]
-    public Task<string> UsePromptTemplate(string id, [Description("Placeholder values, e.g. { \"site\": \"demo\" }.")] System.Text.Json.JsonElement? args = null) =>
-        Read(c => new UsePromptTemplate(ctx).ExecuteAsync(c, id,
-            Obj(args)?.ToDictionary(k => k.Key, v => v.Value?.ToString() ?? "") ?? new Dictionary<string, string>()));
 
     [McpServerTool(Name = "get_activity", ReadOnly = true), Description("Your own recent actions (audit trail).")]
     public Task<string> GetActivity(int take = 30) => Read(c => new GetActivity(ctx).ExecuteAsync(c, take));

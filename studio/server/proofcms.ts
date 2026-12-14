@@ -9,6 +9,12 @@ export type ToolInfo = { name: string; readOnly: boolean; description?: string }
 
 export class ProofCmsError extends Error {}
 
+/** A ProofCMS MCP prompt: a prompt template (Studio's starter buttons) or a skill. */
+export type PromptInfo = {
+  name: string; title: string; body: string; kind: "template" | "skill"; key: string; site: string | null;
+  starter: boolean; roles: string[]; placeholders: string[];
+};
+
 /**
  * Studio's own MCP connection to ProofCMS, as the signed-in user (fresh OAuth access token on every request). Used for direct calls that must not go
  * through the model (task list, previews, diffs, checks for the side panel), so they cost no tokens.
@@ -50,6 +56,34 @@ export class ProofCms {
     try { res = await (await this.connect()).listTools(); } catch (e) { throw new ProofCmsError(describe(e)); }
     this.tools = res.tools.map((t) => ({ name: t.name, readOnly: t.annotations?.readOnlyHint === true, description: t.description }));
     return this.tools;
+  }
+
+  /** Lists ProofCMS's MCP prompts (prompt templates and skills); _meta says which is which. */
+  async listPrompts(): Promise<PromptInfo[]> {
+    let res;
+    try { res = await (await this.connect()).listPrompts(); } catch (e) { throw new ProofCmsError(describe(e)); }
+    return res.prompts.map((p) => {
+      const meta = (p._meta ?? {}) as Record<string, unknown>;
+      return {
+        name: p.name,
+        title: p.title ?? p.name,
+        body: p.description ?? "",
+        kind: meta["proofcms/kind"] === "skill" ? "skill" : "template",
+        key: String(meta["proofcms/key"] ?? p.name),
+        site: typeof meta["proofcms/site"] === "string" ? (meta["proofcms/site"] as string) : null,
+        starter: meta["proofcms/starter"] === true,
+        roles: Array.isArray(meta["proofcms/roles"]) ? (meta["proofcms/roles"] as unknown[]).map(String) : [],
+        placeholders: (p.arguments ?? []).map((a) => a.name),
+      };
+    });
+  }
+
+  /** Fills a prompt (template placeholders as arguments) and returns its text. Using a template counts the use. */
+  async getPrompt(name: string, args: Record<string, unknown>): Promise<string> {
+    const strings = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]));
+    let res;
+    try { res = await (await this.connect()).getPrompt({ name, arguments: strings }); } catch (e) { throw new ProofCmsError(describe(e)); }
+    return res.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("\n\n");
   }
 
   /** Calls a tool and parses its JSON reply. ProofCMS errors (with their "Fix:" line) become ProofCmsError. */

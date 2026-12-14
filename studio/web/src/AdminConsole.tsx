@@ -81,7 +81,7 @@ function ExportButton({ site }: { site: string }) {
     } catch (e) { setErr((e as Error).message); }
   };
   return <p className="small muted">Keep this site's active rules and standards in git: <button className="chip" onClick={go}>Export as JSON</button>
-    {" "}Importing is a proposal (<code>propose_review_config</code>), so it gets the same dry run and approval. Platform limits come from the deployment's appsettings.
+    {" "}Importing is a proposal (<code>review_config</code> with <code>action=propose</code>), so it gets the same dry run and approval. Platform limits come from the deployment's appsettings.
     {err && <span className="error"> {err}</span>}</p>;
 }
 

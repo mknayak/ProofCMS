@@ -32,7 +32,7 @@ Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx pla
 | Pane | What it's for | How |
 |---|---|---|
 | **Navigator** (left) | Seeing what exists: my work, the page tree (`/web`), shared content (`/data`), search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
-| **Chat** (middle) | Creating and changing things | The agent, as before. Starters and common prompts come from `list_prompt_templates`. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
+| **Chat** (middle) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
 | **Canvas** (right) | Proof | Preview, Zones and blocks, Changes, Checks, JSON, History, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
 
 The preview loads `get_preview`'s signed link with `?pick=1`, which makes ProofCMS add a small picker script (hover outline, click posts the block id to Studio). The iframe runs scripts but without `allow-same-origin`, so the preview can't reach Studio. Published pages never get the script.
@@ -66,7 +66,7 @@ On screens under 980px the author view shows one pane at a time with tabs.
 | Sign-on | OAuth 2.1 + PKCE as a registered public client (dynamic registration, once). Tokens stay on the Studio server, encrypted in memory; access tokens (30 min) refresh on demand; when ProofCMS ends the sign-in (24 h, sign-out, deactivation) Studio asks you to sign in again. `STUDIO_ALLOW_API_KEY=true` keeps API-key sign-in for development |
 | Agents never hold a ProofCMS token | Each task's agent talks to `/mcp-proxy/<task>` on Studio with a random per-task secret; the proxy adds your current access token |
 | Step-up | When publishing or an admin change needs a fresh check, the chat shows **Confirm in ProofCMS** (opens `/step-up`), then **retry** |
-| Prompt templates | Starters and common prompts come from ProofCMS (`list_prompt_templates`); using one bumps a counter only |
+| Prompt templates | Starters and common prompts come from ProofCMS (its MCP prompts); using one bumps a counter only |
 | Audit | Every tool call reaches ProofCMS with the user's own key and agent `proofcms-studio/0.1` |
 
 ## Configuration (`.env`)

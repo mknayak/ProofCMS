@@ -1,0 +1,21 @@
+---
+name: site-setup
+description: Create or configure a site, its sections, people, groups, API keys, prompt templates and webhooks.
+---
+# Site setup
+
+1. Site: `manage_site` with `action=create` adds /web, /data and default Authors, Approvers, Developers and Admins groups.
+   `action=update` merges `settings` such as `{ layout: { nav, footer }, theme: { accent }, policy: { banned_terms } }`.
+2. Sections: `create_section` (e.g. parent /web, slug products) for top-level areas authors publish under.
+3. People: `manage_users` with `action=invite` (email, name) sends an enrolment link; `deactivate`, `reactivate`,
+   `reset_2fa` (with a reason). Writes need a recent passkey or authenticator check (step-up).
+4. Groups and roles: `manage_groups` with `action=list`, `create` (site, name, roles) or `update` (add/remove members by email, roles).
+   Roles: author, approver, developer, admin, visitor. Nobody should approve their own work, so keep at least one approver who isn't an author.
+5. Service keys (CI, Worker, delivery): `manage_api_keys` with `action=issue` (one site, ≤ 90 days, no publishing). Tokens are shown once.
+   People sign in with OAuth, never keys.
+6. Prompt templates: `manage_prompt_templates` with `action=upsert` (key, title, body with {placeholders}, roles, starter). They appear
+   to people as MCP prompts. `action=usage` shows counts.
+7. Webhooks: `manage_webhooks` (create, update, rotate_secret, deliveries, test, redeliver). HTTPS only; payloads are signed;
+   the secret is shown once.
+
+Confirm each write with the person; most of these affect other people.
