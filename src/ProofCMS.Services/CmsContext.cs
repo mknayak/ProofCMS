@@ -82,6 +82,8 @@ public sealed class CmsContext(IStore store, IClock clock, IPublisher publisher,
     public IInviteSender Invites { get; set; } = new NoInviteSender();
     /// <summary>Encrypts recoverable secrets (webhook signing keys). Hosts set ASP.NET Data Protection; the default only suits tests.</summary>
     public Auth.ISecretProtector Secrets { get; set; } = new Auth.PlainSecretProtector();
+    /// <summary>Uploaded media originals. Hosts set it; null means uploads aren't available on this host.</summary>
+    public MediaLibrary? Media { get; set; }
     /// <summary>Scores intent, brand and policy for agent review. Hosts set the Anthropic model when a key is configured; otherwise review fails closed to an Approver.</summary>
     public Review.IReviewModel ReviewModel { get; set; } = new Review.UnavailableReviewModel();
 

@@ -17,6 +17,9 @@ x-dotnet-env: &dotnet-env
   ProofCMS__Publish__S3__Region: ${PROOFCMS_S3_REGION:-${LITECMS_S3_REGION:-}}
   ProofCMS__Publish__CloudFront__Distributions__0__Id: ${PROOFCMS_CLOUDFRONT_DISTRIBUTION_ID:-${LITECMS_CLOUDFRONT_DISTRIBUTION_ID:-}}
   ProofCMS__Publish__CloudFront__Distributions__0__KeyPrefix: ${PROOFCMS_CLOUDFRONT_KEY_PREFIX:-${LITECMS_CLOUDFRONT_KEY_PREFIX:-}}
+  # Uploaded media: originals follow the publish target (./media, or the bucket under _uploads/); published copies sit beside the HTML.
+  # Set PROOFCMS_MEDIA_PUBLIC_URL when visitors load media from somewhere other than PROOFCMS_SITE_URL/_media.
+  ProofCMS__Media__PublicBaseUrl: ${PROOFCMS_MEDIA_PUBLIC_URL:-}
   # AWS credentials for S3 and CloudFront. Leave empty on EC2/ECS, where the instance or task role is used.
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
@@ -63,6 +66,7 @@ services:
     volumes:
       # The same folders `dotnet run` uses, so local and Docker runs share keys and published output.
       - ./published:/data/published
+      - ./media:/data/media         # uploaded media originals (FileSystem media store)
       - ./.keys:/data/keys          # keep it: decrypts authenticator and webhook secrets stored in the database
       - ./models:/models:ro
     depends_on:
@@ -85,6 +89,7 @@ services:
     volumes:
       # The same folders `dotnet run` uses, so local and Docker runs share keys and published output.
       - ./published:/data/published
+      - ./media:/data/media         # uploaded media originals (FileSystem media store)
       - ./.keys:/data/keys          # keep it: decrypts authenticator and webhook secrets stored in the database
       - ./models:/models:ro
     depends_on:

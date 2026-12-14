@@ -22,6 +22,17 @@ public sealed class PreviewSigner(CmsOptions options)
         return $"{options.AuthoringBaseUrl.TrimEnd('/')}/preview/{versionId}{suffix}?exp={exp}&sig={Sign(versionId, exp)}";
     }
 
+    /// <summary>Signed link to an uploaded original on the authoring host, for previews of drafts that aren't published yet.</summary>
+    public string MediaUrlFor(string site, string file, DateTimeOffset? now = null)
+    {
+        var exp = (now ?? DateTimeOffset.UtcNow).Add(options.PreviewLifetime).ToUnixTimeSeconds();
+        return $"{options.AuthoringBaseUrl.TrimEnd('/')}/media/{site}/{file}?exp={exp}&sig={Sign(MediaSubject(site, file), exp)}";
+    }
+
+    public bool VerifyMedia(string site, string file, long exp, string sig, DateTimeOffset now) => Verify(MediaSubject(site, file), exp, sig, now);
+
+    private static string MediaSubject(string site, string file) => $"media/{site}/{file}";
+
     public bool Verify(string versionId, long exp, string sig, DateTimeOffset now) =>
         exp >= now.ToUnixTimeSeconds()
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(versionId, exp)), Encoding.ASCII.GetBytes(sig ?? ""));
@@ -84,6 +95,8 @@ public sealed class GetPreview(CmsContext ctx)
                 Zones = new() { ["main"] = [new PublishedBlock { Id = "preview", Type = published.Schema, Source = "shared", ItemId = item.Id, Data = published.Data }] },
             };
         }
+        var now = ctx.Clock.UtcNow;
+        MediaLibrary.Rewrite(page, file => ctx.Preview.MediaUrlFor(site.Key, file, now), new HashSet<string>());
         return new PreviewRender(HtmlRenderer.Render(page, site, preview: true, renderers: await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct)), page);
     }
 }

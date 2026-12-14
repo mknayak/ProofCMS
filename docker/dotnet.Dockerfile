@@ -18,11 +18,12 @@ ARG APP
 ENV APP_DLL=$APP.dll \
     DOTNET_gcServer=0 \
     ProofCMS__PublishRoot=/data/published \
+    ProofCMS__MediaRoot=/data/media \
     ProofCMS__DataProtectionKeysPath=/data/keys \
     ProofCMS__Embeddings__ModelPath=/models/bge-small-en-v1.5/model.onnx
 WORKDIR /app
 COPY --from=build /app .
 # Mount points owned by the image's non-root user, so new named volumes inherit it.
-RUN mkdir -p /data/published /data/keys /models && chown -R $APP_UID /data
+RUN mkdir -p /data/published /data/media /data/keys /models && chown -R $APP_UID /data
 USER $APP_UID
 ENTRYPOINT ["sh", "-c", "exec dotnet \"$APP_DLL\" \"$@\"", "--"]

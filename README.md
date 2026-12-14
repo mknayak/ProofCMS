@@ -176,7 +176,7 @@ Design: [ProofCMS: Change-Aware Review and Standards](https://claude.ai/artifact
 ### MCP tools
 
 - **Shared:** `whoami`, `list_sites`, `browse_hierarchy`, `search_content`, `find_similar`, `get_item`, `list_schemas`, `get_schema`, `search_components`, `where_used`, `get_preview`, `diff_versions`, `list_channels`, `list_prompt_templates`, `use_prompt_template`, `get_activity`
-- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `update_draft`, `add_block`, `move_block`, `remove_block`, `promote_block`, `detach_block`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `request_schema`, `my_work`
+- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `add_block`, `move_block`, `remove_block`, `promote_block`, `detach_block`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `request_schema`, `my_work`
 - **Approver:** `approval_queue`, `review_submission`, `comment`, `approve`, `reject`, `publish`, `unpublish`, `rollback`, `publish_status`, `spot_checks`, `spot_check`, `review_record`, `explain_review_check` (also Admin)
 - **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`
 - **Admin:** `get_review_policy`, `set_review_policy`, `review_configs`, `propose_review_config`, `dry_run_review_config`, `approve_review_config`, `reject_review_config`, `rollback_review_config`, `export_review_config`, `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
@@ -193,9 +193,20 @@ In production a CDN serves the published store directly. For development the MCP
 | `POST /public/mcp/{site}` | Public read-only MCP |
 | `GET /delivery/{site}/manifest` | Routes → content hashes, redirects, dependencies |
 | `GET /sites/{site}/{path}` | Built-in renderer HTML, redirects applied |
+| `GET /sites/{site}/_media/{file}` | Published media (the CDN serves it at `/_media/{file}` in production) |
 | `GET /preview/{versionId}?exp&sig` | Signed draft preview (noindex) |
+| `GET /media/{site}/{file}?exp&sig` | Signed link to an uploaded original, for previews of unpublished media |
 
-Published store layout (`ProofCMS:PublishRoot`): `{site}/objects/{hash}.json`, `{site}/manifests/{snapshot}.json`, `{site}/live.json`, `{site}/redirects.json`, `{site}/sitemap.xml`, `{site}/search-index.json`, `{site}/html/...`.
+Published store layout (`ProofCMS:PublishRoot`): `{site}/objects/{hash}.json`, `{site}/manifests/{snapshot}.json`, `{site}/live.json`, `{site}/redirects.json`, `{site}/sitemap.xml`, `{site}/search-index.json`, `{site}/html/...` (published media in `{site}/html/_media/`).
+
+### Media uploads
+
+`upload_media` takes a file as base64 (JPEG, PNG, GIF, WebP, AVIF or PDF, up to 10 MB) and creates a media item for it, by default with the `Image` schema; pass `item` to put a new file in an existing media item's draft instead. Pages use the item like any media, `{ "image": { "ref": "itm_..." } }`, and it goes through review and approval like other content.
+
+- **Checked by its bytes.** The type comes from the file's first bytes, not its name or the client's content type. SVG is refused (it can carry scripts). Width and height are read from the image and filled in.
+- **Named by its content.** The file is stored as `{slug}-{first 16 hex of SHA-256}.{ext}`, e.g. `team-photo-3f2a9c0d1b2e4f56.jpg`, and content refers to it as `media:team-photo-3f2a9c0d1b2e4f56.jpg`. The same bytes uploaded twice are stored once. A `media:` link also works in a Markdown link in rich text, e.g. `[Download the brochure](media:brochure-….pdf)`.
+- **Private until published.** Originals live in a media store that visitors can't reach: `media/` beside `PublishRoot` (`ProofCMS:MediaRoot`), or with the S3 target the same bucket under `_uploads/` (outside a CloudFront origin path of `/{site}/html`). Previews show them through signed 30-minute links on the authoring host.
+- **Published beside the pages.** Publishing copies each file a live page or item uses to `{site}/html/_media/{file}` and replaces `media:` with its public URL: `PublicBaseUrl` + `/_media/{file}`, or `ProofCMS:Media:PublicBaseUrl` when set (`{site}` is replaced by the site key). A distribution whose origin path is `/{site}/html` therefore serves media with no extra setup. File names change whenever the content does, so on S3 they get the long immutable `Cache-Control` and are never purged.
 
 ### Publish to S3 and CloudFront
 
@@ -215,6 +226,7 @@ In production the published store lives in an S3 bucket and CloudFront serves it
 - **Credentials** come from the AWS SDK's default chain: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, a shared profile (`AWS_PROFILE`), or the EC2 instance / ECS task role. They are never read from appsettings.
 - **S3-compatible stores** (MinIO, Cloudflare R2): set `ServiceUrl` (and `ForcePathStyle: true` for MinIO). CloudFront purge is AWS-only.
 - **Development delivery** (`/sites/...`, `/delivery/...`) reads through the same target, so it works against the bucket too.
+- **Media.** Uploaded originals go to the same bucket under `{Prefix}/_uploads/` (private, `no-store`), and published copies to `{site}/html/_media/` (immutable), so the policy below already covers them. To keep originals in another bucket, set `ProofCMS:Media:S3:Bucket` (and `Prefix`). See [Media uploads](#media-uploads).
 
 IAM policy for the hosts (replace the bucket, account and distribution):
 
@@ -312,7 +324,7 @@ dotnet test        # unit, scenario and architecture tests
 
 ## Not yet built
 
-Edge personalisation (deferred), app and email channels (the registry supports them; v1 ships web only), server-side screenshots returned into MCP chats (Studio captures them in its panel), `save_migration`, `analyse_schema_change` as a separate tool (impact is returned by `save_schema_draft`/`promote_schema`), git commit on promote (`git_ref` column is ready), `upload_media` (media items are registered by URL), `create_locale_version`, `seed_test_content`, `set_policy` (use `manage_site` settings), usage/health, a UI for global schemas (it's MCP-only, like the rest), semantic search in the public MCP (it ranks by keywords over published text), the Astro reference renderer.
+Edge personalisation (deferred), app and email channels (the registry supports them; v1 ships web only), server-side screenshots returned into MCP chats (Studio captures them in its panel), `save_migration`, `analyse_schema_change` as a separate tool (impact is returned by `save_schema_draft`/`promote_schema`), git commit on promote (`git_ref` column is ready), `create_locale_version`, `seed_test_content`, `set_policy` (use `manage_site` settings), usage/health, a UI for global schemas (it's MCP-only, like the rest), semantic search in the public MCP (it ranks by keywords over published text), the Astro reference renderer.
 
 ## Upgrading from LiteCMS
 
@@ -345,7 +357,12 @@ ProofCMS was called LiteCMS until December 2026. What changes for an existing in
 | `ProofCMS:Publish:Target` | `FileSystem` (`PublishRoot`) or `S3` (see [Publish to S3 and CloudFront](#publish-to-s3-and-cloudfront)) |
 | `ProofCMS:Publish:S3:Bucket`, `Prefix`, `Region`, `ServiceUrl`, `ForcePathStyle` | bucket required for `S3`; region from `AWS_REGION` when empty |
 | `ProofCMS:Publish:CloudFront:Distributions` | `[]`: `{ "Id", "KeyPrefix" }` per distribution to purge after publishing |
-| `ProofCMS:PublicBaseUrl` | canonical/sitemap base |
+| `ProofCMS:PublicBaseUrl` | canonical/sitemap base; published media is linked at `{PublicBaseUrl}/_media/{file}` |
+| `ProofCMS:MediaRoot` | `media` beside `PublishRoot`: uploaded originals with the FileSystem media store |
+| `ProofCMS:Media:Store` | the publish target's (`FileSystem` or `S3`) |
+| `ProofCMS:Media:S3:Bucket`, `Prefix` | the publish bucket, publish prefix + `_uploads` |
+| `ProofCMS:Media:PublicBaseUrl` | unset: where visitors load published media from, `{site}` allowed (e.g. `https://cdn.example.com/_media`) |
+| `ProofCMS:Media:MaxBytes` | `10485760` (10 MB) |
 | `ProofCMS:PreviewSigningKey` | **change in production** |
 | `ProofCMS:Auth:Issuer` | `AuthoringBaseUrl`; passkeys are bound to its host (use the real https host in production) |
 | `ProofCMS:Auth:ExtraOrigins` | other origins allowed to use passkeys |

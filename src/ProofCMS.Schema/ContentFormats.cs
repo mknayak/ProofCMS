@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ProofCMS.Core;
 
 namespace ProofCMS.Schema;
 
@@ -9,7 +10,7 @@ namespace ProofCMS.Schema;
 /// <item><c>plain</c> (the default): plain text. No markup, no tags.</item>
 /// <item><c>rich</c>: the small Markdown subset (## to ####, lists, **bold**, *italic*, [links](/url), &gt; quotes, `code`)
 /// plus these HTML tags with no attributes: p, h2, h3, h4, ul, ol, li, strong, em, blockquote, code, pre, br; and a with href only.</item>
-/// <item><c>link</c>: an https URL, a site path (/about), #anchor or mailto:. Same rule as <c>"format": "uri"</c>.</item>
+/// <item><c>link</c>: an https URL, a site path (/about), #anchor, mailto: or an uploaded file (media:…). Same rule as <c>"format": "uri"</c>.</item>
 /// </list>
 /// Nothing carries presentation: no style, class or id attributes, no script, iframe, img or h1 tags.
 /// Looks come from the site theme and from a block's <c>variant</c>, chosen from the component's <c>x-variants</c>.
@@ -90,6 +91,8 @@ public static partial class ContentFormats
         if (u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return Uri.TryCreate(u, UriKind.Absolute, out var parsed) && parsed.Host.Length > 0 ? null : "is not a valid https URL.";
         if (u.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) return u.Contains('@') ? null : "is not a valid mailto: address.";
+        if (u.StartsWith(MediaRef.Scheme, StringComparison.Ordinal))
+            return MediaRef.TryParse(u, out _) ? null : "is not a media reference from upload_media (media:name-<hash>.ext).";
         if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return "uses http; links must use https:// (or a site path like /about).";
         return "is not allowed; links must be https://…, a site path like /about, #anchor or mailto:.";
     }

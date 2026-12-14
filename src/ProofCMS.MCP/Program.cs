@@ -195,6 +195,17 @@ app.MapGet("/preview/{versionId}/json", async (string versionId, long exp, strin
     return Results.Json(render.Page, Json.Options);
 });
 
+// Uploaded originals for previews (signed like the preview link, so drafts' files aren't public).
+app.MapGet("/media/{site}/{file}", async (string site, string file, long exp, string sig, CmsContext ctx, HttpResponse res, CancellationToken ct) =>
+{
+    if (!ctx.Preview.VerifyMedia(site, file, exp, sig, ctx.Clock.UtcNow)) return Results.Text("Media link is invalid or expired.", statusCode: 403);
+    if (ctx.Media is null || await ctx.Media.ReadOriginalAsync(site, file, ct) is not { } bytes) return Results.NotFound();
+    res.Headers["X-Robots-Tag"] = "noindex, nofollow";
+    res.Headers["X-Content-Type-Options"] = "nosniff";
+    res.Headers.CacheControl = "private, max-age=1800";
+    return Results.Bytes(bytes, MediaTypes.ContentTypeOf(file));
+});
+
 // ---- Development delivery plane. In production a CDN serves the published store directly.
 var target = app.Services.GetRequiredService<IPublishTarget>();
 async Task<Manifest?> LiveManifest(string site, CancellationToken ct) =>
@@ -265,6 +276,15 @@ foreach (var (route, key) in new (string, Func<string, string>)[] { ("llms.txt",
     app.MapGet($"/delivery/{{site}}/{route}", async (string site, CancellationToken ct) =>
         await target.ReadAsync(key(site), ct) is { } b ? Results.Bytes(b, "text/plain; charset=utf-8") : Results.NotFound());
 }
+
+// Published media (in production the CDN serves {site}/html/_media/ at /_media/).
+app.MapGet("/sites/{site}/_media/{file}", async (string site, string file, HttpResponse res, CancellationToken ct) =>
+{
+    if (!MediaLibrary.IsValidFile(file) || await target.ReadAsync(Keys.Media(site, file), ct) is not { } bytes) return Results.NotFound();
+    res.Headers["X-Content-Type-Options"] = "nosniff";
+    res.Headers.CacheControl = "public, max-age=31536000, immutable";
+    return Results.Bytes(bytes, MediaTypes.ContentTypeOf(file));
+});
 
 // Built-in web renderer output, with the site's redirects applied.
 app.MapGet("/sites/{site}/{**path}", async (string site, string? path, CancellationToken ct) =>

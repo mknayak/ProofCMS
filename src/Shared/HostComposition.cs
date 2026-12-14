@@ -96,6 +96,7 @@ public static class HostComposition
         services.AddSingleton<ISearchService>(sp => sp.GetRequiredService<HybridSearchService>());
         services.AddSingleton<ISimilaritySearch>(sp => sp.GetRequiredService<HybridSearchService>());
         services.AddPublishTarget(section, publishRoot);
+        services.AddMediaLibrary(section, publishRoot);
         services.AddSingleton(publishing);
         services.AddSingleton(cms);
         services.AddSingleton<PublishCompiler>();
@@ -110,6 +111,7 @@ public static class HostComposition
         {
             var ctx = ActivatorUtilities.CreateInstance<CmsContext>(sp);
             ctx.Secrets = sp.GetRequiredService<ISecretProtector>();
+            ctx.Media = sp.GetRequiredService<MediaLibrary>();
             if (!string.IsNullOrWhiteSpace(anthropic.ApiKey))
                 ctx.ReviewModel = new ProofCMS.AI.AnthropicReviewModel(new HttpClient { Timeout = TimeSpan.FromSeconds(120) }, anthropic);
             return ctx;
@@ -124,6 +126,14 @@ public static class HostComposition
                 && type.GetConstructors().Any(c => c.GetParameters() is [{ ParameterType: var p }] && p == typeof(CmsContext)))
                 services.AddSingleton(type);
         return services;
+    }
+
+    internal static Amazon.S3.IAmazonS3 S3Client(S3PublishOptions s3Options)
+    {
+        var config = new Amazon.S3.AmazonS3Config { ForcePathStyle = s3Options.ForcePathStyle };
+        if (!string.IsNullOrWhiteSpace(s3Options.Region)) config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(s3Options.Region);
+        if (!string.IsNullOrWhiteSpace(s3Options.ServiceUrl)) config.ServiceURL = s3Options.ServiceUrl;
+        return new Amazon.S3.AmazonS3Client(config);
     }
 
     /// <summary>
@@ -144,13 +154,7 @@ public static class HostComposition
 
         var s3Options = section.GetSection("Publish:S3").Get<S3PublishOptions>() ?? new S3PublishOptions();
         var cdnOptions = section.GetSection("Publish:CloudFront").Get<CloudFrontOptions>() ?? new CloudFrontOptions();
-        services.AddSingleton<Amazon.S3.IAmazonS3>(_ =>
-        {
-            var config = new Amazon.S3.AmazonS3Config { ForcePathStyle = s3Options.ForcePathStyle };
-            if (!string.IsNullOrWhiteSpace(s3Options.Region)) config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(s3Options.Region);
-            if (!string.IsNullOrWhiteSpace(s3Options.ServiceUrl)) config.ServiceURL = s3Options.ServiceUrl;
-            return new Amazon.S3.AmazonS3Client(config);
-        });
+        services.AddSingleton<Amazon.S3.IAmazonS3>(_ => S3Client(s3Options));
         services.AddSingleton<IPublishTarget>(sp =>
         {
             ICdnPurger? purger = cdnOptions.Distributions.Any(d => !string.IsNullOrWhiteSpace(d.Id))
@@ -160,6 +164,47 @@ public static class HostComposition
             var log = sp.GetService<ILoggerFactory>()?.CreateLogger("ProofCMS.Publishing.S3");
             return new S3PublishTarget(sp.GetRequiredService<Amazon.S3.IAmazonS3>(), s3Options, purger,
                 e => log?.LogWarning(e, "CDN purge failed after publish; the CDN serves the old copy until its cache expires."));
+        });
+    }
+}
+
+public static class MediaComposition
+{
+    /// <summary>
+    /// Uploaded media originals, kept private until a page that uses them is published. <c>ProofCMS:Media:Store</c> follows the
+    /// publish target unless set: <c>FileSystem</c> writes to <c>MediaRoot</c> (default: <c>media</c> beside <c>PublishRoot</c>);
+    /// <c>S3</c> writes to <c>Media:S3:Bucket</c> (default: the publish bucket) under <c>Media:S3:Prefix</c> (default: the publish
+    /// prefix plus <c>_uploads</c>), which a CloudFront origin path of <c>/{site}/html</c> never serves.
+    /// </summary>
+    internal static void AddMediaLibrary(this IServiceCollection services, IConfigurationSection section, string publishRoot)
+    {
+        var options = section.GetSection("Media").Get<MediaOptions>() ?? new MediaOptions();
+        services.AddSingleton(options);
+        var kind = section["Media:Store"] ?? section["Publish:Target"] ?? "FileSystem";
+        if (string.Equals(kind, "FileSystem", StringComparison.OrdinalIgnoreCase))
+        {
+            var root = section["MediaRoot"] ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(publishRoot).TrimEnd(Path.DirectorySeparatorChar)) ?? ".", "media");
+            services.AddSingleton(new MediaLibrary(new FileSystemPublishTarget(root), options));
+            return;
+        }
+        if (!string.Equals(kind, "S3", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"ProofCMS:Media:Store must be FileSystem or S3, not '{kind}'.");
+
+        var publishS3 = section.GetSection("Publish:S3").Get<S3PublishOptions>() ?? new S3PublishOptions();
+        var mediaS3 = section.GetSection("Media:S3");
+        var s3Options = new S3PublishOptions
+        {
+            Bucket = mediaS3["Bucket"] is { Length: > 0 } b ? b : publishS3.Bucket,
+            Prefix = mediaS3["Prefix"] is { Length: > 0 } p ? p : string.Join('/', new[] { publishS3.Prefix.Trim('/'), "_uploads" }.Where(x => x.Length > 0)),
+            Region = publishS3.Region, ServiceUrl = publishS3.ServiceUrl, ForcePathStyle = publishS3.ForcePathStyle,
+            // Originals are never served by the CDN; keep caches out of it.
+            ImmutableCacheControl = "private, no-store", MutableCacheControl = "private, no-store",
+        };
+        services.AddSingleton(sp =>
+        {
+            // Reuse the publishing S3 client when there is one.
+            var s3 = sp.GetService<Amazon.S3.IAmazonS3>() ?? HostComposition.S3Client(s3Options);
+            return new MediaLibrary(new S3PublishTarget(s3, s3Options), options);
         });
     }
 }

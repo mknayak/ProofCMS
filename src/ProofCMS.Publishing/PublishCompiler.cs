@@ -16,8 +16,9 @@ namespace ProofCMS.Publishing;
 /// 3. Write a new manifest (carrying over unchanged entries), redirects, sitemap and visitor search index.
 /// 4. Switch the live pointer; purge only what changed.
 /// Publishes of one site are serialised with a database lock.
+/// Uploaded media (<c>media:</c> references) is copied into the published store and linked by its public URL.
 /// </summary>
-public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock clock, PublishingOptions options) : IPublisher
+public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock clock, PublishingOptions options, MediaLibrary? media = null) : IPublisher
 {
     public async Task<PublishJob> PublishAsync(PublishRequest request, CancellationToken ct = default)
     {
@@ -79,6 +80,9 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
             var reused = 0;
             var builtItems = new Dictionary<string, PublishedItem>();
             var included = new HashSet<string>();
+            var mediaFiles = new HashSet<string>();
+            string MediaUrl(string file) => media?.PublicUrl(site, file, options.PublicBaseUrl)
+                ?? throw new InvalidOperationException("Content uses uploaded media, but no media store is configured on this host.");
 
             foreach (var itemId in rebuild)
             {
@@ -101,6 +105,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 {
                     resolver.ResetPage();
                     var page = await PageBuilder.BuildPageAsync(site, item, version, resolver, ct);
+                    MediaLibrary.Rewrite(page, MediaUrl, mediaFiles);
                     var (bytes, hash) = PageBuilder.Serialize(page);
                     if (await WriteObjectAsync(site.Key, hash, bytes, ct)) written++; else reused++;
                     if (!manifest.Routes.TryGetValue(page.Locale, out var routes)) manifest.Routes[page.Locale] = routes = new();
@@ -118,6 +123,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 else if (item.Kind is ItemKind.Content or ItemKind.Media)
                 {
                     var published = await PageBuilder.BuildItemAsync(site, item, version, resolver, ct);
+                    MediaLibrary.Rewrite(published.Data, MediaUrl, mediaFiles);
                     var (bytes, hash) = PageBuilder.Serialize(published);
                     if (await WriteObjectAsync(site.Key, hash, bytes, ct)) written++; else reused++;
                     manifest.Items[item.Id] = hash;
@@ -137,11 +143,15 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                         var v = it?.LiveVersionId is null ? null : await resolver.VersionAsync(it.LiveVersionId, ct);
                         if (it is null || v is null) continue;
                         shared = await PageBuilder.BuildItemAsync(site, it, v, resolver, ct);
+                        MediaLibrary.Rewrite(shared.Data, MediaUrl, mediaFiles);
                     }
                     var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers);
                     await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                     changedKeys.Add(key);
                 }
+
+            // Media the new snapshot uses must be in place before the live pointer switches. Names are content-hashed: copied once, never purged.
+            foreach (var file in mediaFiles.Order(StringComparer.Ordinal)) await media!.PublishAsync(target, site.Key, file, ct);
 
             // Remove HTML for pages that are no longer in the manifest.
             var liveHtml = manifest.Routes.SelectMany(r => r.Value.Keys).Select(u => Keys.Html(site.Key, u)).ToHashSet();
