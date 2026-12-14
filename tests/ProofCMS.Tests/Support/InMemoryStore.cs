@@ -50,6 +50,7 @@ public sealed class InMemoryStore : IStore
         public Dictionary<string, Passkey> Passkeys = new();
         public Dictionary<string, Webhook> Webhooks = new();
         public Dictionary<string, WebhookDelivery> Deliveries = new();
+        public Dictionary<string, FormSubmission> FormSubmissions = new();
         public Dictionary<string, TotpEnrollment> Totps = new();
         public Dictionary<string, RecoveryCode> Recovery = new();
         public Dictionary<string, LoginChallenge> Challenges = new();
@@ -91,6 +92,7 @@ public sealed class InMemoryStore : IStore
             Passkeys = Passkeys.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Webhooks = Webhooks.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Deliveries = Deliveries.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            FormSubmissions = FormSubmissions.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Totps = Totps.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Recovery = Recovery.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Challenges = Challenges.ToDictionary(k => k.Key, v => v.Value.Clone()),
@@ -106,7 +108,8 @@ public sealed class InMemoryStore : IStore
     private sealed class Session(InMemoryStore store, Data d) : IStoreSession,
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
-        IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository
+        IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
+        IFormSubmissionRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -129,6 +132,19 @@ public sealed class InMemoryStore : IStore
         public IWebhookRepository Webhooks => this;
         public IReviewRunRepository Reviews => this;
         public IReviewConfigRepository ReviewConfigs => this;
+        public IFormSubmissionRepository FormSubmissions => this;
+
+        Task IFormSubmissionRepository.AddAsync(FormSubmission f, CancellationToken ct) { d.FormSubmissions[f.Id] = f.Clone(); return Task.CompletedTask; }
+        Task<IReadOnlyList<FormSubmission>> IFormSubmissionRepository.QueryAsync(FormSubmissionQuery q, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<FormSubmission>>(d.FormSubmissions.Values
+                .Where(f => f.SiteId == q.SiteId && (q.ItemId is null || f.ItemId == q.ItemId) && (q.BlockId is null || f.BlockId == q.BlockId)
+                            && (q.Since is null || f.CreatedAt >= q.Since))
+                .OrderByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id).Take(q.Take).Select(f => f.Clone()).ToList());
+        Task<int> IFormSubmissionRepository.DeleteAsync(string siteId, IReadOnlyCollection<string> ids, CancellationToken ct)
+        {
+            var gone = ids.Count(id => d.FormSubmissions.TryGetValue(id, out var f) && f.SiteId == siteId && d.FormSubmissions.Remove(id));
+            return Task.FromResult(gone);
+        }
 
         public Task CommitAsync(CancellationToken ct = default) { store.State = d.Clone(); return Task.CompletedTask; }
         public ValueTask DisposeAsync()

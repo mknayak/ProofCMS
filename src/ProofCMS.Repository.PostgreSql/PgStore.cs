@@ -44,6 +44,7 @@ internal sealed class PgStoreSession : IStoreSession
         Webhooks = new PgWebhooks(db);
         Reviews = new PgReviewRuns(db);
         ReviewConfigs = new PgReviewConfigs(db);
+        FormSubmissions = new PgFormSubmissions(db);
     }
 
     public ISiteRepository Sites { get; }
@@ -66,6 +67,7 @@ internal sealed class PgStoreSession : IStoreSession
     public IWebhookRepository Webhooks { get; }
     public IReviewRunRepository Reviews { get; }
     public IReviewConfigRepository ReviewConfigs { get; }
+    public IFormSubmissionRepository FormSubmissions { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -865,6 +867,34 @@ internal sealed class PgAuth(Db db) : IAuthRepository
         n += await db.ExecAsync("DELETE FROM oauth_token WHERE expires_at < @cut", new { cut = now.AddDays(-7) }, ct);
         return n;
     }
+}
+
+internal sealed class PgFormSubmissions(Db db) : IFormSubmissionRepository
+{
+    private static FormSubmission Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), ItemId = r.Str("item_id"), BlockId = r.StrN("block_id"), VersionId = r.Str("version_id"),
+        PageUrl = r.StrN("page_url"), Answers = r.Str("answers"), CreatedAt = r.Dto("created_at"),
+    };
+
+    public Task AddAsync(FormSubmission f, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO form_submission (id, site_id, item_id, block_id, version_id, page_url, answers, created_at)
+        VALUES (@id, @s, @i, @b, @v, @u, @a::jsonb, @at)
+        """,
+        new { id = f.Id, s = f.SiteId, i = f.ItemId, b = f.BlockId, v = f.VersionId, u = f.PageUrl, a = f.Answers, at = f.CreatedAt }, ct);
+
+    public async Task<IReadOnlyList<FormSubmission>> QueryAsync(FormSubmissionQuery q, CancellationToken ct = default) =>
+        await db.QueryAsync(
+            """
+            SELECT * FROM form_submission
+            WHERE site_id=@s AND (@i::text IS NULL OR item_id=@i) AND (@b::text IS NULL OR block_id=@b) AND (@since::timestamptz IS NULL OR created_at >= @since)
+            ORDER BY created_at DESC, id DESC LIMIT @take
+            """,
+            new { s = q.SiteId, i = q.ItemId, b = q.BlockId, since = q.Since, take = q.Take }, Map, ct);
+
+    public Task<int> DeleteAsync(string siteId, IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
+        db.ExecAsync("DELETE FROM form_submission WHERE site_id=@s AND id = ANY(@ids)", new { s = siteId, ids = ids.ToArray() }, ct);
 }
 
 internal sealed class PgWebhooks(Db db) : IWebhookRepository

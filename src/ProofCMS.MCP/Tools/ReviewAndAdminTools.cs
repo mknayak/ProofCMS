@@ -282,3 +282,18 @@ public sealed class ReviewRecordTools(IHttpContextAccessor http, IStore store, C
         Write("explain_review_check", false, idempotency_key, (c, o) => new ExplainReviewCheck(ctx).ExecuteAsync(c, new ExplainInput(run_id, dimension, check), o));
 
 }
+
+/// <summary>What visitors sent through published forms. Personal data, so only Approvers and Admins see it, and every read is audited.</summary>
+[McpServerToolType, ToolProfile(Role.Approver, Role.Admin)]
+public sealed class FormSubmissionTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "list_form_submissions", ReadOnly = true), Description("Answers visitors sent through published forms, newest first. Filter by form (the shared Form item, or the page holding an inline Form block plus block_id) and since (ISO 8601). Each read is recorded in the audit log.")]
+    public Task<string> ListFormSubmissions(string site, [Description("Item id or path of a shared Form item, or of the page holding the form.")] string? form = null,
+        [Description("Block id of an inline Form block on that page.")] string? block_id = null, DateTimeOffset? since = null, int take = 50) =>
+        Read(c => new ProofCMS.Services.Submissions.ListFormSubmissions(ctx).ExecuteAsync(c, site, form, block_id, since, take));
+
+    [McpServerTool(Name = "delete_form_submissions", Destructive = true), Description("Deletes form submissions for good, e.g. when someone asks for their data to be erased. Only call this when the person has explicitly asked. Audited.")]
+    public Task<string> DeleteFormSubmissions(string site, [Description("Submission ids (fsub_…) from list_form_submissions.")] string[] ids,
+        [Description("Validate and show what would happen without changing anything.")] bool dry_run = false, string? idempotency_key = null) =>
+        Write("delete_form_submissions", dry_run, idempotency_key, (c, o) => new ProofCMS.Services.Submissions.DeleteFormSubmissions(ctx).ExecuteAsync(c, site, ids, o));
+}

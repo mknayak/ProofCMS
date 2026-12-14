@@ -114,7 +114,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     included.UnionWith(resolver.Includes);
                     if (options.RenderHtml)
                     {
-                        var html = HtmlRenderer.Render(page, site, options.PublicBaseUrl, renderers: renderers);
+                        var html = HtmlRenderer.Render(page, site, options.PublicBaseUrl, renderers: renderers, formsBaseUrl: options.FormsBaseUrl);
                         var key = Keys.Html(site.Key, page.Url);
                         await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                         changedKeys.Add(key);
@@ -145,7 +145,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                         shared = await PageBuilder.BuildItemAsync(site, it, v, resolver, ct);
                         MediaLibrary.Rewrite(shared.Data, MediaUrl, mediaFiles);
                     }
-                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers);
+                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers, site.Key, options.FormsBaseUrl);
                     await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                     changedKeys.Add(key);
                 }

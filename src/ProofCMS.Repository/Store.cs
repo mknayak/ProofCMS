@@ -34,6 +34,7 @@ public interface IStoreSession : IAsyncDisposable
     IWebhookRepository Webhooks { get; }
     IReviewRunRepository Reviews { get; }
     IReviewConfigRepository ReviewConfigs { get; }
+    IFormSubmissionRepository FormSubmissions { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -273,6 +274,17 @@ public interface IAuthRepository
 
     /// <summary>Deletes expired challenges, codes and tokens (housekeeping).</summary>
     Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken ct = default);
+}
+
+public sealed record FormSubmissionQuery(string SiteId, string? ItemId = null, string? BlockId = null, DateTimeOffset? Since = null, int Take = 50);
+
+/// <summary>Answers visitors sent through published forms, newest first.</summary>
+public interface IFormSubmissionRepository
+{
+    Task AddAsync(FormSubmission submission, CancellationToken ct = default);
+    Task<IReadOnlyList<FormSubmission>> QueryAsync(FormSubmissionQuery query, CancellationToken ct = default);
+    /// <summary>Deletes the given submissions of one site; returns how many were removed.</summary>
+    Task<int> DeleteAsync(string siteId, IReadOnlyCollection<string> ids, CancellationToken ct = default);
 }
 
 public interface IWebhookRepository

@@ -20,6 +20,8 @@ public enum Permission
     ManageIdentity,
     ManageSites,
     ViewAudit,
+    /// <summary>Read and delete what visitors sent through published forms (personal data).</summary>
+    ReadFormSubmissions,
 }
 
 /// <summary>The permission matrix from the design: role → permissions, granted per site through groups.</summary>
@@ -30,11 +32,12 @@ public static class RolePermissions
         [Role.Visitor] = [Permission.ReadPublished],
         [Role.Author] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EditContent, Permission.SubmitForApproval,
                          Permission.RequestSchema, Permission.ViewAudit],
-        [Role.Approver] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.Approve, Permission.Publish, Permission.ViewAudit],
+        [Role.Approver] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.Approve, Permission.Publish, Permission.ViewAudit,
+                           Permission.ReadFormSubmissions],
         [Role.Developer] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.ManageSchemas, Permission.ManageComponents,
                             Permission.ViewAudit],
         [Role.Admin] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EmergencyPublishActions, Permission.CreateSections,
-                        Permission.ManageIdentity, Permission.ManageSites, Permission.ViewAudit],
+                        Permission.ManageIdentity, Permission.ManageSites, Permission.ViewAudit, Permission.ReadFormSubmissions],
     };
 
     public static bool Grants(Role role, Permission p) => Matrix[role].Contains(p);
@@ -133,6 +136,7 @@ public sealed class CallerContext
         Permission.ManageIdentity => "manage users, groups and keys",
         Permission.ManageSites => "manage sites",
         Permission.ViewAudit => "view the audit log",
+        Permission.ReadFormSubmissions => "read form submissions",
         _ => "read published content",
     };
 }
