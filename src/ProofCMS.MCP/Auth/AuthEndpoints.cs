@@ -34,9 +34,10 @@ public static class AuthEndpoints
             ["token_endpoint_auth_methods_supported"] = new[] { "none" },
             ["scopes_supported"] = new[] { OAuthServer.Scope },
         };
-        object ResourceMetadata() => new Dictionary<string, object>
+        // One protected resource per MCP endpoint (RFC 9728): /mcp and the role endpoints (/author/mcp, ...). Same sign-in for all.
+        object ResourceMetadata(string path = "/mcp") => new Dictionary<string, object>
         {
-            ["resource"] = issuer + "/mcp",
+            ["resource"] = issuer + path,
             ["authorization_servers"] = new[] { issuer },
             ["scopes_supported"] = new[] { OAuthServer.Scope },
             ["bearer_methods_supported"] = new[] { "header" },
@@ -45,8 +46,10 @@ public static class AuthEndpoints
         app.MapGet("/.well-known/oauth-authorization-server", (HttpResponse r) => { Cors(r); return Results.Json(ServerMetadata()); });
         app.MapGet("/.well-known/openid-configuration", (HttpResponse r) => { Cors(r); return Results.Json(ServerMetadata()); });
         app.MapGet("/.well-known/oauth-protected-resource", (HttpResponse r) => { Cors(r); return Results.Json(ResourceMetadata()); });
-        app.MapGet("/.well-known/oauth-protected-resource/mcp", (HttpResponse r) => { Cors(r); return Results.Json(ResourceMetadata()); });
-        foreach (var path in new[] { "/oauth/register", "/oauth/token", "/oauth/revoke", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp" })
+        foreach (var endpoint in McpEndpoint.Every)
+            app.MapGet("/.well-known/oauth-protected-resource" + endpoint.Path, (HttpResponse r) => { Cors(r); return Results.Json(ResourceMetadata(endpoint.Path)); });
+        foreach (var path in new[] { "/oauth/register", "/oauth/token", "/oauth/revoke", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource" }
+                     .Concat(McpEndpoint.Every.Select(e => "/.well-known/oauth-protected-resource" + e.Path)))
             app.MapMethods(path, ["OPTIONS"], (HttpResponse r) => { Cors(r); r.Headers.AccessControlAllowMethods = "GET, POST"; r.Headers.AccessControlAllowHeaders = "content-type, authorization, mcp-protocol-version"; return Results.NoContent(); });
 
         // ---------- dynamic client registration (RFC 7591) ----------

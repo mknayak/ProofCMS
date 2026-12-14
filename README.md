@@ -78,7 +78,7 @@ docker compose --profile apps run --rm mcp bootstrap --email you@example.com --n
 | Checks | Schema, links (strict on approve), SEO, accessibility (alt text, heading levels), brand policy (banned terms) |
 | Publishing | Dependency graph via `reference`; content-hashed objects (unchanged objects never rewritten); manifest carry-over; atomic live pointer; redirects, sitemap, visitor search index; built-in HTML renderer |
 | Search | PostgreSQL full-text (weighted title/body/keyword) + pg_trgm, schema-aware chunks (one per block, JSON path per hit), permission filter inside the SQL |
-| Security | Passwordless sign-on and OAuth (see Sign-on), roles per site via groups, server-side authorisation on every call, role-filtered tool list, append-only audit (no prompts), signed 30-min noindex previews |
+| Security | Passwordless sign-on and OAuth (see Sign-on), roles per site via groups, server-side authorisation on every call, role endpoints and role-filtered tool lists, append-only audit (no prompts), signed 30-min noindex previews |
 | Writes | Every write: `dry_run`, `idempotency_key`, one-line summary + diff |
 
 ## What's in Phase 2
@@ -91,7 +91,7 @@ docker compose --profile apps run --rm mcp bootstrap --email you@example.com --n
 | Checks on every submission | Each submit/approve stores a `check_run`; the approval queue shows error/warning counts; `review_submission` shows what the checks said at submission |
 | Channels | `channel` + `channel_component` tables; `register_channel`, `list_channels`, `validate_contract`; web channel mappings (renderer or fallback: Hero, RichText, Carousel, Testimonial, generic, hidden) drive the built-in renderer; external channels get a preview link built from their pattern with a signed `{json_url}` |
 | Preview | `get_preview` returns a link per channel; `/preview/{version}/json` serves signed draft JSON; Studio shows desktop/mobile renders and screenshots |
-| Prompt templates | Built-in and site templates (`list_prompt_templates`, `use_prompt_template`, `manage_prompt_templates`); usage is a counter only |
+| Prompt templates | Built-in and site templates, served as MCP prompts (`manage_prompt_templates` to edit); usage is a counter only |
 | Studio | See [studio/README.md](studio/README.md) |
 
 Without the pgvector extension or the model files, everything still works with keyword search (the MCP host logs a warning).
@@ -167,7 +167,7 @@ Design: [ProofCMS: Change-Aware Review and Standards](https://claude.ai/artifact
 - **What needs a source.** Claims about the organisation (products, prices, customers, figures, commitments), statistics, time-sensitive, legal/medical/financial statements and quotes need a policy source. Well-established general knowledge (textbook definitions, documented attributions) may pass as "General knowledge" when the scorer is certain; set `general_knowledge: false` in the rules to require a source for every claim. Sources are `/data` items: new sites get a `Source` content schema (title, url, publisher, retrieved, body) for them.
 - **Cost controls.** The stable part of each prompt (instructions and rules) is marked for provider caching; brand uses `Review:SmallModel` when set and borderline scores (within 5 of the threshold) are re-checked by the larger model; each review is estimated before spending and goes to an Approver when over `token_budget` (default 15k). Every review records its tokens.
 - **Every review explained.** `review_record` shows the outcome and why, the change class and signals, checks run (scope, model) and skipped (with why), scores and thresholds, each check's evidence, source and reasoning (written for fails and near-threshold checks; `explain_review_check` gets it on demand), the rules and standards versions used, tokens and the timeline.
-- **Workflow for rules and standards.** `propose_review_config` (draft) → `dry_run_review_config` (recent pages under the draft beside the active version, from recorded scores and code checks: no tokens) → `approve_review_config` by a **different Admin** (step-up) → active; `rollback_review_config` restores the previous version. Once a site has an active rules version, `set_review_policy` refuses direct edits. `export_review_config` gives the active config as JSON for git; importing is a proposal.
+- **Workflow for rules and standards.** `review_config` action `propose` (draft) → action `dry_run` (recent pages under the draft beside the active version, from recorded scores and code checks: no tokens) → action `approve` by a **different Admin** (step-up) → active; action `rollback` restores the previous version. Once a site has an active rules version, `set_review_policy` refuses direct edits. Action `export` gives the active config as JSON for git; importing is a proposal.
 - **Insights and alerts.** `review_insights`: return rate per change class and dimension, AI-free share, tokens per review and this month, spot-check disagreement; alerts when disagreement passes 10% of the last 20 spot checks, when a class's return rate doubles within a week of an activation, or when over 5% of reviews exceed the budget (`dismiss_review_alert`).
 - **Studio** has an **Admin** mode (site Admins) with Reviews, Rules, Standards and Insights; the Settings "Agent review" tab moved there.
 
@@ -191,13 +191,46 @@ The starter **Form** component (`Forms.StarterSchema`, seeded on new sites and a
 - **Submissions:** published sites are static, so forms post to the ProofCMS host: `POST /forms/{site}/{item}` (shared) or `/forms/{site}/{page item}/{block}` (inline). Answers are checked again against the **live** version of the form (drafts take nothing), only declared fields are kept, then stored and sent to webhooks as `form.submitted`. Limits: 10 posts a minute per address, 64 KB a post; a filled spam trap gets a normal "thank you" and is dropped. Set `ProofCMS:FormsBaseUrl` (default `ProofCMS:AuthoringBaseUrl`) to the public origin of the host, or route `/forms/*` on your CDN to it so forms post to the site's own domain.
 - **Reading them:** `list_form_submissions` and `delete_form_submissions` (Approvers and Admins; the answers are personal data, so every read and delete is audited).
 
-### MCP tools
+### MCP endpoints, tools and skills
 
-- **Shared:** `whoami`, `list_sites`, `browse_hierarchy`, `search_content`, `find_similar`, `get_item`, `list_schemas`, `get_schema`, `search_components`, `where_used`, `get_preview`, `diff_versions`, `list_channels`, `list_prompt_templates`, `use_prompt_template`, `get_activity`
-- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `add_block`, `move_block`, `remove_block`, `promote_block`, `detach_block`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `request_schema`, `my_work`
+Each role has its own MCP endpoint, so an AI client connected for one job sees a short tool list. All of them use the same
+sign-in (OAuth discovery at `/.well-known/oauth-protected-resource/<path>`), and every call is still checked server-side.
+
+| Endpoint | Tools | Skills |
+|---|---|---|
+| `/author/mcp` | ~30: reading, pages, items, media, blocks, briefs, submit | `page-authoring`, `reusable-content`, `submit-for-review` |
+| `/approver/mcp` | ~28: queue, review, comment, approve/reject, publish, rollback, spot checks, forms | `approve-submissions`, `spot-checks` |
+| `/developer/mcp` | ~20: schemas, components, zones, channels | `schemas-and-components`, `channels` |
+| `/admin/mcp` | ~32: sites, people, keys, webhooks, review rules, audit, incidents, forms | `site-setup`, `review-rules`, `incident-response` |
+| `/mcp` | everything your roles allow (Studio uses it) | the skills of all your roles |
+| `/public/mcp/{site}` | read-only, published content, no sign-in | – |
+
+A role endpoint answers 403 if you don't hold that role on any site. `whoami` lists the endpoints you can use.
+
+```bash
+claude mcp add --transport http proofcms-author http://localhost:5080/author/mcp
+```
+
+**Skills** are `SKILL.md` workflows in `src/ProofCMS.MCP/Skills/<role>/<name>/`, served with the
+[MCP Skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension) (SEP-2640): the server declares
+`io.modelcontextprotocol/skills`, answers `skills/list` and `skills/get`, and serves each file as a `skill://<role>/<name>/...` resource.
+Each endpoint's server instructions point at its skills. Clients without skills support get them as **MCP prompts** too.
+To add one, create the folder with a `SKILL.md` (frontmatter `name` = folder name, `description`); a test checks that every tool
+a skill names is on its endpoint.
+
+**Prompt templates** (built-in and per site, `manage_prompt_templates`) are MCP prompts as well: built-in ones by key
+(e.g. `create-page`), a site's own as `<site>.<key>`, with their `{placeholders}` as arguments. Using one counts the use.
+
+Tools by role (shared reading tools such as `whoami`, `search_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
+`get_activity` are on every endpoint; `find_similar`, `check_draft` and `diff_versions` where they help):
+
+- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, move, remove, promote, detach), `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`
 - **Approver:** `approval_queue`, `review_submission`, `comment`, `approve`, `reject`, `publish`, `unpublish`, `rollback`, `publish_status`, `spot_checks`, `spot_check`, `review_record`, `explain_review_check`, `list_form_submissions`, `delete_form_submissions` (also Admin)
-- **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`
-- **Admin:** `get_review_policy`, `set_review_policy`, `review_configs`, `propose_review_config`, `dry_run_review_config`, `approve_review_config`, `reject_review_config`, `rollback_review_config`, `export_review_config`, `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
+- **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`, `list_channels`, `search_components`
+- **Admin:** `get_review_policy`, `set_review_policy`, `review_config` (list, export, propose, dry_run, approve, reject, rollback), `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
+
+Renamed in this version: `add_block`/`move_block`/`remove_block`/`promote_block`/`detach_block` → `edit_blocks`;
+`review_configs` and `*_review_config` → `review_config`; `list_prompt_templates`/`use_prompt_template` → MCP prompts.
 
 ### Delivery (development)
 

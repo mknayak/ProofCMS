@@ -151,7 +151,7 @@ public sealed class SetReviewPolicy(CmsContext ctx)
         var st = await Load.SiteAsync(s, caller, input.Site, Permission.ManageSites, ct);
         if (await s.ReviewConfigs.GetActiveAsync(st.Id, ReviewConfigKind.Rules, ct) is { } active)
             throw CmsException.Conflict($"{st.Key} manages its review rules through versions (v{active.Version} is active), so they can't be changed directly.",
-                "Use propose_review_config with kind rules, run a dry run, and have a different Admin approve it.");
+                "Use review_config (action=propose) with kind rules, run a dry run, and have a different Admin approve it.");
         if (!opts.DryRun) ctx.RequireStepUp(caller, "change agent review settings");
         var settings = Json.ParseObject(st.Settings);
         var before = ctx.ReviewPolicyFor(st).ToJson();

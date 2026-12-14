@@ -17,20 +17,36 @@ public sealed class ToolProfileAttribute(params Role[] roles) : Attribute
     public IReadOnlyList<Role> Roles { get; } = roles;
 }
 
-/// <summary>Maps tool names to the roles that see them. Built once from the tool classes.</summary>
+/// <summary>
+/// Narrows a shared tool (one whose class has no roles) to some role endpoints, e.g. /author/mcp.
+/// Without it a shared tool is on every endpoint. The combined /mcp endpoint ignores it.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class ShownOnAttribute(params Role[] endpoints) : Attribute
+{
+    public IReadOnlyList<Role> Endpoints { get; } = endpoints;
+}
+
+/// <summary>Maps tool names to the roles that see them and the role endpoints that list them. Built once from the tool classes.</summary>
 public static class ToolCatalog
 {
-    public static readonly IReadOnlyDictionary<string, IReadOnlyList<Role>> RolesByTool = Build();
+    private sealed record Entry(IReadOnlyList<Role> Roles, IReadOnlyList<Role>? ShownOn);
 
-    private static Dictionary<string, IReadOnlyList<Role>> Build()
+    private static readonly IReadOnlyDictionary<string, Entry> Entries = Build();
+
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<Role>> RolesByTool =
+        Entries.ToDictionary(kv => kv.Key, kv => kv.Value.Roles);
+
+    private static Dictionary<string, Entry> Build()
     {
-        var map = new Dictionary<string, IReadOnlyList<Role>>();
+        var map = new Dictionary<string, Entry>();
         foreach (var type in typeof(ToolCatalog).Assembly.GetTypes())
         {
             if (type.GetCustomAttribute<McpServerToolTypeAttribute>() is null) continue;
             var roles = type.GetCustomAttribute<ToolProfileAttribute>()?.Roles ?? [];
             foreach (var m in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-                if (m.GetCustomAttribute<McpServerToolAttribute>()?.Name is string name) map[name] = roles;
+                if (m.GetCustomAttribute<McpServerToolAttribute>()?.Name is string name)
+                    map[name] = new(roles, m.GetCustomAttribute<ShownOnAttribute>()?.Endpoints);
         }
         return map;
     }
@@ -38,6 +54,21 @@ public static class ToolCatalog
     /// <summary>A caller sees a tool if any of their roles (on any site) is in the tool's profile; empty profile = everyone.</summary>
     public static bool Visible(string toolName, IReadOnlySet<Role> roles) =>
         !RolesByTool.TryGetValue(toolName, out var need) || need.Count == 0 || need.Any(roles.Contains);
+
+    /// <summary>Whether a role endpoint (e.g. /developer/mcp) lists the tool: its profile includes the role, or it is shared and not narrowed away.</summary>
+    public static bool OnEndpoint(string toolName, Role endpoint)
+    {
+        if (!Entries.TryGetValue(toolName, out var e)) return false;
+        if (e.Roles.Count > 0) return e.Roles.Contains(endpoint);
+        return e.ShownOn is null || e.ShownOn.Contains(endpoint);
+    }
+
+    /// <summary>The tools a caller gets on an endpoint. Null endpoint = the combined /mcp endpoint.</summary>
+    public static bool Listed(string toolName, McpEndpoint endpoint, IReadOnlySet<Role> roles) =>
+        endpoint.Role is { } role ? roles.Contains(role) && OnEndpoint(toolName, role) : Visible(toolName, roles);
+
+    public static IReadOnlyList<string> ToolsFor(McpEndpoint endpoint, IReadOnlySet<Role> roles) =>
+        Entries.Keys.Where(t => Listed(t, endpoint, roles)).Order().ToList();
 }
 
 /// <summary>
@@ -47,6 +78,10 @@ public static class ToolCatalog
 public abstract class ToolBase(IHttpContextAccessor http, IStore store)
 {
     public const string CallerKey = "proofcms.caller";
+    public const string EndpointKey = "proofcms.endpoint";
+
+    /// <summary>The endpoint this request came in on (/mcp, /author/mcp, ...).</summary>
+    protected McpEndpoint Endpoint => http.HttpContext?.Items[EndpointKey] as McpEndpoint ?? McpEndpoint.All;
 
     protected CallerContext Caller =>
         http.HttpContext?.Items[CallerKey] as CallerContext ?? throw new McpException("Not signed in.");

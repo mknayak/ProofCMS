@@ -222,6 +222,18 @@ const REVIEW_WRITES: Record<string, "admin" | "approver"> = {
   propose_review_config: "admin", dry_run_review_config: "admin", approve_review_config: "admin", reject_review_config: "admin",
   rollback_review_config: "admin", dismiss_review_alert: "admin", explain_review_check: "approver", spot_check: "approver",
 };
+/** The console's review-config operations are actions of ProofCMS's single review_config tool. */
+const REVIEW_CONFIG_ACTIONS: Record<string, string> = {
+  review_configs: "list", export_review_config: "export", propose_review_config: "propose", dry_run_review_config: "dry_run",
+  approve_review_config: "approve", reject_review_config: "reject", rollback_review_config: "rollback",
+};
+/** Maps a console operation to the ProofCMS tool call. */
+const reviewCall = (op: string, args: Record<string, unknown>): [string, Record<string, unknown>] => {
+  const action = REVIEW_CONFIG_ACTIONS[op];
+  if (!action) return [op, args];
+  const { reason, ...rest } = args;
+  return ["review_config", { ...rest, action, ...(reason !== undefined ? { note: reason } : {}) }];
+};
 const mayReview = (s: Session, site: string, need: "admin" | "approver") => {
   const roles = [...rolesOn(s, site), ...(s.who.me.globalRoles ?? [])];
   return roles.includes("admin") || (need === "approver" && roles.includes("approver"));
@@ -236,7 +248,7 @@ app.get("/api/review-admin/:tool", need, wrap(async (req, res) => {
   const args: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(req.query)) if (typeof v === "string" && v !== "") args[k] = /^\d+$/.test(v) && k !== "site" ? Number(v) : v;
   if (tool === "review_record") delete args.site;
-  res.json(await once(S(res), tool, args));
+  res.json(await once(S(res), ...reviewCall(tool, args)));
 }));
 
 app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
@@ -248,7 +260,7 @@ app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
   const args: Record<string, unknown> = { ...(req.body?.args ?? {}), idempotency_key: newId("rv") };
   if (["propose_review_config", "rollback_review_config", "dismiss_review_alert"].includes(tool)) args.site = site;
   try {
-    res.json(await once(S(res), tool, args));
+    res.json(await once(S(res), ...reviewCall(tool, args)));
   } catch (e) {
     if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
     throw e;
@@ -306,9 +318,16 @@ app.get("/api/work", need, wrap(async (req, res) => {
 
 app.get("/api/prompts", need, wrap(async (req, res) => {
   const c = lc(S(res));
-  const prompts = await c.call("list_prompt_templates", { site: String(req.query.site ?? "") });
-  await c.close();
-  res.json(prompts);
+  // Prompt templates are MCP prompts: built-in ones plus this site's own, for the roles the user holds here.
+  const site = String(req.query.site ?? "");
+  const roles = [...rolesOn(S(res), site), ...(S(res).who.me.globalRoles ?? [])];
+  try {
+    const prompts = (await c.listPrompts()).filter((p) => p.kind === "template" && (p.site === null || p.site === site)
+      && (p.roles.length === 0 || p.roles.some((r) => roles.includes(r))));
+    res.json(prompts.map((p) => ({ id: p.name, key: p.key, title: p.title, body: p.body, starter: p.starter, scope: p.site ? "site" : "built-in", placeholders: p.placeholders })));
+  } finally {
+    await c.close();
+  }
 }));
 
 // ---------- Navigator and canvas (direct, read-only MCP calls) ----------
@@ -405,8 +424,8 @@ app.post("/api/tasks", need, wrap(async (req, res) => {
   const client = lc(s);
   let text = String(req.body?.text ?? "").trim();
   if (req.body?.promptId) {
-    const used = await client.call<{ text: string }>("use_prompt_template", { id: req.body.promptId, args: { site, ...(req.body.args ?? {}) } });
-    text = used.text + (text ? `\n\n${text}` : "");
+    const used = await client.getPrompt(String(req.body.promptId), { site, ...(req.body.args ?? {}) });
+    text = used + (text ? `\n\n${text}` : "");
   }
   if (req.body?.resumeItem) text = (await brief(client, site, String(req.body.resumeItem))) + (text ? `\n\n${text}` : "");
   // Continuing a saved chat sends a short summary of it, never the whole transcript.

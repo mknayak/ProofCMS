@@ -62,38 +62,45 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         Write("upload_media", dry_run, idempotency_key, (c, o) => new UploadMedia(ctx).ExecuteAsync(c,
             new UploadMediaInput(site, file_name, content_base64, alt, name, Obj(fields), schema, slug, item), o));
 
-    [McpServerTool(Name = "update_draft"), Description("Applies a JSON merge patch to the item's draft (null deletes a field; arrays are replaced whole). Starts a new draft if the item is published. Use the block tools for zone changes.")]
+    [McpServerTool(Name = "update_draft"), Description("Applies a JSON merge patch to the item's draft (null deletes a field; arrays are replaced whole). Starts a new draft if the item is published. Use edit_blocks for zone changes.")]
     public Task<string> UpdateDraft([Description("Item id, tree path or page URL.")] string item,
         [Description("Merge patch for fields.")] JsonElement? fields = null, string? title = null, string? description = null, string? site = null,
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
         Write("update_draft", dry_run, idempotency_key, (c, o) => new UpdateDraft(ctx).ExecuteAsync(c, new UpdateDraftInput(item, Obj(fields), title, description, site), o));
 
-    [McpServerTool(Name = "add_block"), Description("Adds a block to a page zone: inline data that belongs to this page only, or ref to a shared item. Checks that the zone allows the component. Use search_components to find allowed components.")]
-    public Task<string> AddBlock(string item, string zone, [Description("Component key, e.g. Carousel.")] string type,
-        [Description("Inline block data (JSON object).")] JsonElement? inline = null, [Description("Shared item id.")] string? @ref = null,
-        [Description("0-based index; default end of zone.")] int? position = null, [Description("Insert after this block id.")] string? after = null,
-        string? site = null, [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("add_block", dry_run, idempotency_key, (c, o) => new AddBlock(ctx).ExecuteAsync(c, new AddBlockInput(item, zone, type, Obj(inline), @ref, position, after, site), o));
-
-    [McpServerTool(Name = "move_block"), Description("Reorders a block within its zone or moves it to another zone.")]
-    public Task<string> MoveBlock(string item, string block_id, string? to_zone = null, int? position = null, string? after = null, string? site = null,
-        [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("move_block", dry_run, idempotency_key, (c, o) => new MoveBlock(ctx).ExecuteAsync(c, new MoveBlockInput(item, block_id, to_zone, position, after, site), o));
-
-    [McpServerTool(Name = "remove_block"), Description("Removes a block from a page. A shared item it pointed at is not changed.")]
-    public Task<string> RemoveBlock(string item, string block_id, string? site = null,
-        [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("remove_block", dry_run, idempotency_key, (c, o) => new RemoveBlock(ctx).ExecuteAsync(c, new RemoveBlockInput(item, block_id, site), o));
-
-    [McpServerTool(Name = "promote_block"), Description("Turns an inline block into a shared item under Data and references it, so other pages can reuse it.")]
-    public Task<string> PromoteBlock(string item, string block_id, [Description("Name for the shared item.")] string name, string? slug = null, string? site = null,
-        [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("promote_block", dry_run, idempotency_key, (c, o) => new PromoteBlock(ctx).ExecuteAsync(c, new PromoteBlockInput(item, block_id, name, slug, site), o));
-
-    [McpServerTool(Name = "detach_block"), Description("Copies a shared item into the page as an inline block; later edits to the shared item no longer affect this page.")]
-    public Task<string> DetachBlock(string item, string block_id, string? site = null,
-        [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("detach_block", dry_run, idempotency_key, (c, o) => new DetachBlock(ctx).ExecuteAsync(c, new DetachBlockInput(item, block_id, site), o));
+    [McpServerTool(Name = "edit_blocks"), Description("Changes a page's blocks. action: add (zone, type, and inline data for this page only or ref to a shared item; position or after; checks the zone allows the component, see search_components) | move (block_id to a position, after a block, or to_zone) | remove (block_id; a shared item it pointed at is unchanged) | promote (block_id, name: turns an inline block into a shared item under /data and references it) | detach (block_id: copies a shared item into the page as an inline block; later edits to the shared item no longer affect this page).")]
+    public Task<string> EditBlocks(
+        [Description("Page item id, tree path or URL.")] string item,
+        [Description("add, move, remove, promote or detach.")] string action,
+        [Description("Block id (move, remove, promote, detach).")] string? block_id = null,
+        [Description("Zone (add).")] string? zone = null,
+        [Description("Component key, e.g. Carousel (add).")] string? type = null,
+        [Description("Inline block data, a JSON object (add).")] JsonElement? inline = null,
+        [Description("Shared item id (add).")] string? @ref = null,
+        [Description("0-based index; default end of zone (add, move).")] int? position = null,
+        [Description("Put after this block id (add, move).")] string? after = null,
+        [Description("Target zone (move).")] string? to_zone = null,
+        [Description("Name for the new shared item (promote).")] string? name = null,
+        [Description("Slug for the new shared item (promote).")] string? slug = null,
+        string? site = null, [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null)
+    {
+        string Need(string? value, string param) => string.IsNullOrWhiteSpace(value)
+            ? throw new ModelContextProtocol.McpException($"edit_blocks action={action} needs {param}.") : value;
+        return action.Trim().ToLowerInvariant() switch
+        {
+            "add" => Write("edit_blocks.add", dry_run, idempotency_key, (c, o) => new AddBlock(ctx).ExecuteAsync(c,
+                new AddBlockInput(item, Need(zone, "zone"), Need(type, "type"), Obj(inline), @ref, position, after, site), o)),
+            "move" => Write("edit_blocks.move", dry_run, idempotency_key, (c, o) => new MoveBlock(ctx).ExecuteAsync(c,
+                new MoveBlockInput(item, Need(block_id, "block_id"), to_zone, position, after, site), o)),
+            "remove" => Write("edit_blocks.remove", dry_run, idempotency_key, (c, o) => new RemoveBlock(ctx).ExecuteAsync(c,
+                new RemoveBlockInput(item, Need(block_id, "block_id"), site), o)),
+            "promote" => Write("edit_blocks.promote", dry_run, idempotency_key, (c, o) => new PromoteBlock(ctx).ExecuteAsync(c,
+                new PromoteBlockInput(item, Need(block_id, "block_id"), Need(name, "name"), slug, site), o)),
+            "detach" => Write("edit_blocks.detach", dry_run, idempotency_key, (c, o) => new DetachBlock(ctx).ExecuteAsync(c,
+                new DetachBlockInput(item, Need(block_id, "block_id"), site), o)),
+            _ => throw new ModelContextProtocol.McpException($"Unknown action '{action}'. Use add, move, remove, promote or detach."),
+        };
+    }
 
     [McpServerTool(Name = "move_page"), Description("Changes a page's URL and parent (descendants move with it) and creates 301 redirects from the old URLs.")]
     public Task<string> MovePage(string item, string new_url, string? site = null,

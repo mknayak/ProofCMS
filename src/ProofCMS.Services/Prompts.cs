@@ -58,7 +58,7 @@ public static partial class PromptCatalog
     [GeneratedRegex(@"\{([a-z_][a-z0-9_]*)\}")] private static partial Regex PlaceholderRegex();
 }
 
-/// <summary>list_prompt_templates: the starter buttons and common prompts the caller's roles may use.</summary>
+/// <summary>Prompt templates for one site: the starter buttons and common prompts the caller's roles may use.</summary>
 public sealed class ListPromptTemplates(CmsContext ctx)
 {
     public async Task<IReadOnlyList<PromptInfo>> ExecuteAsync(CallerContext caller, string? site, CancellationToken ct = default)
@@ -69,15 +69,41 @@ public sealed class ListPromptTemplates(CmsContext ctx)
     }
 }
 
+/// <summary>A prompt template offered as an MCP prompt: built-in ones by key, site ones as "{site}.{key}".</summary>
+public sealed record PromptMenuEntry(string Name, string? Site, PromptInfo Prompt);
+
+/// <summary>
+/// Every prompt template the caller may use across their sites, for the MCP prompts list (prompts/list has no site argument).
+/// Built-in templates appear once by key; a site's own templates are named "{site}.{key}". roleFilter keeps templates for one role.
+/// </summary>
+public sealed class ListPromptMenu(CmsContext ctx)
+{
+    public async Task<IReadOnlyList<PromptMenuEntry>> ExecuteAsync(CallerContext caller, Role? roleFilter = null, CancellationToken ct = default)
+    {
+        await using var s = await ctx.Store.OpenAsync(ct);
+        bool ForRole(PromptTemplate p) => roleFilter is null || p.Roles.Length == 0 || p.Roles.Contains(roleFilter.Value);
+        var result = new List<PromptMenuEntry>();
+        foreach (var p in (await s.Prompts.ListAsync(null, ct)).Where(p => p.SiteId is null && ForRole(p) && PromptCatalog.VisibleTo(p, caller, null)))
+            result.Add(new(p.Key, null, PromptCatalog.Info(p)));
+        foreach (var site in await s.Sites.ListAsync(ct))
+        {
+            if (caller.RolesFor(site.Id).Count == 0) continue;
+            foreach (var p in (await s.Prompts.ListAsync(site.Id, ct)).Where(p => p.SiteId == site.Id && ForRole(p) && PromptCatalog.VisibleTo(p, caller, site.Id)))
+                result.Add(new($"{site.Key}.{p.Key}", site.Key, PromptCatalog.Info(p)));
+        }
+        return result;
+    }
+}
+
 public sealed record UsedPrompt(string Id, string Title, string Text, IReadOnlyList<string> MissingPlaceholders);
 
-/// <summary>use_prompt_template: fills placeholders and counts the use (counter only).</summary>
+/// <summary>Uses a prompt template (MCP prompts/get): fills placeholders and counts the use (counter only).</summary>
 public sealed class UsePromptTemplate(CmsContext ctx)
 {
     public async Task<UsedPrompt> ExecuteAsync(CallerContext caller, string id, IReadOnlyDictionary<string, string> args, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
-        var p = await s.Prompts.GetAsync(id, ct) ?? throw CmsException.NotFound("Prompt template", id, "list_prompt_templates shows what is available.");
+        var p = await s.Prompts.GetAsync(id, ct) ?? throw CmsException.NotFound("Prompt template", id, "The MCP prompts list (prompts/list) shows what is available.");
         if (p.SiteId is not null) caller.Require(p.SiteId, Permission.ReadPublished);
         if (!PromptCatalog.VisibleTo(p, caller, p.SiteId)) throw CmsException.Forbidden("This prompt is not available for your roles.");
         await s.Prompts.IncrementUsageAsync(p.Id, ct);
