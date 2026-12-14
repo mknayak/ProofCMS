@@ -15,6 +15,9 @@ public sealed class TestCms
     public InMemoryStore Store { get; } = new();
     public InMemorySearch Search { get; } = new();
     public MemoryPublishTarget Target { get; } = new();
+    /// <summary>Private store for uploaded media originals.</summary>
+    public MemoryPublishTarget MediaOriginals { get; } = new();
+    public MediaLibrary Media { get; }
     public TestClock Clock { get; } = new();
     public PublishCompiler Compiler { get; }
     public PublishingOptions PublishOptions { get; } = new() { PublicBaseUrl = "https://demo.test" };
@@ -25,11 +28,13 @@ public sealed class TestCms
 
     private TestCms(bool reviewByDefault)
     {
-        Compiler = new PublishCompiler(Store, Target, Clock, PublishOptions);
+        Media = new MediaLibrary(MediaOriginals, new MediaOptions());
+        Compiler = new PublishCompiler(Store, Target, Clock, PublishOptions, Media);
         Ctx = new CmsContext(Store, Clock, Compiler, Search, Search, new CmsOptions
         {
             AuthoringBaseUrl = "https://cms.test", PreviewSigningKey = "test-key", AllowPersonalApiKeys = true, ReviewEnabledByDefault = reviewByDefault,
         });
+        Ctx.Media = Media;
     }
 
     public static async Task<TestCms> CreateAsync(bool seedDemo = true, bool reviewByDefault = false)

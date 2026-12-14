@@ -4,7 +4,7 @@ namespace ProofCMS.Publishing;
 
 /// <summary>
 /// The published store (delivery side). Keys follow the design:
-/// {site}/objects/{hash}, {site}/manifests/{snapshot}, {site}/live, {site}/redirects, {site}/sitemap.xml.
+/// {site}/objects/{hash}, {site}/manifests/{snapshot}, {site}/live, {site}/redirects, {site}/sitemap.xml, {site}/html/_media/{file}.
 /// File system for development; Cloudflare/AWS later.
 /// </summary>
 public interface IPublishTarget
@@ -32,6 +32,8 @@ public static class Keys
     /// <summary>Answers for AI assistants and crawlers: {site}/llms.txt (and llms-full.txt) per llmstxt.org.</summary>
     public static string LlmsTxt(string site) => $"{site}/llms.txt";
     public static string LlmsFullTxt(string site) => $"{site}/llms-full.txt";
+    /// <summary>A published media file, beside the site's HTML so the same CDN serves it at /_media/{file}.</summary>
+    public static string Media(string site, string file) => $"{site}/html/_media/{file}";
 }
 
 public sealed record PublishRequest(string SiteId, IReadOnlyCollection<string> ItemIds, bool FullRebuild, string RequestedBy);

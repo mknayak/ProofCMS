@@ -49,6 +49,19 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
         Write("create_item", dry_run, idempotency_key, (c, o) => new CreateItem(ctx).ExecuteAsync(c, new CreateItemInput(site, schema, name, Obj(fields)!, slug, locale, Obj(brief)), o));
 
+    [McpServerTool(Name = "upload_media"), Description("Uploads an image (JPEG, PNG, GIF, WebP, AVIF) or PDF and creates a media item for it as a Draft under /data/{schema}/; with item, puts the new file in that media item's draft instead. Use the item on pages like any media: { \"image\": { \"ref\": \"itm_...\" } } (a ref may override alt for one use). The file's url is stored as media:{file}; previews show it from ProofCMS and publishing copies it to the published store (S3 + CloudFront in production) and links it by its public URL. Width and height are filled in for images. Ask the user for alt text that describes the image.")]
+    public Task<string> UploadMedia(string site,
+        [Description("Original file name, e.g. team-photo.jpg; used for the stored name and the item name.")] string file_name,
+        [Description("The file's bytes, base64-encoded (a data: URL also works). Up to 10 MB unless the host sets ProofCMS:Media:MaxBytes.")] string content_base64,
+        [Description("Alt text: what the image shows, for screen readers. Required by the Image schema.")] string? alt = null,
+        [Description("Item name; derived from file_name if omitted.")] string? name = null,
+        [Description("Other media fields, e.g. { \"credit\": \"...\" }.")] JsonElement? fields = null,
+        [Description("Media schema key.")] string schema = "Image", string? slug = null,
+        [Description("Existing media item (id or path) whose file to replace in a new draft.")] string? item = null,
+        [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
+        Write("upload_media", dry_run, idempotency_key, (c, o) => new UploadMedia(ctx).ExecuteAsync(c,
+            new UploadMediaInput(site, file_name, content_base64, alt, name, Obj(fields), schema, slug, item), o));
+
     [McpServerTool(Name = "update_draft"), Description("Applies a JSON merge patch to the item's draft (null deletes a field; arrays are replaced whole). Starts a new draft if the item is published. Use the block tools for zone changes.")]
     public Task<string> UpdateDraft([Description("Item id, tree path or page URL.")] string item,
         [Description("Merge patch for fields.")] JsonElement? fields = null, string? title = null, string? description = null, string? site = null,

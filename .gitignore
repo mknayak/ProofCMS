@@ -4,6 +4,7 @@ obj/
 .idea/
 *.user
 /published/
+/media/
 /data/
 appsettings.Development.local.json
 /models/

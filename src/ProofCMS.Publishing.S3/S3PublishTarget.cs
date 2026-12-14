@@ -41,11 +41,15 @@ public sealed class S3PublishTarget : IPublishTarget
         return _prefix.Length == 0 ? k : $"{_prefix}/{k}";
     }
 
-    /// <summary>Content-addressed keys never change under the same name; everything else changes on publish.</summary>
+    /// <summary>
+    /// Content-addressed keys never change under the same name (<c>objects/</c>, <c>manifests/</c>, and media at
+    /// <c>html/_media/</c>, whose names carry a content hash); everything else changes on publish.
+    /// </summary>
     public static bool IsImmutable(string key)
     {
         var parts = key.TrimStart('/').Split('/');
-        return parts.Length >= 3 && parts[1] is "objects" or "manifests";
+        return (parts.Length >= 3 && parts[1] is "objects" or "manifests")
+            || (parts.Length >= 4 && parts[1] == "html" && parts[2] == "_media");
     }
 
     public static string CacheControlFor(string key, S3PublishOptions options) =>
