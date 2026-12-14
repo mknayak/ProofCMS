@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.Search.Db</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+    <ProjectReference Include="../ProofCMS.Search.Core/ProofCMS.Search.Core.csproj" />
+  </ItemGroup>
+</Project>

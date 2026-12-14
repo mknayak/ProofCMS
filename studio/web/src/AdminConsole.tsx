@@ -26,7 +26,7 @@ async function attempt(fn: () => Promise<any>, setMsg: (m: Msg) => void): Promis
     const m = (e as Error).message;
     if (/StepUpRequired/.test(m)) {
       const cfg = await api<{ stepUpUrl: string }>("/api/auth-config").catch(() => null);
-      setMsg({ text: "Confirm it's you in LiteCMS, then try again.", tone: "error", stepUp: cfg?.stepUpUrl });
+      setMsg({ text: "Confirm it's you in ProofCMS, then try again.", tone: "error", stepUp: cfg?.stepUpUrl });
     } else setMsg({ text: m, tone: "error" });
     return null;
   }
@@ -35,7 +35,7 @@ async function attempt(fn: () => Promise<any>, setMsg: (m: Msg) => void): Promis
 function Note({ msg }: { msg: Msg }) {
   if (!msg) return null;
   return <p className={`small ${msg.tone === "error" ? "error" : msg.tone === "ok" ? "ok" : "muted"}`}>{msg.text}{" "}
-    {msg.stepUp && <a href={`${msg.stepUp}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in LiteCMS</a>}</p>;
+    {msg.stepUp && <a href={`${msg.stepUp}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in ProofCMS</a>}</p>;
 }
 
 const OUTCOME: Record<string, [string, string]> = {
@@ -364,8 +364,8 @@ function RulesEditor({ current, onPropose, busy }: { current: any; onPropose: (b
         <label>Shared item: Approver when used on more than (pages)<input type="number" min={1} value={p.shared_usage_limit ?? 10} onChange={(e) => set(["shared_usage_limit"], Number(e.target.value))} /></label>
         <label>Spot checks (% of auto-approvals)<input type="number" min={0} max={100} value={Math.round((p.spot_check_rate ?? 0.05) * 100)} onChange={(e) => set(["spot_check_rate"], Number(e.target.value) / 100)} /></label>
       </div>
-      <label>Allowed link domains (links elsewhere get a policy check)<input value={(p.allowed_link_domains ?? []).join(", ")} onChange={(e) => set(["allowed_link_domains"], lines(e.target.value))} placeholder="litecms.dev, github.com" /></label>
-      <label>Product and partner names (count as claim signals)<input value={(p.product_names ?? []).join(", ")} onChange={(e) => set(["product_names"], lines(e.target.value))} placeholder="LiteCMS Cloud, Acme Partner" /></label>
+      <label>Allowed link domains (links elsewhere get a policy check)<input value={(p.allowed_link_domains ?? []).join(", ")} onChange={(e) => set(["allowed_link_domains"], lines(e.target.value))} placeholder="proofcms.com, github.com" /></label>
+      <label>Product and partner names (count as claim signals)<input value={(p.product_names ?? []).join(", ")} onChange={(e) => set(["product_names"], lines(e.target.value))} placeholder="ProofCMS Cloud, Acme Partner" /></label>
       <h4>Manual-approval list</h4>
       <label className="check"><input type="checkbox" checked={p.manual_approval?.new_url !== false} onChange={(e) => set(["manual_approval", "new_url"], e.target.checked)} /> New pages</label>
       <label className="check"><input type="checkbox" checked={p.manual_approval?.url_change !== false} onChange={(e) => set(["manual_approval", "url_change"], e.target.checked)} /> URL changes on live pages</label>
@@ -388,7 +388,7 @@ function Standards({ site, meId }: { site: string; meId: string }) {
         <button className={kind === "brand" ? "on" : ""} onClick={() => setKind("brand")}>Brand</button>
         <button className={kind === "policy" ? "on" : ""} onClick={() => setKind("policy")}>Policy</button>
       </div>
-      <p className="small muted">Upload what you already have. LiteCMS prepares it once per version: short numbered rules, code-checked term, name and domain lists,
+      <p className="small muted">Upload what you already have. ProofCMS prepares it once per version: short numbered rules, code-checked term, name and domain lists,
         key facts and ~300-word passages. Reviews only send the rules and the 2–3 passages that match each claim, never the whole documents or brand CSS.</p>
       <Configs key={kind} site={site} kind={kind} meId={meId} editor={(active, propose) => <StandardsEditor kind={kind} current={active} onPropose={propose} />} />
     </>
@@ -439,7 +439,7 @@ function StandardsEditor({ kind, current, onPropose }: { kind: "brand" | "policy
             <button className="btn ghost" onClick={() => setSources(sources.filter((_, j) => j !== i))}>Remove</button>
           </div>
           <textarea rows={4} value={s.text} onChange={(e) => setSources(sources.map((x, j) => j === i ? { ...x, text: e.target.value } : x))}
-            placeholder={s.kind === "policy" ? "Team plan price: $12 per author per month (until 2027-06-30)\n\nParagraphs become passages…" : "- Write plain, direct sentences.\n- Say LiteCMS, not Lite CMS.\n- Never say world-class."} />
+            placeholder={s.kind === "policy" ? "Team plan price: $12 per author per month (until 2027-06-30)\n\nParagraphs become passages…" : "- Write plain, direct sentences.\n- Say ProofCMS, not Proof CMS.\n- Never say world-class."} />
           <small className="muted">{s.text.split(/\s+/).filter(Boolean).length} words</small>
         </div>
       ))}
@@ -448,7 +448,7 @@ function StandardsEditor({ kind, current, onPropose }: { kind: "brand" | "policy
       {!reprepare && <>
         <label>Rules (one per line, numbered when sent){kind === "brand" ? "" : " — usually empty for policy"}<textarea rows={6} value={rules} onChange={(e) => setRules(e.target.value)} /></label>
         <div className="ac-grid">
-          <label>Preferred terms (use | not, one per line)<textarea rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="LiteCMS | Lite CMS" /></label>
+          <label>Preferred terms (use | not, one per line)<textarea rows={3} value={terms} onChange={(e) => setTerms(e.target.value)} placeholder="ProofCMS | Proof CMS" /></label>
           <label>Banned terms<textarea rows={3} value={banned} onChange={(e) => setBanned(e.target.value)} placeholder="world-class, revolutionary" /></label>
           <label>Product and partner names<textarea rows={2} value={names} onChange={(e) => setNames(e.target.value)} /></label>
           <label>Allowed link domains<textarea rows={2} value={domains} onChange={(e) => setDomains(e.target.value)} /></label>

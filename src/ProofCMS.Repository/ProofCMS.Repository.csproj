@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.Repository</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+  </ItemGroup>
+</Project>

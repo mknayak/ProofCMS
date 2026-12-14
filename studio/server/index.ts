@@ -8,15 +8,15 @@ import { Task } from "./agent.js";
 import { config, serverUrl } from "./config.js";
 import { newId, sign, unsign } from "./crypto.js";
 import { ApiKeySource, Credential, finishSignIn, SignInExpired, startSignIn, stepUpUrl, type TokenSource } from "./auth.js";
-import { LiteCms, LiteCmsError, STUDIO_AGENT, type WhoAmI } from "./litecms.js";
+import { ProofCms, ProofCmsError, STUDIO_AGENT, type WhoAmI } from "./proofcms.js";
 import { chats, keys, usage, type ChatLine } from "./store.js";
 
 /**
- * LiteCMS Studio backend. Signs users in through LiteCMS (OAuth 2.1 + PKCE: passkey, email code + authenticator, or SSO),
+ * ProofCMS Studio backend. Signs users in through ProofCMS (OAuth 2.1 + PKCE: passkey, email code + authenticator, or SSO),
  * runs one agent session per task (one task per page) on the application's Anthropic key with a monthly token allowance per user,
  * and streams events to the browser over SSE. Tokens and keys stay on the server. Each user's last chat per page is saved so
  * switching pages can start fresh; a saved chat reaches the model again only as a short summary when the user continues it.
- * The agent reaches LiteCMS through a per-task proxy here, which adds the user's current access token.
+ * The agent reaches ProofCMS through a per-task proxy here, which adds the user's current access token.
  */
 type Session = { id: string; auth: TokenSource; who: WhoAmI; lastSeen: number; tasks: Set<string> };
 
@@ -26,14 +26,14 @@ const app = express();
 app.disable("x-powered-by");
 
 // ---------- MCP proxy for task agents (before body parsing: bodies pass through untouched) ----------
-// Bound to one task by a random bearer secret; forwards to LiteCMS with the user's fresh access token.
+// Bound to one task by a random bearer secret; forwards to ProofCMS with the user's fresh access token.
 app.all("/mcp-proxy/:id", express.raw({ type: "*/*", limit: "4mb" }), async (req, res) => {
   const t = tasks.get(String(req.params.id));
   const supplied = Buffer.from(String(req.headers.authorization ?? "").replace(/^Bearer /, ""));
   const expected = Buffer.from(t?.proxySecret ?? "");
   if (!t || t.closed || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return res.status(401).end();
   const forward = async (force: boolean) => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${await t.auth.token(force)}`, "X-LiteCMS-Agent": STUDIO_AGENT };
+    const headers: Record<string, string> = { Authorization: `Bearer ${await t.auth.token(force)}`, "X-ProofCMS-Agent": STUDIO_AGENT };
     for (const h of ["content-type", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"])
       if (typeof req.headers[h] === "string") headers[h] = req.headers[h] as string;
     const hasBody = req.method !== "GET" && req.method !== "DELETE" && Buffer.isBuffer(req.body) && req.body.length > 0;
@@ -57,8 +57,8 @@ app.all("/mcp-proxy/:id", express.raw({ type: "*/*", limit: "4mb" }), async (req
 app.use(express.json({ limit: "256kb" }));
 app.use(cookieParser());
 
-const COOKIE = "litecms_studio";
-const BROWSER = "litecms_studio_signin";
+const COOKIE = "proofcms_studio";
+const BROWSER = "proofcms_studio_signin";
 
 function session(req: Request): Session | null {
   const id = unsign(req.cookies?.[COOKIE]);
@@ -77,7 +77,7 @@ function need(req: Request, res: Response, next: NextFunction) {
 }
 
 const S = (res: Response) => res.locals.session as Session;
-const lc = (s: Session) => new LiteCms(s.auth);
+const lc = (s: Session) => new ProofCms(s.auth);
 const rolesOn = (s: Session, site: string) =>
   [...new Set([...(s.who.me.globalRoles ?? []), ...(s.who.me.sites.find((x) => x.site === site)?.roles ?? [])])];
 
@@ -89,11 +89,11 @@ function endSession(s: Session) {
 const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
   fn(req, res).catch((e) => {
     if (e instanceof SignInExpired) return res.status(401).json({ error: e.message, signIn: "/api/oauth/start" });
-    res.status(e instanceof LiteCmsError ? 400 : 500).json({ error: e instanceof Error ? e.message : String(e) });
+    res.status(e instanceof ProofCmsError ? 400 : 500).json({ error: e instanceof Error ? e.message : String(e) });
   });
 
 async function createSession(req: Request, res: Response, auth: TokenSource) {
-  const client = new LiteCms(auth);
+  const client = new ProofCms(auth);
   const who = await client.call<WhoAmI>("whoami");
   await client.close();
   const s: Session = { id: newId("ses"), auth, who, lastSeen: Date.now(), tasks: new Set() };
@@ -103,7 +103,7 @@ async function createSession(req: Request, res: Response, auth: TokenSource) {
   return s;
 }
 
-// ---------- Sign-in: OAuth through LiteCMS ----------
+// ---------- Sign-in: OAuth through ProofCMS ----------
 app.get("/api/oauth/start", wrap(async (req, res) => {
   const browser = newId("brw");
   res.cookie(BROWSER, sign(browser), { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 10 * 60_000 });
@@ -127,9 +127,9 @@ app.get("/api/auth-config", (_req, res) => res.json({ apiKeyLogin: config.allowA
 
 // Development fallback only: paste a personal API key.
 app.post("/api/login", wrap(async (req, res) => {
-  if (!config.allowApiKey) return res.status(404).json({ error: "Sign in with LiteCMS instead." });
+  if (!config.allowApiKey) return res.status(404).json({ error: "Sign in with ProofCMS instead." });
   const apiKey = String(req.body?.apiKey ?? "").trim();
-  if (!apiKey.startsWith("lcms_")) return res.status(400).json({ error: "Paste your LiteCMS API key (it starts with lcms_)." });
+  if (!apiKey.startsWith("lcms_")) return res.status(400).json({ error: "Paste your ProofCMS API key (it starts with lcms_)." });
   res.json(publicMe(await createSession(req, res, new ApiKeySource(apiKey))));
 }));
 
@@ -208,13 +208,13 @@ app.put("/api/admin/review", need, wrap(async (req, res) => {
   try {
     res.json(await once(s, "set_review_policy", { site, patch: req.body?.patch ?? {}, idempotency_key: newId("rp") }));
   } catch (e) {
-    if (e instanceof LiteCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
     throw e;
   }
 }));
 
 // ---------- Admin console: reviews, rules, standards, insights (per site) ----------
-// Reads and writes go straight to LiteCMS tools; LiteCMS enforces who may do what (two-Admin activation, step-up).
+// Reads and writes go straight to ProofCMS tools; ProofCMS enforces who may do what (two-Admin activation, step-up).
 const REVIEW_READS: Record<string, "admin" | "approver"> = {
   review_list: "admin", review_insights: "admin", review_configs: "admin", review_record: "approver", get_review_policy: "admin", export_review_config: "admin",
 };
@@ -250,7 +250,7 @@ app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
   try {
     res.json(await once(S(res), tool, args));
   } catch (e) {
-    if (e instanceof LiteCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
     throw e;
   }
 }));
@@ -288,7 +288,7 @@ app.put("/api/settings/my-key", need, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- Direct LiteCMS data (no model involved) ----------
+// ---------- Direct ProofCMS data (no model involved) ----------
 app.get("/api/work", need, wrap(async (req, res) => {
   const s = S(res);
   const site = String(req.query.site ?? "");
@@ -312,7 +312,7 @@ app.get("/api/prompts", need, wrap(async (req, res) => {
 }));
 
 // ---------- Navigator and canvas (direct, read-only MCP calls) ----------
-/** Runs one LiteCMS call as the signed-in user and closes the connection. */
+/** Runs one ProofCMS call as the signed-in user and closes the connection. */
 async function once<T = any>(s: Session, tool: string, args: Record<string, unknown>): Promise<T> {
   const c = lc(s);
   try { return await c.call<T>(tool, args); } finally { await c.close(); }
@@ -357,7 +357,7 @@ app.get("/api/review", need, wrap(async (req, res) => {
 }));
 
 /**
- * Canvas buttons: deterministic actions that skip the model (no tokens). Each maps to exactly one LiteCMS tool, so permissions, checks
+ * Canvas buttons: deterministic actions that skip the model (no tokens). Each maps to exactly one ProofCMS tool, so permissions, checks
  * and audit are the same as when the AI calls it. The browser has already asked the person to confirm.
  */
 const ACTIONS: Record<string, (b: any, site: string) => [string, Record<string, unknown>]> = {
@@ -382,7 +382,7 @@ app.post("/api/actions", need, wrap(async (req, res) => {
     const result = await once(S(res), tool, { ...args, idempotency_key: newId("act") });
     res.json({ tool, result });
   } catch (e) {
-    if (e instanceof LiteCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl(), tool });
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl(), tool });
     throw e;
   }
 }));
@@ -418,7 +418,7 @@ app.post("/api/tasks", need, wrap(async (req, res) => {
 
   const task = new Task({
     userId, userName: s.who.me.name || s.who.me.email, site, roles: rolesOn(s, site),
-    anthropicKey: anthropic.key, liteCms: client, auth: s.auth, item,
+    anthropicKey: anthropic.key, proofCms: client, auth: s.auth, item,
     onUsage: (u) => usage.add(userId, u),
     canSpend: () => usage.canSpend(userId),
     onSave: (it, title, lines) => chats.save(userId, { site, item: it, title, updatedAt: new Date().toISOString(), lines }),
@@ -483,7 +483,7 @@ app.get("/api/screenshot", need, wrap(async (req, res) => {
   const url = String(req.query.url ?? "");
   const width = Math.min(Math.max(Number(req.query.width) || 1280, 320), 1920);
   const allowed = new URL(config.mcpUrl).origin;
-  if (!url.startsWith(`${allowed}/preview/`)) return res.status(400).json({ error: "Only LiteCMS preview links can be captured." });
+  if (!url.startsWith(`${allowed}/preview/`)) return res.status(400).json({ error: "Only ProofCMS preview links can be captured." });
   try {
     browserPromise ??= import("playwright").then((p) => p.chromium.launch());
     const browser = await browserPromise;
@@ -514,7 +514,7 @@ function summariseChat(lines: ChatLine[]): string {
 }
 
 /** Resuming never replays old chat: build a short brief from CMS state and start fresh. */
-async function brief(client: LiteCms, site: string, item: string): Promise<string> {
+async function brief(client: ProofCms, site: string, item: string): Promise<string> {
   const detail = await client.call<any>("get_item", { item, site });
   const work = await client.call<any>("my_work", { site }).catch(() => null);
   const mine = [...(work?.drafts ?? []), ...(work?.pending ?? []), ...(work?.rejected ?? [])].find((w: any) => w.item?.id === detail.item?.id);
@@ -539,5 +539,5 @@ if (existsSync(config.webDist)) {
 }
 
 app.listen(config.port, () => {
-  console.log(`LiteCMS Studio on http://localhost:${config.port} → LiteCMS at ${config.mcpUrl}`);
+  console.log(`ProofCMS Studio on http://localhost:${config.port} → ProofCMS at ${config.mcpUrl}`);
 });

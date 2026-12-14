@@ -35,7 +35,7 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
   return json as T;
 }
 
-/** Shapes returned by LiteCMS tools that the navigator and canvas read. */
+/** Shapes returned by ProofCMS tools that the navigator and canvas read. */
 export type ItemSummary = {
   id: string; site: string; kind: string; path: string; url?: string | null; name: string; schema?: string | null;
   latestVersionId?: string | null; latestState?: string | null; liveVersionId?: string | null; archived: boolean;

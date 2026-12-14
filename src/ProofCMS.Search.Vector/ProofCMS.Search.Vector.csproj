@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.Search.Vector</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+    <ProjectReference Include="../ProofCMS.Search.Core/ProofCMS.Search.Core.csproj" />
+  </ItemGroup>
+</Project>

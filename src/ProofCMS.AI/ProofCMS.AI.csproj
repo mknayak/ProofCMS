@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>ProofCMS.AI</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
+    <ProjectReference Include="../ProofCMS.Workflow/ProofCMS.Workflow.csproj" />
+    <ProjectReference Include="../ProofCMS.Services/ProofCMS.Services.csproj" />
+  </ItemGroup>
+</Project>

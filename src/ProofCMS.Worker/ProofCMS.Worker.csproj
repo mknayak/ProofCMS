@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ProofCMS.Worker</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/HostComposition.cs" Link="HostComposition.cs" />
+    <Compile Include="../Shared/LegacySettings.cs" Link="LegacySettings.cs" />
+    <Compile Include="../Shared/ReviewWorker.cs" Link="ReviewWorker.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ProofCMS.Services/ProofCMS.Services.csproj" />
+    <ProjectReference Include="../ProofCMS.AI/ProofCMS.AI.csproj" />
+    <ProjectReference Include="../ProofCMS.Repository.PostgreSql/ProofCMS.Repository.PostgreSql.csproj" />
+    <ProjectReference Include="../ProofCMS.Search.Db/ProofCMS.Search.Db.csproj" />
+    <ProjectReference Include="../ProofCMS.Search.Vector/ProofCMS.Search.Vector.csproj" />
+    <ProjectReference Include="../ProofCMS.Publishing.FileSystem/ProofCMS.Publishing.FileSystem.csproj" />
+    <ProjectReference Include="../ProofCMS.Publishing.S3/ProofCMS.Publishing.S3.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
