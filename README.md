@@ -226,6 +226,8 @@ claude mcp add --transport http proofcms-author http://localhost:5080/author/mcp
 [MCP Skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension) (SEP-2640): the server declares
 `io.modelcontextprotocol/skills`, answers `skills/list` and `skills/get`, and serves each file as a `skill://<role>/<name>/...` resource.
 Each endpoint's server instructions point at its skills. Clients without skills support get them as **MCP prompts** too.
+VS Code (1.147+) loads them from the server when `chat.agentHost.mcpSkills.enabled` is on: they show up as `/` commands, so
+there's no need to copy them into a workspace's `.github/skills`.
 To add one, create the folder with a `SKILL.md` (frontmatter `name` = folder name, `description`); a test checks that every tool
 a skill names is on its endpoint.
 
