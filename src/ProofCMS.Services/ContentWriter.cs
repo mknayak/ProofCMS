@@ -63,6 +63,7 @@ internal sealed class ContentWriter(CmsContext ctx, IStoreSession s)
     public async Task<List<ValidationError>> ValidateAsync(Item item, LoadedSchema schema, JsonObject fields, CancellationToken ct)
     {
         var errors = ContentValidator.Validate(schema.Doc, fields);
+        if (Forms.IsForm(schema.Doc)) errors.AddRange(Forms.Check(fields));
         if (item.Kind == ItemKind.Page)
         {
             errors.AddRange(ContentValidator.ValidateZones(schema.Doc, fields));
@@ -81,7 +82,10 @@ internal sealed class ContentWriter(CmsContext ctx, IStoreSession s)
                         ? $"component '{type}' has one look; remove 'variant'."
                         : $"'{variant}' is not a variant of {type}; pick one of {string.Join(", ", comp.Doc.Variants)}."));
                 if (block["inline"] is JsonObject inline)
+                {
                     errors.AddRange(ContentValidator.Validate(comp.Doc, inline).Select(e => e with { Path = path + ".inline" + e.Path[1..] }));
+                    if (Forms.IsForm(comp.Doc)) errors.AddRange(Forms.Check(inline, path + ".inline"));
+                }
                 else if (block["ref"]?.ToString() is string refId)
                 {
                     var target = await s.Items.GetAsync(refId, ct);

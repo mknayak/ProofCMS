@@ -12,7 +12,7 @@ public sealed record BootstrapResult(string AdminUserId, string? AdminToken, str
 
 /// <summary>
 /// First-run setup: creates the first global Admin and a personal API key (printed once), and optionally a demo site
-/// with starter schemas (LandingPage, Hero, RichText, Carousel, Testimonial, Image) and a published home page.
+/// with starter schemas (LandingPage, Hero, RichText, Carousel, Testimonial, Form, Image) and a published home page.
 /// </summary>
 public sealed class Bootstrap(CmsContext ctx)
 {
@@ -183,12 +183,13 @@ public static class StarterSchemas
             "author": { "type": "string", "x-search": "keyword" },
             "role": { "type": "string", "x-search": "keyword" } } }
         """),
+        ("Form", "Form", "component", ProofCMS.Schema.Forms.StarterSchema),
         ("LandingPage", "Landing page", "page", """
         { "type": "object",
           "properties": { "audience": { "type": "string", "enum": ["general", "developers", "enterprise"], "x-search": "facet" } },
           "x-zones": {
             "hero": { "allow": ["Hero"], "max": 1 },
-            "main": { "allow": ["RichText", "Carousel", "Testimonial"], "max": 30 } } }
+            "main": { "allow": ["RichText", "Carousel", "Testimonial", "Form"], "max": 30 } } }
         """),
     ];
 }

@@ -468,9 +468,30 @@ public static class WebhookEvents
     public const string VersionReturned = "version.returned";
     public const string VersionAutoApproved = "version.auto_approved";
     public const string SchemaPromoted = "schema.promoted";
+    public const string FormSubmitted = "form.submitted";
     public const string Ping = "ping";
     public static readonly IReadOnlyList<string> All =
-        [SitePublished, ItemPublished, ItemUnpublished, VersionSubmitted, VersionApproved, VersionRejected, VersionReturned, VersionAutoApproved, SchemaPromoted];
+        [SitePublished, ItemPublished, ItemUnpublished, VersionSubmitted, VersionApproved, VersionRejected, VersionReturned, VersionAutoApproved, SchemaPromoted, FormSubmitted];
+}
+
+/// <summary>
+/// A visitor's answers to a published form. <see cref="ItemId"/> is the item holding the form: a shared Form item,
+/// or the page whose inline block <see cref="BlockId"/> is the form. Answers hold only the form's declared fields.
+/// </summary>
+public sealed class FormSubmission
+{
+    public string Id { get; set; } = Ids.New("fsub");
+    public string SiteId { get; set; } = "";
+    public string ItemId { get; set; } = "";
+    public string? BlockId { get; set; }
+    /// <summary>Version of the form item the answers were checked against.</summary>
+    public string VersionId { get; set; } = "";
+    /// <summary>Path of the page it was sent from, when the browser said (Referer).</summary>
+    public string? PageUrl { get; set; }
+    /// <summary>JSON object of field name → answer.</summary>
+    public string Answers { get; set; } = "{}";
+    public DateTimeOffset CreatedAt { get; set; }
+    public FormSubmission Clone() => (FormSubmission)MemberwiseClone();
 }
 
 /// <summary>An HTTPS endpoint told about events on one site. Payloads are signed with HMAC-SHA256 using its secret.</summary>

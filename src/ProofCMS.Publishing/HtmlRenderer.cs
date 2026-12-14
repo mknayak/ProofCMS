@@ -15,7 +15,7 @@ namespace ProofCMS.Publishing;
 public static partial class HtmlRenderer
 {
     /// <summary>Renderers the built-in web channel offers; channel mappings and fallbacks must use one of these.</summary>
-    public static readonly IReadOnlySet<string> BuiltInRenderers = new HashSet<string> { "Hero", "RichText", "Carousel", "Testimonial", "generic", "hidden" };
+    public static readonly IReadOnlySet<string> BuiltInRenderers = new HashSet<string> { "Hero", "RichText", "Carousel", "Testimonial", "Form", "generic", "hidden" };
 
     /// <summary>Loads the web channel's component → renderer map (renderer, else fallback).</summary>
     public static async Task<IReadOnlyDictionary<string, string>> LoadWebMapAsync(ProofCMS.Repository.IStoreSession s, string siteId, CancellationToken ct)
@@ -25,10 +25,22 @@ public static partial class HtmlRenderer
         return (await s.Channels.ListComponentsAsync(web.Id, ct)).ToDictionary(m => m.ComponentKey, m => m.RendererRef ?? m.Fallback);
     }
 
+    /// <summary>What a block needs to know about where it is rendered (forms build their action from it).</summary>
+    private sealed class BlockContext(string siteKey, string? pageItemId, string? formsBaseUrl, bool preview)
+    {
+        public string SiteKey { get; } = siteKey;
+        public string? PageItemId { get; } = pageItemId;
+        public string FormsBase { get; } = (formsBaseUrl ?? "").TrimEnd('/');
+        public bool Preview { get; } = preview;
+        public bool UsedForms { get; set; }
+    }
+
+    /// <param name="formsBaseUrl">Origin of the ProofCMS host that receives form submissions (empty = same origin as the page).</param>
     public static string Render(PublishedPage page, Site site, string? canonicalBase = null, bool preview = false,
-        IReadOnlyDictionary<string, string>? renderers = null)
+        IReadOnlyDictionary<string, string>? renderers = null, string? formsBaseUrl = null)
     {
         renderers ??= new Dictionary<string, string>();
+        var bc = new BlockContext(site.Key, page.ItemId, formsBaseUrl, preview);
         var settings = Json.ParseObject(site.Settings);
         var layout = settings["layout"] as JsonObject;
         var accent = settings["theme"]?["accent"]?.ToString() is string a && AccentRegex().IsMatch(a) ? a : "#2563eb";
@@ -59,19 +71,22 @@ public static partial class HtmlRenderer
         sb.Append("</nav></header>\n<main>\n");
 
         var hasHero = page.Zones.TryGetValue("hero", out var heroBlocks) && heroBlocks.Count > 0;
-        if (hasHero) foreach (var b in heroBlocks!) Block(sb, b, renderers);
+        if (hasHero) foreach (var b in heroBlocks!) Block(sb, b, renderers, bc);
         else sb.Append("<h1 class=\"lc-title\">").Append(E(title)).Append("</h1>\n");
 
         foreach (var (zone, blocks) in page.Zones)
         {
             if (zone == "hero") continue;
             sb.Append("<section class=\"lc-zone lc-zone-").Append(E(zone)).Append("\">\n");
-            foreach (var b in blocks) Block(sb, b, renderers);
+            foreach (var b in blocks) Block(sb, b, renderers, bc);
             sb.Append("</section>\n");
         }
         sb.Append("</main>\n<footer class=\"lc-footer\">").Append(E(layout?["footer"]?.ToString() ?? $"© {site.Name}")).Append("</footer>\n");
-        if (page.Zones.Values.Any(z => z.Any(b => b.Include is not null)))
+        var hasIncludes = page.Zones.Values.Any(z => z.Any(b => b.Include is not null));
+        if (hasIncludes)
             sb.Append("<script>").Append(IncludeScript.Replace("PAGEURL", page.Url.TrimEnd('/'))).Append("</script>\n");
+        // Included fragments may hold forms; the script listens on the document, so it also handles forms added later.
+        if (bc.UsedForms || hasIncludes) sb.Append("<script>").Append(FormScript).Append("</script>\n");
         sb.Append("</body>\n</html>\n");
         return sb.ToString();
     }
@@ -83,14 +98,15 @@ public static partial class HtmlRenderer
         """;
 
     /// <summary>The HTML of one shared block on its own (for widely-shared items).</summary>
-    public static string RenderFragment(PublishedBlock block, IReadOnlyDictionary<string, string>? renderers = null)
+    public static string RenderFragment(PublishedBlock block, IReadOnlyDictionary<string, string>? renderers = null,
+        string? siteKey = null, string? formsBaseUrl = null)
     {
         var sb = new StringBuilder();
-        Block(sb, block, renderers ?? new Dictionary<string, string>());
+        Block(sb, block, renderers ?? new Dictionary<string, string>(), new BlockContext(siteKey ?? "", null, formsBaseUrl, false));
         return sb.ToString();
     }
 
-    private static void Block(StringBuilder sb, PublishedBlock b, IReadOnlyDictionary<string, string> renderers)
+    private static void Block(StringBuilder sb, PublishedBlock b, IReadOnlyDictionary<string, string> renderers, BlockContext bc)
     {
         var renderer = renderers.TryGetValue(b.Type, out var r) ? r : b.Type;
         if (renderer == "hidden") return;
@@ -139,12 +155,96 @@ public static partial class HtmlRenderer
                 if (S(d, "role") is string role) sb.Append(", ").Append(E(role));
                 sb.Append("</cite></blockquote>");
                 break;
+            case "Form":
+                Form(sb, b, bc);
+                break;
             default:
                 Generic(sb, d);
                 break;
         }
         sb.Append("</div>\n");
     }
+
+    /// <summary>
+    /// A form that posts to ProofCMS: shared forms by item id, inline ones by page item and block id. The server checks
+    /// every answer again against the published definition, so the browser's checks here are only for convenience.
+    /// </summary>
+    private static void Form(StringBuilder sb, PublishedBlock b, BlockContext bc)
+    {
+        var d = b.Data;
+        var action = b.Source == "shared" && b.ItemId is not null
+            ? $"{bc.FormsBase}/forms/{Uri.EscapeDataString(bc.SiteKey)}/{Uri.EscapeDataString(b.ItemId)}"
+            : $"{bc.FormsBase}/forms/{Uri.EscapeDataString(bc.SiteKey)}/{Uri.EscapeDataString(bc.PageItemId ?? "")}/{Uri.EscapeDataString(b.Id)}";
+        bc.UsedForms = true;
+        var idp = "f-" + IdSafeRegex().Replace(b.ItemId ?? b.Id, "-") + "-";
+        sb.Append("<form class=\"lc-form\" method=\"post\" action=\"").Append(E(action)).Append("\" data-lc-form");
+        if (S(d, "success_message") is string ok) sb.Append(" data-success=\"").Append(E(ok)).Append('"');
+        sb.Append('>');
+        if (S(d, "title") is string t) sb.Append("<h2>").Append(E(t)).Append("</h2>");
+        if (S(d, "intro") is string intro) sb.Append("<p>").Append(E(intro)).Append("</p>");
+        foreach (var f in ProofCMS.Schema.Forms.Fields(d))
+        {
+            if (f.Type == "hidden") continue; // the server adds the fixed value; nothing for the visitor to send
+            var id = idp + f.Name;
+            var req = f.Required ? " required" : "";
+            var help = f.Help is null ? "" : $" aria-describedby=\"{id}-help\"";
+            sb.Append("<div class=\"lc-field\">");
+            switch (f.Type)
+            {
+                case "checkbox":
+                    sb.Append("<label class=\"lc-check\"><input type=\"checkbox\" id=\"").Append(id).Append("\" name=\"").Append(f.Name)
+                      .Append("\" value=\"yes\"").Append(req).Append(help).Append("> ").Append(E(f.Label)).Append("</label>");
+                    break;
+                case "radio":
+                    sb.Append("<fieldset").Append(help).Append("><legend>").Append(E(f.Label)).Append(f.Required ? " <span aria-hidden=\"true\">*</span>" : "").Append("</legend>");
+                    var n = 0;
+                    foreach (var o in f.Options)
+                        sb.Append("<label class=\"lc-check\"><input type=\"radio\" id=\"").Append(id).Append('-').Append(n++).Append("\" name=\"").Append(f.Name)
+                          .Append("\" value=\"").Append(E(o)).Append('"').Append(req).Append("> ").Append(E(o)).Append("</label>");
+                    sb.Append("</fieldset>");
+                    break;
+                default:
+                    sb.Append("<label for=\"").Append(id).Append("\">").Append(E(f.Label)).Append(f.Required ? " <span aria-hidden=\"true\">*</span>" : "").Append("</label>");
+                    if (f.Type == "textarea")
+                        sb.Append("<textarea id=\"").Append(id).Append("\" name=\"").Append(f.Name).Append("\" rows=\"5\" maxlength=\"").Append(f.Limit).Append('"')
+                          .Append(f.Placeholder is null ? "" : $" placeholder=\"{E(f.Placeholder)}\"").Append(req).Append(help).Append("></textarea>");
+                    else if (f.Type == "select")
+                    {
+                        sb.Append("<select id=\"").Append(id).Append("\" name=\"").Append(f.Name).Append('"').Append(req).Append(help).Append('>')
+                          .Append("<option value=\"\">").Append(E(f.Placeholder ?? "Choose…")).Append("</option>");
+                        foreach (var o in f.Options) sb.Append("<option>").Append(E(o)).Append("</option>");
+                        sb.Append("</select>");
+                    }
+                    else
+                    {
+                        var auto = f.Type switch { "email" => " autocomplete=\"email\"", "tel" => " autocomplete=\"tel\"", _ => "" };
+                        sb.Append("<input type=\"").Append(f.Type).Append("\" id=\"").Append(id).Append("\" name=\"").Append(f.Name).Append('"')
+                          .Append(f.Type is "date" or "number" ? "" : $" maxlength=\"{f.Limit}\"").Append(f.Type == "number" ? " step=\"any\"" : "")
+                          .Append(f.Placeholder is null ? "" : $" placeholder=\"{E(f.Placeholder)}\"").Append(auto).Append(req).Append(help).Append('>');
+                    }
+                    break;
+            }
+            if (f.Help is string h) sb.Append("<small id=\"").Append(id).Append("-help\">").Append(E(h)).Append("</small>");
+            sb.Append("</div>");
+        }
+        // Spam trap: off-screen and skipped by keyboard and screen readers; a filled-in value means a bot.
+        sb.Append("<div class=\"lc-hp\" aria-hidden=\"true\"><label>Leave this empty <input type=\"text\" name=\"").Append(ProofCMS.Schema.Forms.HoneypotName)
+          .Append("\" tabindex=\"-1\" autocomplete=\"off\"></label></div>");
+        sb.Append("<button type=\"submit\" class=\"lc-button\"").Append(bc.Preview ? " disabled title=\"Forms don't send from a preview\"" : "").Append('>')
+          .Append(E(S(d, "submit_label") ?? "Send")).Append("</button>");
+        sb.Append("<p class=\"lc-form-status\" role=\"status\" aria-live=\"polite\"></p></form>");
+    }
+
+    /// <summary>Sends forms without leaving the page (a simple CORS request, so no preflight) and shows the result; without JavaScript the form posts normally.</summary>
+    private const string FormScript = """
+        document.addEventListener('submit',function(e){var f=e.target;if(!f.matches||!f.matches('form[data-lc-form]'))return;e.preventDefault();
+        var st=f.querySelector('.lc-form-status'),btn=f.querySelector('button[type=submit]');btn.disabled=true;st.textContent='Sending…';
+        fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'Accept':'application/json'}})
+        .then(function(r){return r.json().catch(function(){return{ok:false,message:'Something went wrong. Please try again.'}})})
+        .then(function(j){if(j.ok){var p=document.createElement('p');p.className='lc-form-done';p.setAttribute('role','status');p.textContent=f.getAttribute('data-success')||j.message||'Thank you.';f.replaceWith(p)}
+        else{st.textContent=(j.problems&&j.problems.length?j.problems.join(' '):j.message)||'Please check the form.';btn.disabled=false}})
+        .catch(function(){st.textContent='Could not send. Please check your connection and try again.';btn.disabled=false})});
+        """;
 
     private static void Generic(StringBuilder sb, JsonObject d)
     {
@@ -269,6 +369,7 @@ public static partial class HtmlRenderer
     [GeneratedRegex(@"&lt;a\s+href=&quot;([^&]*(?:&amp;[^&]*)*)&quot;\s*&gt;", RegexOptions.IgnoreCase)] private static partial Regex EscapedAnchorRegex();
     [GeneratedRegex("^[a-z][a-z0-9-]{0,30}$")] private static partial Regex VariantRegex();
     [GeneratedRegex("^#[0-9a-fA-F]{3,8}$")] private static partial Regex AccentRegex();
+    [GeneratedRegex("[^A-Za-z0-9_-]")] private static partial Regex IdSafeRegex();
     [GeneratedRegex(@"^(#{1,6})\s+(.*)$")] private static partial Regex HeadingRegex();
     [GeneratedRegex(@"^\s*[-*]\s+(.*)$")] private static partial Regex ListRegex();
     [GeneratedRegex(@"\[([^\]]+)\]\(([^)\s]+)\)")] private static partial Regex LinkRegex();
@@ -289,5 +390,10 @@ public static partial class HtmlRenderer
         blockquote{margin:0;padding:16px 24px;border-left:4px solid var(--accent);background:#f9fafb}cite{color:var(--muted)}
         a{color:var(--accent)}.lc-footer{padding:24px 32px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
         .lc-preview{background:#fef3c7;color:#92400e;padding:6px 32px;font-size:.85rem}
+        .lc-form{display:grid;gap:16px;max-width:560px}.lc-form h2,.lc-form>p{margin:0}.lc-field{display:grid;gap:4px}.lc-field label,.lc-field legend{font-weight:600}
+        .lc-field input,.lc-field textarea,.lc-field select{font:inherit;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;width:100%}
+        .lc-field fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}.lc-check{font-weight:400!important;display:flex;gap:8px;align-items:center}
+        .lc-check input{width:auto}.lc-field small{color:var(--muted)}.lc-form button{justify-self:start;border:0;font:inherit;cursor:pointer}
+        .lc-form button:disabled{opacity:.6;cursor:default}.lc-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
         """;
 }

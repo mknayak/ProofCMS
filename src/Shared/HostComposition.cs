@@ -66,6 +66,7 @@ public static class HostComposition
         var publishing = new PublishingOptions
         {
             PublicBaseUrl = section["PublicBaseUrl"],
+            FormsBaseUrl = section["FormsBaseUrl"] ?? section["AuthoringBaseUrl"],
             RenderHtml = !string.Equals(section["RenderHtml"], "false", StringComparison.OrdinalIgnoreCase),
             WidelySharedThreshold = int.TryParse(section["WidelySharedThreshold"], out var wst) ? wst : 100,
         };

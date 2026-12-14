@@ -30,6 +30,9 @@ builder.Services.AddRateLimiter(o =>
     // Public read-only MCP: 120 requests a minute per client address.
     o.AddPolicy("public", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    // Form submissions from published sites: 10 a minute per client address.
+    o.AddPolicy("forms", http => RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 builder.Services.AddSingleton(sp => new ProofCMS.Services.Public.PublicContent(sp.GetRequiredService<ProofCMS.Repository.IStore>(), sp.GetRequiredService<IPublishTarget>()));
 builder.Services.AddSingleton<ProofCMS.Services.Public.PublicMcp>();
@@ -267,6 +270,40 @@ app.MapMethods("/public/mcp/{site}", ["OPTIONS"], (HttpResponse r) =>
     r.Headers.AccessControlAllowHeaders = "content-type, mcp-protocol-version, mcp-session-id, accept";
     return Results.NoContent();
 });
+
+// ---- Form submissions from published (static) sites, no sign-in. Shared Form items post to /forms/{site}/{item};
+// inline Form blocks to /forms/{site}/{page item}/{block}. Answers are checked against the live form, stored and sent to webhooks.
+// Browsers with JavaScript get JSON (a simple CORS request: no credentials, so any origin may send); without it, a small HTML page.
+async Task<IResult> SubmitFormAsync(HttpContext http, string site, string item, string? block)
+{
+    http.Response.Headers.AccessControlAllowOrigin = "*";
+    http.Response.Headers.CacheControl = "no-store";
+    if (http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = 64 * 1024;
+    var wantsJson = http.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase);
+    var referer = http.Request.Headers.Referer.ToString();
+    IResult Reply(ProofCMS.Services.Submissions.SubmitFormResult r, int status)
+    {
+        if (wantsJson) return Results.Json(new { ok = r.Ok, message = r.Message, problems = r.Problems }, statusCode: status);
+        var back = Uri.TryCreate(referer, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? u.ToString() : null;
+        var list = r.Problems.Count == 0 ? "" : "<ul>" + string.Concat(r.Problems.Select(p => $"<li>{System.Net.WebUtility.HtmlEncode(p)}</li>")) + "</ul>";
+        var html = $"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+                   $"<meta name=\"robots\" content=\"noindex\"><title>{(r.Ok ? "Sent" : "Not sent")}</title></head>" +
+                   $"<body style=\"font:17px/1.6 system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px\"><p>{System.Net.WebUtility.HtmlEncode(r.Message)}</p>{list}" +
+                   (back is null ? "" : $"<p><a href=\"{System.Net.WebUtility.HtmlEncode(back)}\">Back to the page</a></p>") + "</body></html>";
+        return Results.Content(html, "text/html; charset=utf-8", statusCode: status);
+    }
+    if (!http.Request.HasFormContentType)
+        return Reply(new(false, "Send the form as application/x-www-form-urlencoded or multipart/form-data.", []), 415);
+    Microsoft.AspNetCore.Http.IFormCollection form;
+    try { form = await http.Request.ReadFormAsync(http.RequestAborted); }
+    catch (Exception e) when (e is InvalidDataException or BadHttpRequestException or IOException) { return Results.StatusCode(413); }
+    var values = form.Take(100).ToDictionary(kv => kv.Key, kv => kv.Value.ToString(), StringComparer.Ordinal);
+    var result = await new ProofCMS.Services.Submissions.SubmitForm(http.RequestServices.GetRequiredService<CmsContext>())
+        .ExecuteAsync(new(site, item, block, values, referer), http.RequestAborted);
+    return Reply(result, result.Ok ? 200 : result.NotFound ? 404 : 422);
+}
+app.MapPost("/forms/{site}/{item}", (HttpContext http, string site, string item) => SubmitFormAsync(http, site, item, null)).RequireRateLimiting("forms").DisableAntiforgery();
+app.MapPost("/forms/{site}/{item}/{block}", (HttpContext http, string site, string item, string block) => SubmitFormAsync(http, site, item, block)).RequireRateLimiting("forms").DisableAntiforgery();
 
 // llms.txt for AI assistants (published content only).
 foreach (var (route, key) in new (string, Func<string, string>)[] { ("llms.txt", Keys.LlmsTxt), ("llms-full.txt", Keys.LlmsFullTxt) })

@@ -51,6 +51,11 @@ public sealed class PublishingOptions
 {
     /// <summary>Public base URL of the delivery plane, used for sitemap and canonical links.</summary>
     public string? PublicBaseUrl { get; set; }
+    /// <summary>
+    /// Origin of the ProofCMS host that receives form submissions (POST /forms/...), e.g. https://cms.example.com.
+    /// Published sites are static, so their forms post here. Empty = the page's own origin (the development host serves both).
+    /// </summary>
+    public string? FormsBaseUrl { get; set; }
     /// <summary>Also write static HTML with the built-in web renderer.</summary>
     public bool RenderHtml { get; set; } = true;
     /// <summary>Maximum depth of reference resolution.</summary>
