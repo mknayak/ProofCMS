@@ -2,6 +2,7 @@ using System.Data.Common;
 using LiteCMS.Core;
 using LiteCMS.Publishing;
 using LiteCMS.Publishing.FileSystem;
+using LiteCMS.Publishing.S3;
 using LiteCMS.Repository;
 using LiteCMS.Repository.PostgreSql;
 using LiteCMS.Search;
@@ -12,13 +13,14 @@ using LiteCMS.Services.Auth;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace LiteCMS.Hosting;
 
 /// <summary>
 /// The one place implementations are chosen (hosts only, per the dependency rules):
-/// PostgreSQL store and search, file-system publish target, publish compiler.
+/// PostgreSQL store and search, publish target (file system or S3 + CloudFront), publish compiler.
 /// Shared by LiteCMS.MCP and LiteCMS.Worker (linked source file).
 /// </summary>
 public static class HostComposition
@@ -93,8 +95,7 @@ public static class HostComposition
             sp.GetService<IVectorStore>(), sp.GetService<IEmbedder>()));
         services.AddSingleton<ISearchService>(sp => sp.GetRequiredService<HybridSearchService>());
         services.AddSingleton<ISimilaritySearch>(sp => sp.GetRequiredService<HybridSearchService>());
-        services.AddSingleton(new FileSystemPublishTarget(publishRoot));
-        services.AddSingleton<IPublishTarget>(sp => sp.GetRequiredService<FileSystemPublishTarget>());
+        services.AddPublishTarget(section, publishRoot);
         services.AddSingleton(publishing);
         services.AddSingleton(cms);
         services.AddSingleton<PublishCompiler>();
@@ -121,6 +122,43 @@ public static class HostComposition
                 && type.GetConstructors().Any(c => c.GetParameters() is [{ ParameterType: var p }] && p == typeof(CmsContext)))
                 services.AddSingleton(type);
         return services;
+    }
+
+    /// <summary>
+    /// The published store: <c>LiteCMS:Publish:Target</c> = <c>FileSystem</c> (default, development) or <c>S3</c>
+    /// (production: S3 bucket, optional CloudFront purge). AWS credentials come from the SDK's default chain
+    /// (environment, shared profile, or the instance/task role), never from appsettings.
+    /// </summary>
+    private static void AddPublishTarget(this IServiceCollection services, IConfigurationSection section, string publishRoot)
+    {
+        var kind = section["Publish:Target"] ?? "FileSystem";
+        if (string.Equals(kind, "FileSystem", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IPublishTarget>(new FileSystemPublishTarget(publishRoot));
+            return;
+        }
+        if (!string.Equals(kind, "S3", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"LiteCMS:Publish:Target must be FileSystem or S3, not '{kind}'.");
+
+        var s3Options = section.GetSection("Publish:S3").Get<S3PublishOptions>() ?? new S3PublishOptions();
+        var cdnOptions = section.GetSection("Publish:CloudFront").Get<CloudFrontOptions>() ?? new CloudFrontOptions();
+        services.AddSingleton<Amazon.S3.IAmazonS3>(_ =>
+        {
+            var config = new Amazon.S3.AmazonS3Config { ForcePathStyle = s3Options.ForcePathStyle };
+            if (!string.IsNullOrWhiteSpace(s3Options.Region)) config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(s3Options.Region);
+            if (!string.IsNullOrWhiteSpace(s3Options.ServiceUrl)) config.ServiceURL = s3Options.ServiceUrl;
+            return new Amazon.S3.AmazonS3Client(config);
+        });
+        services.AddSingleton<IPublishTarget>(sp =>
+        {
+            ICdnPurger? purger = cdnOptions.Distributions.Any(d => !string.IsNullOrWhiteSpace(d.Id))
+                // CloudFront is a global service; its API lives in us-east-1.
+                ? new CloudFrontPurger(new Amazon.CloudFront.AmazonCloudFrontClient(Amazon.RegionEndpoint.USEast1), cdnOptions)
+                : null;
+            var log = sp.GetService<ILoggerFactory>()?.CreateLogger("LiteCMS.Publishing.S3");
+            return new S3PublishTarget(sp.GetRequiredService<Amazon.S3.IAmazonS3>(), s3Options, purger,
+                e => log?.LogWarning(e, "CDN purge failed after publish; the CDN serves the old copy until its cache expires."));
+        });
     }
 }
 

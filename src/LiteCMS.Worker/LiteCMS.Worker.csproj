@@ -18,6 +18,7 @@
     <ProjectReference Include="../LiteCMS.Search.Db/LiteCMS.Search.Db.csproj" />
     <ProjectReference Include="../LiteCMS.Search.Vector/LiteCMS.Search.Vector.csproj" />
     <ProjectReference Include="../LiteCMS.Publishing.FileSystem/LiteCMS.Publishing.FileSystem.csproj" />
+    <ProjectReference Include="../LiteCMS.Publishing.S3/LiteCMS.Publishing.S3.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" />

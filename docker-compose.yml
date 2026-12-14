@@ -9,6 +9,16 @@ x-dotnet-env: &dotnet-env
   LiteCMS__Auth__Issuer: ${LITECMS_PUBLIC_URL:-http://localhost:5080}
   LiteCMS__PublicBaseUrl: ${LITECMS_SITE_URL:-http://localhost:5080/sites/demo}
   LiteCMS__PreviewSigningKey: ${LITECMS_PREVIEW_KEY:-dev-only-change-me}
+  # Published store: FileSystem (./published, the default) or S3 (bucket + optional CloudFront purge). See README, "Publish to S3 and CloudFront".
+  LiteCMS__Publish__Target: ${LITECMS_PUBLISH_TARGET:-FileSystem}
+  LiteCMS__Publish__S3__Bucket: ${LITECMS_S3_BUCKET:-}
+  LiteCMS__Publish__S3__Prefix: ${LITECMS_S3_PREFIX:-}
+  LiteCMS__Publish__S3__Region: ${LITECMS_S3_REGION:-}
+  LiteCMS__Publish__CloudFront__Distributions__0__Id: ${LITECMS_CLOUDFRONT_DISTRIBUTION_ID:-}
+  LiteCMS__Publish__CloudFront__Distributions__0__KeyPrefix: ${LITECMS_CLOUDFRONT_KEY_PREFIX:-}
+  # AWS credentials for S3 and CloudFront. Leave empty on EC2/ECS, where the instance or task role is used.
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
   LiteCMS__Auth__AllowPersonalApiKeys: ${LITECMS_ALLOW_PERSONAL_KEYS:-false}
   LiteCMS__Smtp__Host: ${SMTP_HOST:-}
   LiteCMS__Smtp__Port: ${SMTP_PORT:-587}
