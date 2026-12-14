@@ -73,7 +73,7 @@ docker compose --profile apps run --rm mcp bootstrap --email you@example.com --n
 | Domain | Site, Schema (+versions), Item (folder/page/content/media), immutable Version, Reference, Route, Comment, PublishJob, Snapshot |
 | Hierarchy | `/web/...` is the URL; `/data/{schema}/...` holds reusable items; moves create 301s (no chains) |
 | Pages | Zones of blocks; blocks inline or `{ "ref": "itm_..." }` to shared items; zone allow-lists and max counts; component registry |
-| Validation | JSON Schema subset + `x-zones`, `x-ref`, `x-search`; every error says how to fix it |
+| Validation | JSON Schema subset + `x-zones`, `x-ref`, `x-search`, `x-component`, `x-when`; every error says how to fix it |
 | Workflow | Draft → Pending → Approved → Published → Archived; rollback; schedules (`publish_at`/`unpublish_at`); approver ≠ author |
 | Checks | Schema, links (strict on approve), SEO, accessibility (alt text, heading levels), brand policy (banned terms) |
 | Publishing | Dependency graph via `reference`; content-hashed objects (unchanged objects never rewritten); manifest carry-over; atomic live pointer; redirects, sitemap, visitor search index; built-in HTML renderer |
@@ -155,6 +155,17 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
 ```
 
 Authors capture the brief with `create_page`/`create_item` (`brief`) or `set_brief`; submitting needs at least `purpose` and `key_points`. Studio shows the verdict and every sub-check in the canvas's **AI review** tab, the brief in **Brief**, **Fix with AI** on returned drafts, and the Approver queue with *why it's here* and the spot checks.
+
+### Components: schemas that nest other components
+
+Design: [ProofCMS component model design](https://claude.ai/artifact/VSsSrPbbHnAnn3x81fWnH1). A component is only a schema; editors, published schemas and themes are derived from it. Phase 1 (nested schemas and Link) is built.
+
+- **Nesting.** A property written `{ "x-component": "Link" }` holds a Link; an array whose `items` is `{ "x-component": "FormField" }` holds a list of them; `{ "x-component": ["MessageAction", "RedirectAction"] }` holds one of several, and the data names its choice in `"_component"`.
+- **Placement.** A component root may say `"x-placement"`: `zone` (default, placed on pages only), `nested` (only inside other components, like Link) or `both`. Zones can't allow a nested-only component.
+- **Pinned at save.** Saving resolves each nested component to its promoted version and stores it inlined as `"x-component": { "key": "Link", "version": 2 }`, so validation and publishing never chase references. Promoting a compatible change to Link creates new promoted versions of every schema that nests it (and their parents); a breaking change leaves them on the old version and lists them. Cycles are refused.
+- **Conditional fields.** `"x-when": { "kind": "page" }` on a property means it applies only while a sibling has that value; `"x-required-when"` on an object makes fields required under a condition. `"x-ui"` holds editor hints (`label`, `placeholder`, `widget`, `group`, `order`, `help`).
+- **Link.** The starter `Link` (nested-only) points to an internal page (with an optional `#anchor`), a URL, an email address or an uploaded file, with `new_tab`. Hero's `cta` and Carousel slides' `link` are Links.
+- **Published shape.** Data stays plain JSON. Each block names its schema (`"schema": "Hero@3"`), pages and items carry `schema_version`, nested instances carry `"_component"`, Links carry a ready-made `"href"`, and fields whose `x-when` doesn't hold are left out. Every schema version in use is published at `{site}/schemas/{key}@{version}.json` (`proofcms.schema/1`, immutable) and listed in the manifest's `schemas`. `ProofCMS.Contracts.TypedView.Describe(data, schema)` gives a generic renderer the `{ name, type, label, value }` list.
 
 ### Change-aware review, formats and the review console
 

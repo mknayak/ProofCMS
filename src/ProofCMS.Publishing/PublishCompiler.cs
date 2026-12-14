@@ -73,6 +73,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 Routes = previous?.Routes.ToDictionary(k => k.Key, v => new Dictionary<string, ManifestEntry>(v.Value)) ?? new(),
                 Items = previous is null ? new() : new Dictionary<string, string>(previous.Items),
                 Dependencies = previous is null ? new() : new Dictionary<string, string[]>(previous.Dependencies),
+                Schemas = previous is null ? new() : previous.Schemas.ToDictionary(k => k.Key, v => v.Value),
             };
             var renderers = await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct);
             var changedKeys = new List<string>();
@@ -149,6 +150,18 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                     changedKeys.Add(key);
                 }
+
+            // Schemas the content follows, so channels can read field types and labels. Immutable: written once.
+            foreach (var used in resolver.UsedSchemas.Values)
+            {
+                var key = Keys.Schema(site.Key, used.Key, used.Version);
+                if (!await target.ExistsAsync(key, ct))
+                {
+                    var (bytes, _) = PageBuilder.Serialize(PageBuilder.PublishSchema(site, used));
+                    await target.WriteAsync(key, bytes, "application/json", ct);
+                }
+                manifest.Schemas[used.Key] = (manifest.Schemas.GetValueOrDefault(used.Key) ?? []).Append(used.Version).Distinct().Order().ToArray();
+            }
 
             // Media the new snapshot uses must be in place before the live pointer switches. Names are content-hashed: copied once, never purged.
             foreach (var file in mediaFiles.Order(StringComparer.Ordinal)) await media!.PublishAsync(target, site.Key, file, ct);

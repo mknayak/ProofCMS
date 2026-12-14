@@ -22,6 +22,8 @@ public static class Keys
     public static string Object(string site, string hash) => $"{site}/objects/{hash}.json";
     public static string Manifest(string site, string snapshot) => $"{site}/manifests/{snapshot}.json";
     public static string Live(string site) => $"{site}/live.json";
+    /// <summary>A published schema version: {site}/schemas/{key}@{version}.json (immutable).</summary>
+    public static string Schema(string site, string key, int version) => $"{site}/schemas/{key}@{version}.json";
     public static string Redirects(string site) => $"{site}/redirects.json";
     public static string Sitemap(string site) => $"{site}/sitemap.xml";
     public static string SearchIndex(string site) => $"{site}/search-index.json";

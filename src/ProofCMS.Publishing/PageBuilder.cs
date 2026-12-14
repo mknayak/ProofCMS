@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ProofCMS.Contracts;
 using ProofCMS.Core;
 using ProofCMS.Repository;
+using ProofCMS.Schema;
 
 namespace ProofCMS.Publishing;
 
@@ -24,6 +25,46 @@ public sealed class ReferenceResolver(IStoreSession session, bool preview, int m
     /// <summary>Widely-shared items the current page includes (not dependencies: editing them doesn't rebuild the page).</summary>
     public HashSet<string> Includes { get; } = new();
     public List<string> Warnings { get; } = new();
+
+    private readonly Dictionary<string, UsedSchema?> _schemaVersions = new();
+    private readonly Dictionary<string, UsedSchema?> _components = new();
+
+    /// <summary>A schema version published content follows.</summary>
+    public sealed record UsedSchema(string Key, int Version, string Kind, JsonObject Json)
+    {
+        public string Ref => $"{Key}@{Version}";
+    }
+
+    /// <summary>Every schema version the content built so far follows, by "Key@version".</summary>
+    public Dictionary<string, UsedSchema> UsedSchemas { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The schema version an item version was saved against.</summary>
+    public async Task<UsedSchema?> SchemaOfVersionAsync(string? schemaVersionId, CancellationToken ct)
+    {
+        if (schemaVersionId is null) return null;
+        if (!_schemaVersions.TryGetValue(schemaVersionId, out var used))
+        {
+            var v = await session.Schemas.GetVersionAsync(schemaVersionId, ct);
+            var sc = v is null ? null : await session.Schemas.GetAsync(v.SchemaId, ct);
+            _schemaVersions[schemaVersionId] = used = v is null || sc is null ? null
+                : new UsedSchema(sc.Key, v.VersionNo, sc.Kind.ToString().ToLowerInvariant(), Json.ParseObject(v.Json));
+        }
+        if (used is not null) UsedSchemas[used.Ref] = used;
+        return used;
+    }
+
+    /// <summary>A component's current promoted schema on the site (what inline blocks are validated against).</summary>
+    public async Task<UsedSchema?> ComponentAsync(string siteId, string key, CancellationToken ct)
+    {
+        if (!_components.TryGetValue(key, out var used))
+        {
+            var sc = await session.Schemas.GetByKeyAsync(siteId, key, ct);
+            var v = sc?.CurrentVersionId is null ? null : await session.Schemas.GetVersionAsync(sc.CurrentVersionId, ct);
+            _components[key] = used = v is null ? null : new UsedSchema(sc!.Key, v.VersionNo, sc.Kind.ToString().ToLowerInvariant(), Json.ParseObject(v.Json));
+        }
+        if (used is not null) UsedSchemas[used.Ref] = used;
+        return used;
+    }
 
     public void ResetPage()
     {
@@ -150,12 +191,14 @@ public static class PageBuilder
                         var id = b["id"]?.ToString() ?? "";
                         var type = b["type"]?.ToString() ?? "";
                         var variant = b["variant"]?.ToString();
+                        var component = await resolver.ComponentAsync(site.Id, type, ct);
                         if (b["inline"] is JsonObject inline)
                         {
+                            var data = await resolver.ResolveObjectAsync(inline, 1, stack, ct);
                             list.Add(new PublishedBlock
                             {
-                                Id = id, Type = type, Source = "inline", Variant = variant,
-                                Data = await resolver.ResolveObjectAsync(inline, 1, stack, ct),
+                                Id = id, Type = type, Source = "inline", Variant = variant, Schema = component?.Ref,
+                                Data = component is null ? data : ComponentShaper.Shape(data, component.Json),
                             });
                         }
                         else if (b["ref"]?.ToString() is string includeId && b["pinned_version"] is null && resolver.WidelyShared.Contains(includeId))
@@ -163,7 +206,7 @@ public static class PageBuilder
                             var shared = await resolver.ItemAsync(includeId, ct);
                             if (shared is null || shared.ArchivedAt is not null || shared.LiveVersionId is null) continue;
                             resolver.Includes.Add(includeId);
-                            list.Add(new PublishedBlock { Id = id, Type = type, Source = "shared", ItemId = includeId, Include = includeId, Variant = variant });
+                            list.Add(new PublishedBlock { Id = id, Type = type, Source = "shared", ItemId = includeId, Include = includeId, Variant = variant, Schema = component?.Ref });
                         }
                         else if (b["ref"]?.ToString() is string refId)
                         {
@@ -171,12 +214,17 @@ public static class PageBuilder
                             if (resolved["missing"] is not null) continue; // never ship a block that points at nothing
                             resolved.Remove("id");
                             resolved.Remove("type");
-                            list.Add(new PublishedBlock { Id = id, Type = type, Source = "shared", ItemId = refId, Data = resolved, Variant = variant });
+                            // A shared item follows the schema version it was saved against.
+                            var sharedSchema = await SharedSchemaAsync(resolver, refId, b["pinned_version"]?.ToString(), ct) ?? component;
+                            if (sharedSchema is not null) resolved = ComponentShaper.Shape(resolved, sharedSchema.Json);
+                            list.Add(new PublishedBlock { Id = id, Type = type, Source = "shared", ItemId = refId, Data = resolved, Variant = variant, Schema = sharedSchema?.Ref });
                         }
                     }
                 zones[zone] = list;
             }
 
+        var pageSchema = await resolver.SchemaOfVersionAsync(version.SchemaVersionId, ct);
+        var pageFields = await resolver.ResolveObjectAsync(fields, 1, stack, ct, skip: "zones");
         return new PublishedPage
         {
             Site = site.Key,
@@ -185,22 +233,59 @@ public static class PageBuilder
             ItemId = item.Id,
             VersionId = version.Id,
             Schema = await resolver.SchemaKeyAsync(item.SchemaId, ct),
+            SchemaVersion = pageSchema?.Version,
             Meta = new PublishedMeta { Title = meta.Title ?? item.Name, Description = meta.Description, Seo = meta.Seo?.DeepClone() as JsonObject },
-            Fields = await resolver.ResolveObjectAsync(fields, 1, stack, ct, skip: "zones"),
+            Fields = pageSchema is null ? pageFields : ComponentShaper.Shape(pageFields, pageSchema.Json),
             Zones = zones,
         };
     }
 
-    public static async Task<PublishedItem> BuildItemAsync(Site site, Item item, ItemVersion version, ReferenceResolver resolver, CancellationToken ct) =>
-        new()
+    private static async Task<ReferenceResolver.UsedSchema?> SharedSchemaAsync(ReferenceResolver resolver, string itemId, string? pinnedVersionId, CancellationToken ct)
+    {
+        var shared = await resolver.ItemAsync(itemId, ct);
+        var vid = pinnedVersionId ?? shared?.LiveVersionId;
+        var v = vid is null ? null : await resolver.VersionAsync(vid, ct);
+        return await resolver.SchemaOfVersionAsync(v?.SchemaVersionId, ct);
+    }
+
+    public static async Task<PublishedItem> BuildItemAsync(Site site, Item item, ItemVersion version, ReferenceResolver resolver, CancellationToken ct)
+    {
+        var schema = await resolver.SchemaOfVersionAsync(version.SchemaVersionId, ct);
+        var data = await resolver.ResolveObjectAsync(Json.ParseObject(version.Fields), 1, [item.Id], ct);
+        return new()
         {
             Site = site.Key,
             ItemId = item.Id,
             VersionId = version.Id,
             Locale = version.Locale,
             Schema = await resolver.SchemaKeyAsync(item.SchemaId, ct),
-            Data = await resolver.ResolveObjectAsync(Json.ParseObject(version.Fields), 1, [item.Id], ct),
+            SchemaVersion = schema?.Version,
+            Data = schema is null ? data : ComponentShaper.Shape(data, schema.Json),
         };
+    }
+
+    /// <summary>The published copy of a schema version: internal keys (x-own, x-search) left out.</summary>
+    public static PublishedSchema PublishSchema(Site site, ReferenceResolver.UsedSchema used)
+    {
+        var json = used.Json.DeepClone().AsObject();
+        Strip(json);
+        return new PublishedSchema { Site = site.Key, Key = used.Key, Version = used.Version, Kind = used.Kind, Schema = json };
+
+        static void Strip(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonObject o:
+                    o.Remove("x-own");
+                    o.Remove("x-search");
+                    foreach (var (_, v) in o) Strip(v);
+                    break;
+                case JsonArray a:
+                    foreach (var e in a) Strip(e);
+                    break;
+            }
+        }
+    }
 
     /// <summary>Serialises with stable key order so identical content always hashes the same.</summary>
     public static (byte[] Bytes, string Hash) Serialize<T>(T value)
