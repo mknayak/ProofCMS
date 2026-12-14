@@ -12,3 +12,6 @@ studio/dist/
 studio/data/
 .env
 /.keys/
+
+# Scratch output from AI sessions
+/Claude outputs/
