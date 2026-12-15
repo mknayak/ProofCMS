@@ -106,6 +106,42 @@ public sealed class PromoteBlock(CmsContext ctx)
     }
 }
 
+public sealed record UpdateBlockInput(string Item, string BlockId, JsonObject? Inline = null, string? Variant = null, string? Site = null);
+
+/// <summary>
+/// update_block: replaces an inline block's data and/or sets its variant ("" removes it). The whole data object is replaced,
+/// so a form editor can save exactly what it shows. Shared blocks are edited on their own item (or detached first).
+/// </summary>
+public sealed class UpdateBlock(CmsContext ctx)
+{
+    public async Task<WriteResult<VersionSummary>> ExecuteAsync(CallerContext caller, UpdateBlockInput input, WriteOptions opts, CancellationToken ct = default)
+    {
+        if (input.Inline is null && input.Variant is null)
+            throw CmsException.Invalid("Nothing to change.", "Pass inline (the block's full data) and/or variant.");
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var item = await Load.ItemAsync(s, caller, input.Item, Permission.EditContent, ct, input.Site);
+        if (item.Kind != ItemKind.Page) throw CmsException.Invalid("Blocks live in page zones; this item is not a page.");
+        return await new ContentWriter(ctx, s).EditAsync(caller, item, "update_block", (fields, meta) =>
+        {
+            var (zone, _, b) = BlockOps.Find(fields, input.BlockId);
+            if (input.Inline is not null)
+            {
+                if (b["ref"]?.ToString() is string refId)
+                    throw CmsException.Invalid($"Block {input.BlockId} shows the shared item {refId}; its content isn't stored on this page.",
+                        $"Edit {refId} with update_draft (that changes every page that uses it), or detach the block first to edit a copy here.");
+                b["inline"] = input.Inline.DeepClone();
+            }
+            if (input.Variant is not null)
+            {
+                if (input.Variant.Length == 0) b.Remove("variant");
+                else b["variant"] = input.Variant;
+            }
+            var what = string.Join(" and ", new[] { input.Inline is null ? null : "content", input.Variant is null ? null : "variant" }.OfType<string>());
+            return (fields, meta, $"Updated the {what} of {b["type"]} block {input.BlockId} in zone {zone} on {item.Path}.");
+        }, opts, ct);
+    }
+}
+
 public sealed record DetachBlockInput(string Item, string BlockId, string? Site = null);
 
 /// <summary>detach_block: copies a shared item's content into the page as an inline block; later edits affect this page only.</summary>

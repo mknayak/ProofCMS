@@ -20,7 +20,7 @@ Pages live under /web and have a URL. Everything you write is a draft until it i
 ## Changing a page
 - Find it with `search_content` or `browse_hierarchy`, then `get_item` with `include_fields: true` to see fields and the schema outline.
 - Page fields: `update_draft` with a JSON merge patch (null deletes a field, arrays are replaced whole).
-- Blocks: `edit_blocks` with `action=add`, `move`, `remove`, `promote` (inline → shared item) or `detach` (shared → inline copy).
+- Blocks: `edit_blocks` with `action=add`, `update` (replace an inline block's data or set its variant), `move`, `remove`, `promote` (inline → shared item) or `detach` (shared → inline copy).
   Use `search_components` to find which components a zone allows; don't guess component names.
 - SEO: `set_seo` (title tag, meta description, `og:*` keys, `structured_data`).
 - URL change: `move_page` (descendants move too, 301 redirects are created). Confirm with the person first and try `dry_run: true`.

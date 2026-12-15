@@ -3,6 +3,7 @@ import {
   api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ReviewView, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
+import { EditPanel } from "./schema-form/EditPanel";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -334,7 +335,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             </section>
             <Canvas visible={pane === "canvas"} detail={detail} error={detailError} openItem={openItem} roles={roles} taskChanges={taskChanges}
               pointers={pointers} onPoint={point} onAct={act} onReload={() => openItem && loadItem(openItem)}
-              onAsk={(text) => { setPane("chat"); void send(text); }} onSettled={afterChange} />
+              onAsk={(text) => { setPane("chat"); void send(text); }} onSettled={afterChange} onOpen={(id) => open(id)} />
           </div>
         </>
       ) : mode === "admin" ? (
@@ -677,13 +678,13 @@ function Composer({ busy, hasTask, pointers, onSend, onDrop }: {
 // Canvas: proof. Preview (pickable), blocks, changes, checks, JSON, history, and one-click actions.
 // ------------------------------------------------------------------------------------------------------------------
 
-type CanvasTab = "preview" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
+type CanvasTab = "preview" | "edit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
 
-function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled }: {
+function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled, onOpen }: {
   visible: boolean; detail: ItemDetail | null; error: string; openItem: string | null; roles: string[];
   taskChanges: { summary?: string; diff: DiffEntry[] } | null; pointers: Pointer[];
   onPoint: (p: Pointer) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
-  onAsk: (text: string) => void; onSettled: () => void;
+  onAsk: (text: string) => void; onSettled: () => void; onOpen?: (item: string) => void;
 }) {
   const [tab, setTab] = useState<CanvasTab>("preview");
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
@@ -737,9 +738,9 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {item && <Badge state={state} live={!!live} />}
       </div>
       <nav className="ctabs" role="tablist">
-        {(["preview", "review", "brief", "blocks", "changes", "checks", "json", "history"] as CanvasTab[]).map((t) => (
+        {(["preview", "edit", "review", "brief", "blocks", "changes", "checks", "json", "history"] as CanvasTab[]).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-            {{ preview: "Preview", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
+            {{ preview: "Preview", edit: "Edit", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
             {t === "review" && reviewDot(review, latest?.id)}
             {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
             {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
@@ -751,6 +752,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {error && <p className="pad error">{error} <button className="btn ghost" onClick={onReload}>Retry</button></p>}
         {!detail && !error && <p className="pad muted">Loading…</p>}
         {detail && tab === "preview" && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />}
+        {detail && tab === "edit" && <EditPanel detail={detail} canEdit={isAuthor} onReload={onReload} onOpen={onOpen} />}
         {detail && tab === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
         {detail && tab === "changes" && (
           !live ? <p className="pad muted">Not live yet, so everything is new. The JSON tab shows the full draft.</p>

@@ -1,6 +1,6 @@
 # ProofCMS Studio
 
-A thin, chat-first web app for **authors and approvers** who won't set up an MCP client. Studio is itself an MCP client of `ProofCMS.MCP`, so it uses the same tools, permissions and audit as Claude Code or VS Code. There is still no form-based authoring UI.
+A thin, chat-first web app for **authors and approvers** who won't set up an MCP client. Studio is itself an MCP client of `ProofCMS.MCP`, so it uses the same tools, permissions and audit as Claude Code or VS Code. Next to the chat, the canvas's **Edit** tab is a form-based editor generated from each component's schema.
 
 ```
 Browser ──SSE/JSON──► Studio server (Node) ──Claude Agent SDK──► Claude (the application's Anthropic key)
@@ -33,9 +33,11 @@ Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx pla
 |---|---|---|
 | **Navigator** (left) | Seeing what exists: my work, the page tree (`/web`), shared content (`/data`), search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
 | **Chat** (middle) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
-| **Canvas** (right) | Proof | Preview, Zones and blocks, Changes, Checks, JSON, History, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
+| **Canvas** (right) | Proof | Preview, Edit, Zones and blocks, Changes, Checks, JSON, History, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
 
 The preview loads `get_preview`'s signed link with `?pick=1`, which makes ProofCMS add a small picker script (hover outline, click posts the block id to Studio). The iframe runs scripts but without `allow-same-origin`, so the preview can't reach Studio. Published pages never get the script.
+
+**The generated editor (Edit tab).** Every block, and the page's own fields, get a form drawn from the schema (`get_schema`, nested components resolved), following the widget table in the component model design: single-line inputs with a character counter up to 200 characters and text areas beyond, rich text as Markdown with a toolbar (only the subset ProofCMS allows), link inputs that check the link as you type, date and email inputs, segmented controls for up to four options and dropdowns beyond, toggles, number inputs with their limits, media and item pickers (`search_content` narrowed to the kind and schema), collapsible groups for nested components such as Link, and repeatable lists (add, remove, move, drag, collapse; an Add button per type where a list takes several components). Labels come from `x-ui.label` or the field name, help from `description`; `x-when` fields show only while they apply, and a component's `x-variants` appear as a **Look** picker. The form checks the data first with a TypeScript port of ProofCMS's validator (`web/src/schema-form/validate.ts`); **Save** then calls one tool through `POST /api/edit` with no model: `edit_blocks` `update` for a block (its whole data and variant) or `update_draft` with a merge patch for the page's fields. ProofCMS checks again, and its errors appear on the matching field. A shared block shows a link to its item instead of a form, since editing it changes every page that uses it.
 
 **Buttons, not prompts, for deterministic actions.** Submit for review, Withdraw, Unpublish, Make live again (rollback), and the approver's Approve and publish / Request changes each call exactly one ProofCMS tool through `POST /api/actions`, after a confirm step in the button. No model, no tokens; permissions, checks, step-up and audit are ProofCMS's as usual.
 
