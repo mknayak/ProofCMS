@@ -365,7 +365,7 @@ Passwordless, built on the BCL (no identity packages), in `ProofCMS.Identity` (p
 | Sign-in | Passkey (WebAuthn, user verification required), or email code **plus** authenticator app (RFC 6238: 30 s, 6 digits, SHA-1, ±1 step, replay blocked), or SSO through your IdP (OpenID Connect: Entra ID, Okta, Google). SSO only signs in people an Admin invited. |
 | Enrolment | `manage_users invite` emails a 7-day link → passkey or authenticator QR → 10 recovery codes (hashed, single use). Admin `reset_2fa` removes factors, ends sessions, emails the user and a new invite (audited, flagged). |
 | OAuth 2.1 | Authorization code + PKCE (S256 only), dynamic client registration, loopback/https redirects only, consent page. Opaque tokens, hashed, checked on every call: access 30 min; refresh rotates, replay ends the sign-in; refresh stops 24 h after login. |
-| Step-up | Publish, approve-and-publish, unpublish, rollback, emergency actions and admin writes (sites, users, groups, keys) need a passkey/authenticator check within 15 min. The tool error links to `/step-up`; dry runs don't need it. |
+| Step-up | Publish, approve-and-publish, unpublish, rollback, emergency actions and admin writes (sites, users, groups, keys) need a passkey/authenticator check within 15 min. The tool error links to `/step-up?for=<sign-in>`, naming the sign-in behind the MCP client's token, so confirming in any browser (or after signing in again) reaches that connection; a sign-in in the last 15 minutes confirms it with one press. Only the same person's live sign-in can be named. Dry runs don't need it. |
 | Revocation | Deactivating a user or resetting their sign-in ends every session and token at once; group/role changes apply on the next call. |
 | Keys | Service keys only (CI, Worker, delivery): one site, ≤ 90 days, can't publish or administer. |
 | Site policy | `manage_site` settings `{"auth": {"require": "passkey_or_sso"}}`: roles on that site only count for passkey or SSO sign-ins. |
@@ -416,7 +416,8 @@ dotnet test        # unit, scenario and architecture tests
 
 - **No EF Core.** Repositories are hand-written SQL over `System.Data.Common.DbDataSource`. Libraries stay driver-free (Npgsql is referenced only by the hosts), queries are explicit, and migrations are plain SQL files applied by `Migrator` under an advisory lock.
 - **Own OAuth server, not OpenIddict.** NuGet-free and small: opaque tokens in PostgreSQL mean revocation is a row update, and every call already reads the user and groups. The `Authenticator` is the one place a bearer token becomes a caller.
-- **SSO counts as step-up** (the IdP runs its own MFA). SSO-only users re-sign-in to step up.
+- **SSO counts as step-up** (the IdP runs its own MFA). SSO-only users re-sign-in to step up, then confirm the linked connection with one press.
+- **Step-up follows the link, not the browser.** OAuth tokens belong to the browser sign-in that approved the client, and that browser is often not the one the person opens the step-up link in (an editor's built-in browser, another profile). The link names the token's sign-in, and the check is copied to it (never renewed), so the window stays 15 minutes.
 - **Drafts are edited in place until submitted**, then immutable; editing published content starts a new draft. Reference rows are pruned for archived, non-live versions (the `active_reference` rule).
 - **Home page** `/` is stored as `/web/index`.
 - **Moving live pages** updates the tree and redirects immediately; delivery picks up the new URL on the next `publish` of that page (authors can't publish).

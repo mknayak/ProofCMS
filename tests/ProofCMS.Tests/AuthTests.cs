@@ -305,6 +305,84 @@ public sealed class SignOnTests
     }
 
     [Fact]
+    public async Task Step_up_in_another_browser_reaches_the_connection_the_link_names()
+    {
+        var rig = await Rig.CreateAsync();
+        var (secret, cookie, _) = await rig.EnrolTotpAsync("admin@demo.local");
+        var connected = (await rig.SignIn.GetSessionAsync(cookie))!.Value;
+        var tokens = await rig.OAuthTokensAsync(new SessionResult(cookie, connected.Session, connected.User));
+        rig.Cms.Clock.Advance(TimeSpan.FromMinutes(16));
+
+        // The tool error's link names the sign-in behind this token.
+        var stale = await rig.Authenticator.AuthenticateAsync(tokens.AccessToken, "claude");
+        Assert.Equal(connected.Session.Id, stale.SessionId);
+        var ex = await Assert.ThrowsAsync<CmsException>(() => new ManageGroups(rig.Cms.Ctx).CreateAsync(stale, "demo", "Reviewers", ["approver"], WriteOptions.Default));
+        Assert.Equal(ErrorCode.StepUpRequired, ex.Code);
+        Assert.Contains($"https://cms.test/step-up?for={connected.Session.Id}", ex.Fix);
+
+        // Another browser: a new sign-in. A plain step-up there doesn't reach the connection (the bug)...
+        var c = await rig.SignIn.VerifyEmailCodeAsync(await rig.SignIn.StartEmailAsync("admin@demo.local"), rig.EmailCode("admin@demo.local"));
+        var other = await rig.SignIn.VerifySecondFactorAsync(c, rig.Code(secret), "other browser");
+        rig.Cms.Clock.Advance(TimeSpan.FromSeconds(31));
+        await rig.SignIn.StepUpWithTotpAsync(other.CookieValue, rig.Code(secret));
+        var unchanged = await rig.Authenticator.AuthenticateAsync(tokens.AccessToken, "claude");
+        Assert.True(rig.Cms.Clock.UtcNow - unchanged.StepUpAt > TimeSpan.FromMinutes(15));
+
+        // ...the link's step-up does.
+        rig.Cms.Clock.Advance(TimeSpan.FromSeconds(31));
+        await rig.SignIn.StepUpWithTotpAsync(other.CookieValue, rig.Code(secret), connected.Session.Id);
+        var stepped = await rig.Authenticator.AuthenticateAsync(tokens.AccessToken, "claude");
+        await new ManageGroups(rig.Cms.Ctx).CreateAsync(stepped, "demo", "Reviewers", ["approver"], WriteOptions.Default);
+    }
+
+    [Fact]
+    public async Task A_fresh_sign_in_confirms_the_linked_connection_with_one_press_and_never_extends_the_window()
+    {
+        var rig = await Rig.CreateAsync();
+        var (secret, cookie, _) = await rig.EnrolTotpAsync("admin@demo.local");
+        var connected = (await rig.SignIn.GetSessionAsync(cookie))!.Value;
+        var tokens = await rig.OAuthTokensAsync(new SessionResult(cookie, connected.Session, connected.User));
+        rig.Cms.Clock.Advance(TimeSpan.FromMinutes(16));
+
+        // Signing in again (as /step-up does when this browser has no session) is itself a fresh check.
+        var c = await rig.SignIn.VerifyEmailCodeAsync(await rig.SignIn.StartEmailAsync("admin@demo.local"), rig.EmailCode("admin@demo.local"));
+        var again = await rig.SignIn.VerifySecondFactorAsync(c, rig.Code(secret), "other browser");
+        Assert.Equal((true, true), await rig.SignIn.CheckStepUpTargetAsync(again.CookieValue, connected.Session.Id));
+        await rig.SignIn.ConfirmForAsync(again.CookieValue, connected.Session.Id);
+        var stepped = await rig.Authenticator.AuthenticateAsync(tokens.AccessToken, "claude");
+        Assert.Equal(again.Session.StepUpAt, stepped.StepUpAt); // copied, not renewed
+        await new ManageGroups(rig.Cms.Ctx).CreateAsync(stepped, "demo", "Reviewers", ["approver"], WriteOptions.Default);
+
+        // Once the browser's own check is older than 15 minutes, one press isn't enough.
+        rig.Cms.Clock.Advance(TimeSpan.FromMinutes(16));
+        Assert.Equal((true, false), await rig.SignIn.CheckStepUpTargetAsync(again.CookieValue, connected.Session.Id));
+        var ex = await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.ConfirmForAsync(again.CookieValue, connected.Session.Id));
+        Assert.Equal(ErrorCode.StepUpRequired, ex.Code);
+    }
+
+    [Fact]
+    public async Task A_step_up_link_for_someone_else_or_an_ended_sign_in_is_refused()
+    {
+        var rig = await Rig.CreateAsync();
+        var admin = await rig.EnrolTotpAsync("admin@demo.local");
+        var approver = await rig.EnrolTotpAsync("approver@demo.local");
+        var adminSession = (await rig.SignIn.GetSessionAsync(admin.Cookie))!.Value.Session;
+
+        // The approver can't confirm for the admin's connection, with a code or with one press.
+        Assert.Equal((false, true), await rig.SignIn.CheckStepUpTargetAsync(approver.Cookie, adminSession.Id));
+        var ex = await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.StepUpWithTotpAsync(approver.Cookie, rig.Code(approver.Secret), adminSession.Id));
+        Assert.Equal(ErrorCode.Forbidden, ex.Code);
+        await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.ConfirmForAsync(approver.Cookie, adminSession.Id));
+        Assert.Equal(adminSession.StepUpAt, (await rig.SignIn.GetSessionAsync(admin.Cookie))!.Value.Session.StepUpAt);
+
+        // A signed-out sign-in can't be confirmed either.
+        var c = await rig.SignIn.VerifyEmailCodeAsync(await rig.SignIn.StartEmailAsync("admin@demo.local"), rig.EmailCode("admin@demo.local"));
+        var second = await rig.SignIn.VerifySecondFactorAsync(c, rig.Code(admin.Secret), "other browser");
+        await rig.SignIn.SignOutAsync(admin.Cookie);
+        Assert.Equal((false, true), await rig.SignIn.CheckStepUpTargetAsync(second.CookieValue, adminSession.Id));
+    }
+
+    [Fact]
     public async Task Deactivation_and_reset_revoke_sign_ins_immediately()
     {
         var rig = await Rig.CreateAsync();

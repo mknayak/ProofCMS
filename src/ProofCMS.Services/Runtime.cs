@@ -35,7 +35,7 @@ public sealed class Authenticator(IStore store, IClock clock, CmsOptions options
             var strict = await StrictSitesAsync(s0, ct);
             var method = valid.Session.Method;
             return CallerFactory.Build(valid.User, g0, agent, null, method, valid.Session.StepUpAt,
-                siteAllowed: site => !strict.Contains(site) || MeetsStrict(method));
+                siteAllowed: site => !strict.Contains(site) || MeetsStrict(method), sessionId: valid.Session.Id);
         }
         await using var s = await store.OpenAsync(ct);
         var key = await s.Identity.GetApiKeyByPrefixAsync(prefix, ct);
