@@ -146,7 +146,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                         shared = await PageBuilder.BuildItemAsync(site, it, v, resolver, ct);
                         MediaLibrary.Rewrite(shared.Data, MediaUrl, mediaFiles);
                     }
-                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers, site.Key, options.FormsBaseUrl);
+                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers, site.Key, options.FormsBaseUrl, HtmlRenderer.ThemeFor(site));
                     await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                     changedKeys.Add(key);
                 }

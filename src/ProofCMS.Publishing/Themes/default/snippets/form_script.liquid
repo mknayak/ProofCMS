@@ -1,0 +1,7 @@
+document.addEventListener('submit',function(e){var f=e.target;if(!f.matches||!f.matches('form[data-lc-form]'))return;e.preventDefault();
+var st=f.querySelector('.lc-form-status'),btn=f.querySelector('button[type=submit]');btn.disabled=true;st.textContent='Sending…';
+fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'Accept':'application/json'}})
+.then(function(r){return r.json().catch(function(){return{ok:false,message:'Something went wrong. Please try again.'}})})
+.then(function(j){if(j.ok){var p=document.createElement('p');p.className='lc-form-done';p.setAttribute('role','status');p.textContent=f.getAttribute('data-success')||j.message||'Thank you.';f.replaceWith(p)}
+else{st.textContent=(j.problems&&j.problems.length?j.problems.join(' '):j.message)||'Please check the form.';btn.disabled=false}})
+.catch(function(){st.textContent='Could not send. Please check your connection and try again.';btn.disabled=false})});

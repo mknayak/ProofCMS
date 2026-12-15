@@ -1,0 +1,12 @@
+{%- comment -%} Any component this theme has no template for: its title, then each field it can show. {%- endcomment -%}
+{%- assign title = data.title | str -%}
+{% if title %}<h2>{{ title }}</h2>{% endif %}
+{%- assign entries = data | entries -%}
+{%- for entry in entries -%}
+{%- case entry.kind -%}
+{%- when "text" -%}<p>{{ entry.value }}</p>
+{%- when "link" -%}<p>{{ entry.value }}</p>
+{%- when "list" -%}<ul>{% for item in entry.value %}<li>{{ item }}</li>{% endfor %}</ul>
+{%- else -%}{{ entry.value }}
+{%- endcase -%}
+{%- endfor -%}

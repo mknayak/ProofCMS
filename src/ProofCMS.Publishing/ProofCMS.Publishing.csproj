@@ -1,9 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><RootNamespace>ProofCMS.Publishing</RootNamespace></PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace>ProofCMS.Publishing</RootNamespace>
+    <!-- Themes/HtmlEntityEncoder implements TextEncoder, whose abstract members take pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ProofCMS.Core/ProofCMS.Core.csproj" />
     <ProjectReference Include="../ProofCMS.Repository/ProofCMS.Repository.csproj" />
     <ProjectReference Include="../ProofCMS.Schema/ProofCMS.Schema.csproj" />
     <ProjectReference Include="../ProofCMS.Contracts/ProofCMS.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Fluid.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Built-in themes ship inside the assembly, so every host renders them without extra files to deploy. -->
+    <EmbeddedResource Include="Themes/**/*.liquid;Themes/**/*.json;Themes/**/*.css" LogicalName="ProofCMS.Themes/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

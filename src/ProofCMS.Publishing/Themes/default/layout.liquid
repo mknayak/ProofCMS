@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{ page.locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page.title }} | {{ site.name }}</title>
+{% if page.description -%}
+<meta name="description" content="{{ page.description }}">
+{% endif -%}
+{% if render.preview -%}
+<meta name="robots" content="noindex, nofollow">
+{% elsif page.canonical -%}
+<link rel="canonical" href="{{ page.canonical }}">
+{% endif -%}
+{% for tag in page.og -%}
+<meta property="{{ tag.property }}" content="{{ tag.content }}">
+{% endfor -%}
+{% if page.structured_data -%}
+<script type="application/ld+json">{{ page.structured_data }}</script>
+{% endif -%}
+<style>{% render 'styles', accent: site.accent %}</style>
+</head>
+<body>
+{% if render.preview -%}
+<div class="lc-preview">Preview — draft content, not live</div>
+{% endif -%}
+<header class="lc-header"><a class="lc-brand" href="/">{{ site.name }}</a><nav>{% for link in site.nav %}<a href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</nav></header>
+<main>
+{% if page.has_hero -%}
+{% zone "hero" -%}
+{% else -%}
+<h1 class="lc-title">{{ page.title }}</h1>
+{% endif -%}
+{% for zone in page.zones -%}
+{% if zone != "hero" -%}
+<section class="lc-zone lc-zone-{{ zone }}">
+{% zone zone -%}
+</section>
+{% endif -%}
+{% endfor -%}
+</main>
+<footer class="lc-footer">{{ site.footer }}</footer>
+{% if page.has_includes -%}
+<script>{% render 'include_script', page_url: page.url_trimmed %}</script>
+{% endif -%}
+{% if render.used_forms or page.has_includes -%}
+<script>{% render 'form_script' %}</script>
+{% endif -%}
+</body>
+</html>
+

@@ -6,6 +6,8 @@
     <!-- Publishing.S3: production publish target (S3 + CloudFront purge) -->
     <PackageVersion Include="AWSSDK.S3" Version="4.1.4.3" />
     <PackageVersion Include="AWSSDK.CloudFront" Version="4.1.3.4" />
+    <!-- Publishing: Liquid theme templates -->
+    <PackageVersion Include="Fluid.Core" Version="3.0.1" />
     <!-- Search.Vector: local embeddings (Phase 2) -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
     <PackageVersion Include="Microsoft.ML.Tokenizers" Version="1.0.1" />
