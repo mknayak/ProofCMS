@@ -399,6 +399,8 @@ dotnet test        # unit, scenario and architecture tests
 
 Edge personalisation (deferred), app and email channels (the registry supports them; v1 ships web only), server-side screenshots returned into MCP chats (Studio captures them in its panel), `save_migration`, `analyse_schema_change` as a separate tool (impact is returned by `save_schema_draft`/`promote_schema`), git commit on promote (`git_ref` column is ready), `create_locale_version`, `seed_test_content`, `set_policy` (use `manage_site` settings), usage/health, a UI for global schemas (it's MCP-only, like the rest), semantic search in the public MCP (it ranks by keywords over published text), the Astro reference renderer.
 
+The plan for moving techwayfit.com onto ProofCMS, and the pieces it still needs (blog body components, an HTML importer, listing blocks, redirect import), is in [docs/techwayfit-migration.md](docs/techwayfit-migration.md).
+
 ## Upgrading from LiteCMS
 
 ProofCMS was called LiteCMS until December 2026. What changes for an existing install:
