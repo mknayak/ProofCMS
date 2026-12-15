@@ -9,4 +9,8 @@
     <ProjectReference Include="../ProofCMS.Search.Core/ProofCMS.Search.Core.csproj" />
     <ProjectReference Include="../ProofCMS.Publishing/ProofCMS.Publishing.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- First-party content packages (data only), installed with manage_packages. -->
+    <EmbeddedResource Include="../../packages/**/*" LogicalName="packages/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

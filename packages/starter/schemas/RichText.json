@@ -1,0 +1,19 @@
+{
+  "name": "Rich text",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "required": [
+      "body"
+    ],
+    "properties": {
+      "body": {
+        "type": "string",
+        "maxLength": 20000,
+        "x-search": "body",
+        "x-format": "rich",
+        "description": "Rich text: Markdown (## headings, lists, **bold**, [links](/url)) or the allowed HTML tags, no attributes except a href"
+      }
+    }
+  }
+}

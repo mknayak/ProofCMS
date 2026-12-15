@@ -1,0 +1,106 @@
+{
+  "name": "Form",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "required": [
+      "fields"
+    ],
+    "x-form": true,
+    "description": "A form visitors fill in on the published site. Submissions are stored in ProofCMS and sent to webhooks (form.submitted).",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 120,
+        "x-search": "title"
+      },
+      "intro": {
+        "type": "string",
+        "maxLength": 1000,
+        "x-search": "body"
+      },
+      "fields": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 30,
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "label",
+            "type"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,39}$",
+              "description": "Key the answer is stored under: lower-case letters, digits, underscore"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 120,
+              "x-search": "body"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "email",
+                "tel",
+                "url",
+                "textarea",
+                "select",
+                "radio",
+                "checkbox",
+                "date",
+                "number",
+                "hidden"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "placeholder": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "help": {
+              "type": "string",
+              "maxLength": 300,
+              "description": "Hint shown under the field"
+            },
+            "options": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "description": "Choices for select and radio"
+            },
+            "max_length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000,
+              "description": "Longest answer for text-like fields"
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Fixed value of a hidden field, e.g. the campaign"
+            }
+          }
+        }
+      },
+      "submit_label": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "success_message": {
+        "type": "string",
+        "maxLength": 300,
+        "description": "Shown after a successful submission"
+      }
+    }
+  }
+}

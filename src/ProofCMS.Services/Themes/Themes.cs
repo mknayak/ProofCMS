@@ -72,6 +72,16 @@ public sealed class ManageThemes(CmsContext ctx)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var st = await SiteAsync(s, caller, site, ct);
+        var (summary, upload) = await UploadCoreAsync(s, caller, st, files, "manage_themes", ct);
+        if (!opts.DryRun && !upload.Unchanged) await s.CommitAsync(ct);
+        return new WriteResult<ThemeUpload>(summary, opts.DryRun, upload);
+    }
+
+    /// <summary>The upload inside a session the caller commits (packages add their theme layer in the install's transaction).</summary>
+    internal async Task<(string Summary, ThemeUpload Upload)> UploadCoreAsync(IStoreSession s, CallerContext caller, Site st,
+        IReadOnlyDictionary<string, string> files, string auditAction, CancellationToken ct)
+    {
+        RequireThemeRole(caller, st);
         var normalized = Normalize(files);
         var check = ThemeFiles.Check(normalized, ThemeLibrary.Find);
         if (!check.Ok) throw CmsException.Invalid("The theme has problems, so it wasn't uploaded.", "Fix the listed problems and upload again.", check.Problems);
@@ -79,7 +89,7 @@ public sealed class ManageThemes(CmsContext ctx)
         var hash = Theme.ContentHash(normalized);
         var latest = await s.Themes.FindAsync(st.Id, check.Name!, null, ct);
         if (latest?.Hash == hash)
-            return new WriteResult<ThemeUpload>($"Theme '{latest.Name}' version {latest.Version} already has these files; nothing changed.", opts.DryRun,
+            return ($"Theme '{latest.Name}' version {latest.Version} already has these files; nothing changed.",
                 new ThemeUpload(latest.Name, latest.Version, latest.Id, hash, true, check, NextStep(st, latest.Name)));
 
         var row = new SiteTheme
@@ -96,9 +106,8 @@ public sealed class ManageThemes(CmsContext ctx)
         await s.Themes.AddAsync(row, ct);
         var summary = $"Uploaded theme '{row.Name}' version {row.Version} ({check.Templates.Count} template(s), {check.Assets.Count} asset(s)). " +
                       "The site doesn't use it until it is activated.";
-        await Audit.WriteAsync(s, ctx, caller, "manage_themes", summary, st.Id, ct: ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<ThemeUpload>(summary, opts.DryRun, new ThemeUpload(row.Name, row.Version, row.Id, hash, false, check, NextStep(st, row.Name)));
+        await Audit.WriteAsync(s, ctx, caller, auditAction, summary, st.Id, ct: ct);
+        return (summary, new ThemeUpload(row.Name, row.Version, row.Id, hash, false, check, NextStep(st, row.Name)));
     }
 
     /// <summary>A signed link that renders one page (its latest draft) with a theme version, before the site switches to it.</summary>

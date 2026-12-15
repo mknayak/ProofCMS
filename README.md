@@ -196,11 +196,27 @@ The starter **Form** component (`Forms.StarterSchema`, seeded on new sites and a
               { "name": "source", "label": "Source", "type": "hidden", "value": "contact-page" } ] } }
 ```
 
-- **Any component can be a form:** a schema with `"x-form": true` gets the form checks at save (unique field names, options for select and radio, no `max_length` on non-text fields, a fixed value on hidden fields). Map it to the built-in `Form` renderer with `register_channel` if its key isn't `Form`. Existing sites add it with `save_schema_draft` (kind component, the JSON from `Forms.StarterSchema`) and `promote_schema`, then allow it in a page zone.
+- **Any component can be a form:** a schema with `"x-form": true` gets the form checks at save (unique field names, options for select and radio, no `max_length` on non-text fields, a fixed value on hidden fields). Map it to the built-in `Form` renderer with `register_channel` if its key isn't `Form`. Existing sites add it with `save_schema_draft` (kind component, the JSON from `Forms.StarterSchema`, also `packages/starter/schemas/Form.json`) and `promote_schema`, then allow it in a page zone.
 - **Reuse:** put the form inline on one page, or create a shared Form item (`create_item`) and add it to many pages by `ref`. Shared forms collect under the item's id, inline ones under the page and block id.
 - **Rendering:** the built-in renderer writes a plain HTML form (labels, `required`, HTML input types, a hidden spam-trap field) plus a small script that sends it without leaving the page and shows the success message. Without JavaScript the form posts normally and gets a short result page. Hidden fields' values never reach the HTML.
 - **Submissions:** published sites are static, so forms post to the ProofCMS host: `POST /forms/{site}/{item}` (shared) or `/forms/{site}/{page item}/{block}` (inline). Answers are checked again against the **live** version of the form (drafts take nothing), only declared fields are kept, then stored and sent to webhooks as `form.submitted`. Limits: 10 posts a minute per address, 64 KB a post; a filled spam trap gets a normal "thank you" and is dropped. Set `ProofCMS:FormsBaseUrl` (default `ProofCMS:AuthoringBaseUrl`) to the public origin of the host, or route `/forms/*` on your CDN to it so forms post to the site's own domain.
 - **Reading them:** `list_form_submissions` and `delete_form_submissions` (Approvers and Admins; the answers are personal data, so every read and delete is audited).
+
+### Content packages
+
+A package is a folder of data (no code) that adds a kind of site in one step: schemas, prompt templates and a theme layer.
+First-party packages live in [`packages/`](packages/README.md) and ship inside ProofCMS; others are uploaded as files.
+`manage_packages` (Developer) lists, installs, upgrades and uninstalls them, each in one transaction, with `dry_run` to see the
+plan first and an audit entry for every change.
+
+- **starter** (1.0.0) holds the starter schemas (Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, LandingPage).
+  The demo site gets it through the package at bootstrap; any site can install it with `manage_packages action=install name=starter`.
+- **Versions:** a minor or patch version may only add; a major version may change or remove schemas, and changes to schemas that
+  items use wait for `accept_breaking`. Schemas a major version drops are deprecated, never deleted.
+- **Uninstall** is refused while any item uses the package's schemas or another schema places them; it deprecates the schemas,
+  switches the prompts off and keeps the theme, so a site using it keeps working. Installing again takes them back.
+- Package schemas are site schemas with their own keys; the package record says which package owns which key, and a key the site
+  already has is refused. Skills in packages aren't supported yet.
 
 ### MCP endpoints, tools and skills
 
@@ -239,7 +255,7 @@ Tools by role (shared reading tools such as `whoami`, `search_content`, `get_ite
 
 - **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, update, move, remove, promote, detach), `open_block_editor`, `open_item_editor`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`
 - **Approver:** `approval_queue`, `review_submission`, `comment`, `approve`, `reject`, `publish`, `unpublish`, `rollback`, `publish_status`, `spot_checks`, `spot_check`, `review_record`, `explain_review_check`, `list_form_submissions`, `delete_form_submissions` (also Admin)
-- **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`, `list_channels`, `search_components`
+- **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`, `list_channels`, `search_components`, `manage_themes`, `manage_packages`
 - **Admin:** `get_review_policy`, `set_review_policy`, `review_config` (list, export, propose, dry_run, approve, reject, rollback), `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
 
 **Editing by hand inside the chat (MCP app views).** `open_block_editor` (one block of a page) and `open_item_editor` (an item's

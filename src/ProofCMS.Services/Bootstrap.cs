@@ -12,7 +12,7 @@ public sealed record BootstrapResult(string AdminUserId, string? AdminToken, str
 
 /// <summary>
 /// First-run setup: creates the first global Admin and a personal API key (printed once), and optionally a demo site
-/// with starter schemas (LandingPage, Hero, RichText, Carousel, Testimonial, Form, Image) and a published home page.
+/// with the starter package installed (LandingPage, Hero, RichText, Carousel, Testimonial, Form, Image, Link, Source) and a published home page.
 /// </summary>
 public sealed class Bootstrap(CmsContext ctx)
 {
@@ -84,12 +84,8 @@ public sealed class Bootstrap(CmsContext ctx)
         await groupsUc.UpdateAsync(adminCaller, groups[Role.Approver].Id, ["approver@demo.local"], null, null, WriteOptions.Default, ct);
 
         var dev = await CallerAsync(admin.Id, ct);
-        foreach (var (key, name, kind, json) in StarterSchemas.All)
-        {
-            await new SaveSchemaDraft(ctx).ExecuteAsync(dev, new SaveSchemaInput("demo", key, name, kind, JsonNode.Parse(json)!.AsObject()), WriteOptions.Default, ct);
-            await new PromoteSchema(ctx).ExecuteAsync(dev, new PromoteSchemaInput("demo", key), WriteOptions.Default, ct);
-        }
-        log.Add($"Registered schemas: {string.Join(", ", StarterSchemas.All.Select(x => x.Key))}.");
+        var starter = await new Packages.ManagePackages(ctx).InstallAsync(dev, "demo", "starter", null, WriteOptions.Default, ct);
+        log.Add($"Installed the starter package {starter.Data.Version}: {string.Join(", ", StarterSchemas.All.Select(x => x.Key))}.");
 
         var image = (await new CreateItem(ctx).ExecuteAsync(dev, new CreateItemInput("demo", "Image", "Team photo", JsonNode.Parse("""
             { "url": "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200", "alt": "A team working together around a table", "width": 1200, "height": 800 }
@@ -130,86 +126,18 @@ public sealed class Bootstrap(CmsContext ctx)
     }
 }
 
+/// <summary>The starter package's schemas (packages/starter), for code and tests that build sites without installing the package.</summary>
 public static class StarterSchemas
 {
+    private static readonly Lazy<IReadOnlyList<(string Key, string Name, string Kind, string Json)>> Schemas = new(() =>
+        Packages.PackageLibrary.Get("starter").Schemas.Select(x => (x.Key, x.Name, x.Kind, x.Schema.ToJsonString())).ToList());
+
+    /// <summary>Every starter schema in install order (components before the page that places them).</summary>
+    public static IReadOnlyList<(string Key, string Name, string Kind, string Json)> All => Schemas.Value;
+
     /// <summary>
     /// A link, used inside other components: an internal page (with an optional #section), an external URL, an email address
     /// or an uploaded file. Published links carry a ready-made "href".
     /// </summary>
-    public const string LinkSchema = """
-        { "type": "object", "x-placement": "nested", "x-link": true, "required": ["label", "kind"],
-          "description": "A link inside another component. Pick what it points to with 'kind'.",
-          "x-required-when": { "page": { "kind": "page" }, "url": { "kind": "url" }, "email": { "kind": "email" }, "media": { "kind": "media" } },
-          "properties": {
-            "label": { "type": "string", "maxLength": 60, "x-search": "body", "description": "The words people click" },
-            "kind": { "type": "string", "enum": ["page", "url", "email", "media"], "x-ui": { "label": "Links to", "widget": "segmented" } },
-            "page": { "type": "object", "x-ref": { "kind": "page" }, "x-when": { "kind": "page" } },
-            "anchor": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$", "x-when": { "kind": "page" }, "description": "Optional section id on that page, without #" },
-            "url": { "type": "string", "x-format": "link", "x-when": { "kind": "url" }, "description": "https://… address on another site" },
-            "email": { "type": "string", "format": "email", "x-when": { "kind": "email" } },
-            "media": { "type": "object", "x-ref": { "kind": "media" }, "x-when": { "kind": "media" }, "description": "An uploaded file, e.g. a PDF" },
-            "new_tab": { "type": "boolean", "x-ui": { "label": "Open in a new tab" } } } }
-        """;
-
-    public static readonly (string Key, string Name, string Kind, string Json)[] All =
-    [
-        ("Image", "Image", "media", """
-        { "type": "object", "required": ["url", "alt"],
-          "properties": {
-            "url": { "type": "string", "format": "uri" },
-            "alt": { "type": "string", "maxLength": 250, "x-search": "body", "description": "Describes the image for screen readers" },
-            "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 },
-            "credit": { "type": "string", "x-search": "keyword" } } }
-        """),
-        ("Link", "Link", "component", LinkSchema),
-        ("Hero", "Hero", "component", """
-        { "type": "object", "required": ["title"], "x-variants": ["default", "dark", "centered"],
-          "properties": {
-            "title": { "type": "string", "maxLength": 90, "x-search": "title" },
-            "subtitle": { "type": "string", "maxLength": 200, "x-search": "body" },
-            "image": { "type": "object", "x-ref": { "kind": "media", "schema": "Image" } },
-            "cta": { "x-component": "Link", "x-ui": { "label": "Button" } } } }
-        """),
-        ("RichText", "Rich text", "component", """
-        { "type": "object", "required": ["body"],
-          "properties": { "body": { "type": "string", "maxLength": 20000, "x-search": "body", "x-format": "rich", "description": "Rich text: Markdown (## headings, lists, **bold**, [links](/url)) or the allowed HTML tags, no attributes except a href" } } }
-        """),
-        ("Carousel", "Carousel", "component", """
-        { "type": "object", "required": ["slides"],
-          "properties": {
-            "title": { "type": "string", "x-search": "title" },
-            "slides": { "type": "array", "minItems": 1, "maxItems": 12,
-              "items": { "type": "object", "required": ["image"],
-                "properties": {
-                  "image": { "type": "object", "x-ref": { "kind": "media", "schema": "Image" } },
-                  "title": { "type": "string", "maxLength": 80, "x-search": "body" },
-                  "caption": { "type": "string", "maxLength": 200, "x-search": "body" },
-                  "link": { "x-component": "Link" } } } } } }
-        """),
-        ("Source", "Source document", "content", """
-        { "type": "object", "required": ["title", "body"],
-          "description": "A reference document the policy reviewer can cite: pricing sheets, product facts, or an external reference copied in.",
-          "properties": {
-            "title": { "type": "string", "maxLength": 200, "x-search": "title" },
-            "url": { "type": "string", "format": "uri", "description": "Where it came from, if external" },
-            "publisher": { "type": "string", "maxLength": 200, "x-search": "keyword" },
-            "retrieved": { "type": "string", "format": "date" },
-            "body": { "type": "string", "maxLength": 100000, "x-search": "body", "description": "The source text. Key facts as 'Fact: value' lines are picked up by code." } } }
-        """),
-        ("Testimonial", "Testimonial", "component", """
-        { "type": "object", "required": ["quote", "author"],
-          "properties": {
-            "quote": { "type": "string", "maxLength": 600, "x-search": "body" },
-            "author": { "type": "string", "x-search": "keyword" },
-            "role": { "type": "string", "x-search": "keyword" } } }
-        """),
-        ("Form", "Form", "component", ProofCMS.Schema.Forms.StarterSchema),
-        ("LandingPage", "Landing page", "page", """
-        { "type": "object",
-          "properties": { "audience": { "type": "string", "enum": ["general", "developers", "enterprise"], "x-search": "facet" } },
-          "x-zones": {
-            "hero": { "allow": ["Hero"], "max": 1 },
-            "main": { "allow": ["RichText", "Carousel", "Testimonial", "Form"], "max": 30 } } }
-        """),
-    ];
+    public static string LinkSchema => All.Single(x => x.Key == "Link").Json;
 }

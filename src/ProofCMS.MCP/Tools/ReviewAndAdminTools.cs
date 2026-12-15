@@ -330,3 +330,30 @@ public sealed class ThemeTools(IHttpContextAccessor http, IStore store, CmsConte
         };
     }
 }
+
+/// <summary>Content packages: Developers install and upgrade them; Admins see what a site has installed.</summary>
+[McpServerToolType, ToolProfile(Role.Developer, Role.Admin)]
+public sealed class PackageTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "manage_packages"), Description("Content packages: schemas, prompt templates and a theme layer shipped together as data (JSON, Liquid, Markdown). action=list (site): installed packages and the built-in ones | install (site, name or files): adds the package's schemas (saved and promoted), prompts and theme layer in one step | upgrade (site, name or files, accept_breaking?): moves to a newer version; a minor or patch version may only add, a major version may change or remove, and changes to schemas that items use wait for accept_breaking | uninstall (site, name): refused while items use its schemas; deprecates them, switches its prompts off and keeps its theme. install, upgrade and uninstall need the Developer role; run them with dry_run first to see the plan. files is an object of path → content: package.json ({ name, version, description, requires { features }, schemas [keys in install order], theme { extends } }), schemas/{Key}.json ({ name, kind, schema }), prompts/{key}.md and theme/…. Read the packages skill first.")]
+    public Task<string> ManagePackages([Description("list, install, upgrade or uninstall")] string action, string site,
+        [Description("A built-in package's name (list shows them), or the name of an installed package.")] string? name = null,
+        [Description("An uploaded package's files, path → content. Leave out to use the built-in package called name.")] JsonElement? files = null,
+        [Description("Upgrade only: go ahead with changes that affect existing items (check the dry_run plan first).")] bool accept_breaking = false,
+        bool dry_run = false, string? idempotency_key = null)
+    {
+        var packages = new ProofCMS.Services.Packages.ManagePackages(ctx);
+        Dictionary<string, string>? Files() =>
+            Obj(files)?.ToDictionary(f => f.Key, f => f.Value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var str) ? str
+                : throw new McpException($"{f.Key}: the content must be a string."));
+        string Name() => name ?? throw new McpException("name is required.");
+        return action switch
+        {
+            "list" => Read(c => packages.ListAsync(c, site)),
+            "install" => Write("manage_packages", dry_run, idempotency_key, (c, o) => packages.InstallAsync(c, site, name, Files(), o)),
+            "upgrade" => Write("manage_packages", dry_run, idempotency_key, (c, o) => packages.UpgradeAsync(c, site, name, Files(), accept_breaking, o)),
+            "uninstall" => Write("manage_packages", dry_run, idempotency_key, (c, o) => packages.UninstallAsync(c, site, Name(), o)),
+            _ => throw new McpException("action must be list, install, upgrade or uninstall."),
+        };
+    }
+}

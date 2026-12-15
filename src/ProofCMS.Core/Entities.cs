@@ -494,6 +494,32 @@ public sealed class FormSubmission
     public FormSubmission Clone() => (FormSubmission)MemberwiseClone();
 }
 
+public enum PackageStatus { Installed, Uninstalled }
+
+/// <summary>
+/// A content package installed on a site: a versioned bundle of schemas, a theme layer and prompt templates. One row per site and
+/// package; an upgrade updates it in place (the audit log keeps the history). The schemas, prompts and theme it lists belong to it.
+/// </summary>
+public sealed class SitePackage
+{
+    public string Id { get; set; } = Ids.New("pkg");
+    public string SiteId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Version { get; set; } = "";
+    public PackageStatus Status { get; set; } = PackageStatus.Installed;
+    /// <summary>built-in (shipped with ProofCMS) or uploaded.</summary>
+    public string Source { get; set; } = "built-in";
+    /// <summary>The package's files as JSON (path → content), kept so an upgrade can compare and uninstall knows what it added.</summary>
+    public string Files { get; set; } = "{}";
+    public string[] Schemas { get; set; } = [];
+    public string[] Prompts { get; set; } = [];
+    public string? Theme { get; set; }
+    public string InstalledBy { get; set; } = "";
+    public DateTimeOffset InstalledAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public SitePackage Clone() => (SitePackage)MemberwiseClone();
+}
+
 /// <summary>
 /// One uploaded version of a site's own theme. Versions are immutable: an upload with changes adds a new row.
 /// A site renders with a theme version only after it is activated (site settings <c>theme.name</c> and <c>theme.version</c>).

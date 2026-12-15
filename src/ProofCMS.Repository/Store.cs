@@ -36,6 +36,7 @@ public interface IStoreSession : IAsyncDisposable
     IReviewConfigRepository ReviewConfigs { get; }
     IFormSubmissionRepository FormSubmissions { get; }
     ISiteThemeRepository Themes { get; }
+    ISitePackageRepository Packages { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -225,6 +226,15 @@ public interface IPromptRepository
     Task AddAsync(PromptTemplate prompt, CancellationToken ct = default);
     Task UpdateAsync(PromptTemplate prompt, CancellationToken ct = default);
     Task IncrementUsageAsync(string id, CancellationToken ct = default);
+}
+
+/// <summary>Content packages installed on a site, one row per package.</summary>
+public interface ISitePackageRepository
+{
+    Task<IReadOnlyList<SitePackage>> ListAsync(string siteId, CancellationToken ct = default);
+    Task<SitePackage?> FindAsync(string siteId, string name, CancellationToken ct = default);
+    Task AddAsync(SitePackage package, CancellationToken ct = default);
+    Task UpdateAsync(SitePackage package, CancellationToken ct = default);
 }
 
 /// <summary>A site's own theme versions (immutable once added).</summary>

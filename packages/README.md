@@ -1,0 +1,25 @@
+# Content packages
+
+Each folder here is a first-party content package. ProofCMS embeds them at build time, and `manage_packages` installs them on a
+site by name. A package is data only (JSON, Liquid and Markdown), never code.
+
+| Package | Version | What it adds |
+| --- | --- | --- |
+| [starter](starter/) | 1.0.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form and LandingPage. The demo site installs it at bootstrap. |
+
+## Format
+
+```
+my-package/
+  package.json            name, version, description, requires { features }, schemas [keys in install order], theme { extends }
+  schemas/{Key}.json      { "name", "kind": "page" | "content" | "component" | "media", "schema": { ...JSON Schema... } }
+  prompts/{key}.md        optional front matter (title, roles, starter, sort), then the prompt text
+  theme/...               a theme layer, stored as the site theme named after the package
+  README.md               notes for people
+```
+
+A minor or patch version may only add; a major version may change or remove schemas. The developer `packages` skill
+(`src/ProofCMS.MCP/Skills/developer/packages/SKILL.md`) has the full rules.
+
+Changing a schema here changes what new installs get. Sites that already have the package keep their version until a developer
+upgrades it, so raise the version in `package.json` with every change.

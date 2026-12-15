@@ -1,0 +1,35 @@
+{
+  "name": "Image",
+  "kind": "media",
+  "schema": {
+    "type": "object",
+    "required": [
+      "url",
+      "alt"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "format": "uri"
+      },
+      "alt": {
+        "type": "string",
+        "maxLength": 250,
+        "x-search": "body",
+        "description": "Describes the image for screen readers"
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "height": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "credit": {
+        "type": "string",
+        "x-search": "keyword"
+      }
+    }
+  }
+}

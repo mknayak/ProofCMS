@@ -21,6 +21,14 @@ public sealed class SaveSchemaDraft(CmsContext ctx)
     public async Task<WriteResult<SavedSchema>> ExecuteAsync(CallerContext caller, SaveSchemaInput input, WriteOptions opts, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
+        var (summary, saved) = await RunAsync(s, caller, input, ct);
+        if (!opts.DryRun) await s.CommitAsync(ct);
+        return new WriteResult<SavedSchema>(summary, opts.DryRun, saved);
+    }
+
+    /// <summary>The save inside a session the caller commits (packages install several schemas in one transaction).</summary>
+    internal async Task<(string Summary, SavedSchema Saved)> RunAsync(IStoreSession s, CallerContext caller, SaveSchemaInput input, CancellationToken ct)
+    {
         Site? site = null;
         if (input.Site is null) caller.RequireGlobal(Permission.ManageSchemas);
         else site = await Load.SiteAsync(s, caller, input.Site, Permission.ManageSchemas, ct);
@@ -87,9 +95,7 @@ public sealed class SaveSchemaDraft(CmsContext ctx)
         }
         var summary = $"Saved {kind.ToString().ToLowerInvariant()} schema {input.Key} v{version.VersionNo} (unpromoted){(impact.Breaking ? " — BREAKING change" : "")}.";
         await Audit.WriteAsync(s, ctx, caller, "save_schema_draft", summary, site?.Id, ct: ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<SavedSchema>(summary, opts.DryRun,
-            new SavedSchema(schema.Id, schema.Key, version.Id, version.VersionNo, schema.Status.ToString().ToLowerInvariant(), impact, doc.Outline()));
+        return (summary, new SavedSchema(schema.Id, schema.Key, version.Id, version.VersionNo, schema.Status.ToString().ToLowerInvariant(), impact, doc.Outline()));
     }
 }
 
@@ -104,6 +110,14 @@ public sealed class PromoteSchema(CmsContext ctx)
     public async Task<WriteResult<SavedSchema>> ExecuteAsync(CallerContext caller, PromoteSchemaInput input, WriteOptions opts, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
+        var (summary, saved) = await RunAsync(s, caller, input, ct);
+        if (!opts.DryRun) await s.CommitAsync(ct);
+        return new WriteResult<SavedSchema>(summary, opts.DryRun, saved);
+    }
+
+    /// <summary>The promotion inside a session the caller commits.</summary>
+    internal async Task<(string Summary, SavedSchema Saved)> RunAsync(IStoreSession s, CallerContext caller, PromoteSchemaInput input, CancellationToken ct)
+    {
         var (schema, site) = await SchemaAccess.LoadAsync(s, caller, input.Site, input.Key, ct);
         var latest = await s.Schemas.GetLatestVersionAsync(schema.Id, ct) ?? throw CmsException.Invalid("Schema has no versions.");
         if (latest.IsPromoted) throw CmsException.Conflict($"{schema.Key} v{latest.VersionNo} is already promoted.", "Save a new draft first.");
@@ -135,9 +149,7 @@ public sealed class PromoteSchema(CmsContext ctx)
         if (site is not null)
             await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, site.Id, WebhookEvents.SchemaPromoted,
                 new JsonObject { ["key"] = schema.Key, ["version"] = latest.VersionNo, ["kind"] = schema.Kind.ToString().ToLowerInvariant(), ["breaking"] = impact.Breaking }, ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<SavedSchema>(summary, opts.DryRun,
-            new SavedSchema(schema.Id, schema.Key, latest.Id, latest.VersionNo, schema.Status.ToString().ToLowerInvariant(), impact, doc.Outline()));
+        return (summary, new SavedSchema(schema.Id, schema.Key, latest.Id, latest.VersionNo, schema.Status.ToString().ToLowerInvariant(), impact, doc.Outline()));
     }
 }
 

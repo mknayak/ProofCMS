@@ -1,0 +1,49 @@
+{
+  "name": "Carousel",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "required": [
+      "slides"
+    ],
+    "properties": {
+      "title": {
+        "type": "string",
+        "x-search": "title"
+      },
+      "slides": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "required": [
+            "image"
+          ],
+          "properties": {
+            "image": {
+              "type": "object",
+              "x-ref": {
+                "kind": "media",
+                "schema": "Image"
+              }
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 80,
+              "x-search": "body"
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 200,
+              "x-search": "body"
+            },
+            "link": {
+              "x-component": "Link"
+            }
+          }
+        }
+      }
+    }
+  }
+}
