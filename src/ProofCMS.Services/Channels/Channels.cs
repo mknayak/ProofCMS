@@ -1,6 +1,7 @@
 using ProofCMS.Core;
 using ProofCMS.Identity;
 using ProofCMS.Publishing;
+using ProofCMS.Publishing.Themes;
 using ProofCMS.Repository;
 
 namespace ProofCMS.Services.Channels;
@@ -80,15 +81,16 @@ public sealed class RegisterChannel(CmsContext ctx)
         {
             var components = (await s.Schemas.ListAsync(site.Id, SchemaKind.Component, ct)).Select(c => c.Key).ToHashSet();
             var problems = new List<string>();
+            var renderers = channel.BuiltIn ? HtmlRenderer.RenderersFor(await SiteThemes.ForSiteAsync(s, site, ct)) : HtmlRenderer.BuiltInRenderers;
             foreach (var m in input.Components)
             {
                 if (!components.Contains(m.Component)) problems.Add($"'{m.Component}' is not a registered component.");
                 if (channel.BuiltIn)
                 {
-                    if (m.Renderer is not null && !HtmlRenderer.BuiltInRenderers.Contains(m.Renderer))
-                        problems.Add($"'{m.Renderer}' is not a built-in web renderer; use one of {string.Join(", ", HtmlRenderer.BuiltInRenderers)}.");
-                    if (!HtmlRenderer.BuiltInRenderers.Contains(m.Fallback))
-                        problems.Add($"Fallback '{m.Fallback}' for {m.Component} must be one of {string.Join(", ", HtmlRenderer.BuiltInRenderers)}.");
+                    if (m.Renderer is not null && !renderers.Contains(m.Renderer))
+                        problems.Add($"'{m.Renderer}' is not a web renderer in this site's theme; use one of {string.Join(", ", renderers.Order())}.");
+                    if (!renderers.Contains(m.Fallback))
+                        problems.Add($"Fallback '{m.Fallback}' for {m.Component} must be one of {string.Join(", ", renderers.Order())}.");
                 }
                 else if (string.IsNullOrWhiteSpace(m.Fallback)) problems.Add($"{m.Component} needs a fallback (e.g. hidden, generic, first-item).");
             }
@@ -131,6 +133,7 @@ public sealed class ValidateContract(CmsContext ctx)
         foreach (var a in allowed.Where(a => !registered.Contains(a)))
             problems.Add(new("*", a, "error", "Allowed in a zone but not registered as a component."));
         var channels = await s.Channels.ListAsync(st.Id, ct);
+        var webRenderers = HtmlRenderer.RenderersFor(await SiteThemes.ForSiteAsync(s, st, ct));
         foreach (var c in channels)
         {
             var map = (await s.Channels.ListComponentsAsync(c.Id, ct)).ToDictionary(m => m.ComponentKey);
@@ -144,7 +147,7 @@ public sealed class ValidateContract(CmsContext ctx)
                 }
                 if (c.BuiltIn)
                 {
-                    if (!HtmlRenderer.BuiltInRenderers.Contains(comp))
+                    if (!webRenderers.Contains(comp))
                         problems.Add(new(c.Key, comp, "warning", "No dedicated renderer; the generic fallback is used."));
                 }
                 else problems.Add(new(c.Key, comp, used.Contains(comp) ? "error" : "warning",

@@ -9,6 +9,7 @@ using ProofCMS.MCP.Auth;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using ProofCMS.Publishing;
+using ProofCMS.Publishing.Themes;
 using ProofCMS.Repository.PostgreSql;
 using ProofCMS.Services;
 using ModelContextProtocol.Server;
@@ -188,10 +189,14 @@ app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 // ---- Signed previews (noindex, 30-minute links from get_preview).
 // With ?pick=1 (Studio's canvas) the page gets a small script: hovering outlines a block, clicking posts its id to the parent frame
 // so the author can point at it in chat. Nothing is written; the published HTML never carries this script.
-app.MapGet("/preview/{versionId}", async (string versionId, long exp, string sig, int? pick, CmsContext ctx, HttpResponse res, CancellationToken ct) =>
+// With ?theme= (from manage_themes action=preview) the page renders in that theme version instead of the site's active one.
+app.MapGet("/preview/{versionId}", async (string versionId, long exp, string sig, int? pick, string? theme, CmsContext ctx, HttpResponse res, CancellationToken ct) =>
 {
-    if (!ctx.Preview.Verify(versionId, exp, sig, ctx.Clock.UtcNow)) return Results.Text("Preview link is invalid or expired. Ask for a new one with get_preview.", statusCode: 403);
-    var render = await new GetPreview(ctx).RenderAsync(versionId, ct);
+    var valid = theme is null
+        ? ctx.Preview.Verify(versionId, exp, sig, ctx.Clock.UtcNow)
+        : ctx.Preview.VerifyThemePreview(versionId, theme, exp, sig, ctx.Clock.UtcNow);
+    if (!valid) return Results.Text("Preview link is invalid or expired. Ask for a new one with get_preview.", statusCode: 403);
+    var render = await new GetPreview(ctx).RenderAsync(versionId, ct, theme);
     if (render is null) return Results.NotFound();
     res.Headers["X-Robots-Tag"] = "noindex, nofollow";
     res.Headers.CacheControl = "no-store";
@@ -225,6 +230,17 @@ app.MapGet("/media/{site}/{file}", async (string site, string file, long exp, st
     res.Headers["X-Content-Type-Options"] = "nosniff";
     res.Headers.CacheControl = "private, max-age=1800";
     return Results.Bytes(bytes, MediaTypes.ContentTypeOf(file));
+});
+
+// Theme assets for previews (signed per theme, with the signature in the path so a stylesheet's relative url() links still resolve).
+app.MapGet("/theme-assets/{themeId}/{exp:long}/{sig}/{**path}", async (string themeId, long exp, string sig, string path, CmsContext ctx, HttpResponse res, CancellationToken ct) =>
+{
+    if (!ctx.Preview.VerifyThemeAsset(themeId, exp, sig, ctx.Clock.UtcNow)) return Results.Text("Theme asset link is invalid or expired.", statusCode: 403);
+    if (await new ProofCMS.Services.Themes.ManageThemes(ctx).AssetAsync(themeId, path, ct) is not { } asset) return Results.NotFound();
+    res.Headers["X-Robots-Tag"] = "noindex, nofollow";
+    res.Headers["X-Content-Type-Options"] = "nosniff";
+    res.Headers.CacheControl = "private, max-age=1800";
+    return Results.Bytes(asset.Bytes, asset.ContentType);
 });
 
 // ---- Development delivery plane. In production a CDN serves the published store directly.
@@ -339,6 +355,16 @@ app.MapGet("/sites/{site}/_media/{file}", async (string site, string file, HttpR
     res.Headers["X-Content-Type-Options"] = "nosniff";
     res.Headers.CacheControl = "public, max-age=31536000, immutable";
     return Results.Bytes(bytes, MediaTypes.ContentTypeOf(file));
+});
+
+// Published theme assets (in production the CDN serves {site}/html/assets/theme/ at /assets/theme/). The hash in the path changes
+// whenever the theme's files do, so they can be cached for good.
+app.MapGet("/sites/{site}/assets/theme/{name}/{hash}/{**file}", async (string site, string name, string hash, string file, HttpResponse res, CancellationToken ct) =>
+{
+    if (!ThemeFiles.IsAssetPath(file) || await target.ReadAsync(Keys.ThemeAsset(site, name, hash, file), ct) is not { } bytes) return Results.NotFound();
+    res.Headers["X-Content-Type-Options"] = "nosniff";
+    res.Headers.CacheControl = "public, max-age=31536000, immutable";
+    return Results.Bytes(bytes, ThemeFiles.ContentType(file));
 });
 
 // Built-in web renderer output, with the site's redirects applied.

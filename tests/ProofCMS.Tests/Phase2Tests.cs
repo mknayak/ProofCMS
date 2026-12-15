@@ -142,7 +142,7 @@ public class ChannelTests
 
         var bad = await Assert.ThrowsAsync<CmsException>(() => new RegisterChannel(cms.Ctx).ExecuteAsync(cms.Admin,
             new RegisterChannelInput("demo", "web", "Website", null, [new ComponentMapping("Testimonial", "Slider3D", "hidden")]), WriteOptions.Default));
-        Assert.Contains(bad.Details, d => d.Contains("not a built-in web renderer"));
+        Assert.Contains(bad.Details, d => d.Contains("not a web renderer in this site"));
     }
 
     [Fact]

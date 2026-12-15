@@ -45,6 +45,7 @@ internal sealed class PgStoreSession : IStoreSession
         Reviews = new PgReviewRuns(db);
         ReviewConfigs = new PgReviewConfigs(db);
         FormSubmissions = new PgFormSubmissions(db);
+        Themes = new PgSiteThemes(db);
     }
 
     public ISiteRepository Sites { get; }
@@ -68,6 +69,7 @@ internal sealed class PgStoreSession : IStoreSession
     public IReviewRunRepository Reviews { get; }
     public IReviewConfigRepository ReviewConfigs { get; }
     public IFormSubmissionRepository FormSubmissions { get; }
+    public ISiteThemeRepository Themes { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -895,6 +897,30 @@ internal sealed class PgFormSubmissions(Db db) : IFormSubmissionRepository
 
     public Task<int> DeleteAsync(string siteId, IReadOnlyCollection<string> ids, CancellationToken ct = default) =>
         db.ExecAsync("DELETE FROM form_submission WHERE site_id=@s AND id = ANY(@ids)", new { s = siteId, ids = ids.ToArray() }, ct);
+}
+
+internal sealed class PgSiteThemes(Db db) : ISiteThemeRepository
+{
+    private static SiteTheme Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Name = r.Str("name"), Version = r.Int("version"), Description = r.StrN("description"),
+        Extends = r.StrN("extends"), Hash = r.Str("hash"), Files = r.Str("files"), CreatedBy = r.Str("created_by"), CreatedAt = r.Dto("created_at"),
+    };
+
+    public async Task<IReadOnlyList<SiteTheme>> ListAsync(string siteId, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM site_theme WHERE site_id=@s ORDER BY name, version DESC", new { s = siteId }, Map, ct);
+    public Task<SiteTheme?> GetAsync(string id, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM site_theme WHERE id=@id", new { id }, Map, ct);
+    public Task<SiteTheme?> FindAsync(string siteId, string name, int? version, CancellationToken ct = default) =>
+        db.FirstAsync(
+            "SELECT * FROM site_theme WHERE site_id=@s AND name=@n AND (@v::int IS NULL OR version=@v) ORDER BY version DESC LIMIT 1",
+            new { s = siteId, n = name, v = version }, Map, ct);
+    public Task AddAsync(SiteTheme t, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO site_theme (id, site_id, name, version, description, extends, hash, files, created_by, created_at)
+        VALUES (@id, @s, @n, @v, @d, @e, @h, @f::jsonb, @by, @at)
+        """,
+        new { id = t.Id, s = t.SiteId, n = t.Name, v = t.Version, d = t.Description, e = t.Extends, h = t.Hash, f = t.Files, by = t.CreatedBy, at = t.CreatedAt }, ct);
 }
 
 internal sealed class PgWebhooks(Db db) : IWebhookRepository

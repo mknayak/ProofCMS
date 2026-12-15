@@ -25,9 +25,11 @@ public static class ThemeRenderer
     internal static readonly FluidParser Parser = CreateParser();
 
     /// <summary>What one render needs to know beyond the template variables.</summary>
-    private sealed class RenderState(Theme theme, IReadOnlyDictionary<string, string> renderers, string siteKey, string? pageItemId, string? formsBaseUrl, bool preview)
+    private sealed class RenderState(Theme theme, IReadOnlyDictionary<string, string> renderers, string siteKey, string? pageItemId, string? formsBaseUrl, bool preview,
+        AssetUrl? assetUrl)
     {
         public Theme Theme { get; } = theme;
+        public AssetUrl AssetUrl { get; } = assetUrl ?? DefaultAssetUrl;
         public IReadOnlyDictionary<string, string> Renderers { get; } = renderers;
         public string SiteKey { get; } = siteKey;
         public string? PageItemId { get; } = pageItemId;
@@ -39,12 +41,18 @@ public static class ThemeRenderer
         public FluidValue Page { get; init; } = NilValue.Instance;
     }
 
+    /// <summary>Builds the link to a theme asset: the theme that holds it (it or a parent) and the path inside its assets folder.</summary>
+    public delegate string AssetUrl(Theme owner, string path);
+
+    /// <summary>Site-relative asset links, <c>/assets/theme/{name}/{hash}/{path}</c>, used when the caller gives no base.</summary>
+    public static string DefaultAssetUrl(Theme owner, string path) => $"/assets/theme/{owner.Name}/{owner.Hash}/{path}";
+
     /// <summary>A whole page: the theme's layout.liquid with its zones.</summary>
     public static string RenderPage(Theme theme, PublishedPage page, Site site, string? canonicalBase = null, bool preview = false,
-        IReadOnlyDictionary<string, string>? renderers = null, string? formsBaseUrl = null)
+        IReadOnlyDictionary<string, string>? renderers = null, string? formsBaseUrl = null, AssetUrl? assetUrl = null)
     {
         var settings = Json.ParseObject(site.Settings);
-        var state = new RenderState(theme, renderers ?? new Dictionary<string, string>(), site.Key, page.ItemId, formsBaseUrl, preview)
+        var state = new RenderState(theme, renderers ?? new Dictionary<string, string>(), site.Key, page.ItemId, formsBaseUrl, preview, assetUrl)
         {
             Zones = page.Zones,
             Site = SiteValue(site, settings),
@@ -55,9 +63,9 @@ public static class ThemeRenderer
 
     /// <summary>The HTML of one block on its own (shared fragments).</summary>
     public static string RenderFragment(Theme theme, PublishedBlock block, IReadOnlyDictionary<string, string>? renderers = null,
-        string? siteKey = null, string? formsBaseUrl = null)
+        string? siteKey = null, string? formsBaseUrl = null, AssetUrl? assetUrl = null)
     {
-        var state = new RenderState(theme, renderers ?? new Dictionary<string, string>(), siteKey ?? "", null, formsBaseUrl, false)
+        var state = new RenderState(theme, renderers ?? new Dictionary<string, string>(), siteKey ?? "", null, formsBaseUrl, false, assetUrl)
         {
             Site = TemplateValues.Object(new Dictionary<string, FluidValue> { ["key"] = TemplateValues.Text(siteKey ?? "") }),
         };
@@ -131,8 +139,9 @@ public static class ThemeRenderer
     /// Filters themes can use besides Liquid's standard ones:
     /// <c>str</c> (the value if it is text, else nil), <c>img</c>, <c>link_to: "class"</c>, <c>href</c> (a safe URL),
     /// <c>new_tab</c> (target and rel attributes), <c>rich</c> and <c>markdown</c> (sanitised rich text),
-    /// <c>objects</c> (only the objects of a list), <c>entries</c> (an object's fields for generic templates) and
-    /// <c>form</c> (a Form block's action, fields and ids).
+    /// <c>objects</c> (only the objects of a list), <c>entries</c> (an object's fields for generic templates),
+    /// <c>form</c> (a Form block's action, fields and ids) and <c>asset_url</c> (the published link to a file in the theme's
+    /// assets folder, from the theme or its parent; nil if neither has it).
     /// </summary>
     internal static TemplateOptions CreateOptions(Theme theme) => new TemplateOptionsBuilder()
         .WithCultureInfo(CultureInfo.InvariantCulture)
@@ -155,6 +164,13 @@ public static class ThemeRenderer
             new(input is ArrayValue arr ? TemplateValues.List(arr.Values.Where(v => TemplateValues.Json(v) is not null)) : ArrayValue.Empty))
         .AddFilter("entries", (input, _, _) => new(TemplateValues.Json(input) is JsonObject o ? Entries(o) : ArrayValue.Empty))
         .AddFilter("form", (_, _, ctx) => new(FormValue(ctx)))
+        .AddFilter("asset_url", (input, _, ctx) =>
+        {
+            var path = input.IsNil() ? "" : input.ToStringValue(ctx).TrimStart('/');
+            var state = (RenderState)ctx.AmbientValues[StateKey];
+            return new(ThemeFiles.IsAssetPath(path) && state.Theme.AssetOwner(path) is { } owner
+                ? TemplateValues.Text(state.AssetUrl(owner, path)) : NilValue.Instance);
+        })
         .Build();
 
     /// <summary>Partials for {% render 'name' %}: snippets/name.liquid in the theme or its parent.</summary>

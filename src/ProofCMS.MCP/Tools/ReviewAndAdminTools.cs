@@ -94,7 +94,7 @@ public sealed class DeveloperTools(IHttpContextAccessor http, IStore store, CmsC
             ? Read(c => new SchemaRequests(ctx).ListAsync(c, site, !include_closed))
             : Write("schema_requests", dry_run, null, (c, o) => new SchemaRequests(ctx).ResolveAsync(c, request_id, declined, resolution ?? "resolved", o));
 
-    [McpServerTool(Name = "register_channel"), Description("Registers or updates a channel: preview_url_pattern with {json_url}, {url}, {version}, {site}, and component mappings [{ component, renderer, fallback }]. For the built-in web channel, renderers/fallbacks are Hero, RichText, Carousel, Testimonial, generic or hidden.")]
+    [McpServerTool(Name = "register_channel"), Description("Registers or updates a channel: preview_url_pattern with {json_url}, {url}, {version}, {site}, and component mappings [{ component, renderer, fallback }]. For the built-in web channel, renderers/fallbacks are Hero, RichText, Carousel, Testimonial, Form, generic or hidden, plus any component template in the site's active theme.")]
     public Task<string> RegisterChannel(string site, [Description("web, app, email, ...")] string key, string name, string? preview_url_pattern = null,
         [Description("[{ \"component\": \"Gallery\", \"renderer\": \"Carousel\", \"fallback\": \"generic\" }]")] JsonElement? components = null,
         bool dry_run = false, string? idempotency_key = null) =>
@@ -302,4 +302,31 @@ public sealed class FormSubmissionTools(IHttpContextAccessor http, IStore store,
     public Task<string> DeleteFormSubmissions(string site, [Description("Submission ids (fsub_…) from list_form_submissions.")] string[] ids,
         [Description("Validate and show what would happen without changing anything.")] bool dry_run = false, string? idempotency_key = null) =>
         Write("delete_form_submissions", dry_run, idempotency_key, (c, o) => new ProofCMS.Services.Submissions.DeleteFormSubmissions(ctx).ExecuteAsync(c, site, ids, o));
+}
+
+/// <summary>Site themes: Developers build them and Admins switch sites between them, so both get the tool.</summary>
+[McpServerToolType, ToolProfile(Role.Developer, Role.Admin)]
+public sealed class ThemeTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "manage_themes"), Description("A site's own themes (Developer or Admin of the site). action=list (site): built-in themes, the site's themes and versions, and which one is active | validate (site, files): checks a theme without storing it | upload (site, files): checks and stores it as the theme's next version; the site doesn't change | preview (site, name, version?, page): a signed link showing one page's latest draft in that theme | activate (site, name, version?): switches the site (needs step-up) and republishes every live page. files is an object of path → content: theme.json ({ \"name\", \"description\", \"extends\" }), layout.liquid, block.liquid, components/{Type}.liquid, snippets/{name}.liquid and assets/… (css, js, svg as text; woff, woff2, png, ico as base64). Link assets with {{ 'site.css' | asset_url }}. Read the themes skill first.")]
+    public Task<string> ManageThemes([Description("list, validate, upload, preview or activate")] string action, string site,
+        [Description("Theme files, path → content.")] JsonElement? files = null, string? name = null, int? version = null,
+        [Description("Page item id or path, for preview.")] string? page = null, bool dry_run = false, string? idempotency_key = null)
+    {
+        var themes = new ProofCMS.Services.Themes.ManageThemes(ctx);
+        Dictionary<string, string> Files() =>
+            (Obj(files) ?? throw new McpException("files is required: an object of path → file content."))
+            .ToDictionary(f => f.Key, f => f.Value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var str) ? str
+                : throw new McpException($"{f.Key}: the content must be a string (binary assets as base64)."));
+        string Name() => name ?? throw new McpException("name is required.");
+        return action switch
+        {
+            "list" => Read(c => themes.ListAsync(c, site)),
+            "validate" => Read(c => themes.ValidateAsync(c, site, Files())),
+            "preview" => Read(c => themes.PreviewAsync(c, site, Name(), version, page ?? throw new McpException("page is required."))),
+            "upload" => Write("manage_themes", dry_run, idempotency_key, (c, o) => themes.UploadAsync(c, site, Files(), o)),
+            "activate" => Write("manage_themes", dry_run, idempotency_key, (c, o) => themes.ActivateAsync(c, site, Name(), version, o)),
+            _ => throw new McpException("action must be list, validate, upload, preview or activate."),
+        };
+    }
 }

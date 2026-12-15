@@ -494,6 +494,29 @@ public sealed class FormSubmission
     public FormSubmission Clone() => (FormSubmission)MemberwiseClone();
 }
 
+/// <summary>
+/// One uploaded version of a site's own theme. Versions are immutable: an upload with changes adds a new row.
+/// A site renders with a theme version only after it is activated (site settings <c>theme.name</c> and <c>theme.version</c>).
+/// </summary>
+public sealed class SiteTheme
+{
+    public string Id { get; set; } = Ids.New("thm");
+    public string SiteId { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>1, 2, 3... per site and name.</summary>
+    public int Version { get; set; }
+    public string? Description { get; set; }
+    /// <summary>The built-in theme this one falls back to, or null.</summary>
+    public string? Extends { get; set; }
+    /// <summary>Short content hash of all files; asset URLs carry it, so a new version never serves an old cached file.</summary>
+    public string Hash { get; set; } = "";
+    /// <summary>JSON object of path → content. Text files as written; fonts and images as base64.</summary>
+    public string Files { get; set; } = "{}";
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public SiteTheme Clone() => (SiteTheme)MemberwiseClone();
+}
+
 /// <summary>An HTTPS endpoint told about events on one site. Payloads are signed with HMAC-SHA256 using its secret.</summary>
 public sealed class Webhook
 {

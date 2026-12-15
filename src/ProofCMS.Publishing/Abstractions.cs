@@ -36,6 +36,8 @@ public static class Keys
     public static string LlmsFullTxt(string site) => $"{site}/llms-full.txt";
     /// <summary>A published media file, beside the site's HTML so the same CDN serves it at /_media/{file}.</summary>
     public static string Media(string site, string file) => $"{site}/html/_media/{file}";
+    /// <summary>A theme asset, beside the site's HTML so the same CDN serves it at /assets/theme/{name}/{hash}/{path}. Immutable.</summary>
+    public static string ThemeAsset(string site, string theme, string hash, string path) => $"{site}/html/assets/theme/{theme}/{hash}/{path}";
 }
 
 public sealed record PublishRequest(string SiteId, IReadOnlyCollection<string> ItemIds, bool FullRebuild, string RequestedBy);
