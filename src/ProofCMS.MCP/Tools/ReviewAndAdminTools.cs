@@ -94,7 +94,7 @@ public sealed class DeveloperTools(IHttpContextAccessor http, IStore store, CmsC
             ? Read(c => new SchemaRequests(ctx).ListAsync(c, site, !include_closed))
             : Write("schema_requests", dry_run, null, (c, o) => new SchemaRequests(ctx).ResolveAsync(c, request_id, declined, resolution ?? "resolved", o));
 
-    [McpServerTool(Name = "register_channel"), Description("Registers or updates a channel: preview_url_pattern with {json_url}, {url}, {version}, {site}, and component mappings [{ component, renderer, fallback }]. For the built-in web channel, renderers/fallbacks are Hero, RichText, Carousel, Testimonial, Form, generic or hidden, plus any component template in the site's active theme.")]
+    [McpServerTool(Name = "register_channel"), Description("Registers or updates a channel: preview_url_pattern with {json_url}, {url}, {version}, {site}, and component mappings [{ component, renderer, fallback }]. For the built-in web channel, renderers/fallbacks are Hero, RichText, Carousel, Testimonial, Form, PostList, generic or hidden, plus any component template in the site's active theme.")]
     public Task<string> RegisterChannel(string site, [Description("web, app, email, ...")] string key, string name, string? preview_url_pattern = null,
         [Description("[{ \"component\": \"Gallery\", \"renderer\": \"Carousel\", \"fallback\": \"generic\" }]")] JsonElement? components = null,
         bool dry_run = false, string? idempotency_key = null) =>

@@ -64,6 +64,24 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     var fromDeps = previous.Dependencies.Where(d => d.Value.Any(frontier.Contains)).Select(d => d.Key);
                     frontier = referrers.Concat(fromDeps).Where(rebuild.Add).ToList();
                 }
+
+                // Pages whose list blocks could show a changed page: same schema, or the page's parent (old or new, for moves).
+                if (previous.Lists.Count > 0)
+                {
+                    await resolver.WarmAsync(rebuild, ct);
+                    var oldUrls = previous.Routes.SelectMany(r => r.Value).GroupBy(e => e.Value.ItemId).ToDictionary(g => g.Key, g => g.Select(e => e.Key).ToList());
+                    var touched = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var id in rebuild)
+                    {
+                        var it = await resolver.ItemAsync(id, ct);
+                        if (it is not null && it.Kind == ItemKind.Page)
+                            touched.UnionWith(PostLists.KeysOfPage(await resolver.SchemaKeyAsync(it.SchemaId, ct), it.Path));
+                        foreach (var url in oldUrls.GetValueOrDefault(id) ?? [])
+                            touched.Add(PostLists.ChildrenKey(Paths.Parent(Paths.UrlToTreePath(url))));
+                    }
+                    foreach (var (holder, keys) in previous.Lists)
+                        if (keys.Any(touched.Contains)) rebuild.Add(holder);
+                }
             }
             await resolver.WarmAsync(rebuild, ct);
 
@@ -74,6 +92,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 Routes = previous?.Routes.ToDictionary(k => k.Key, v => new Dictionary<string, ManifestEntry>(v.Value)) ?? new(),
                 Items = previous is null ? new() : new Dictionary<string, string>(previous.Items),
                 Dependencies = previous is null ? new() : new Dictionary<string, string[]>(previous.Dependencies),
+                Lists = previous is null ? new() : new Dictionary<string, string[]>(previous.Lists),
                 Schemas = previous is null ? new() : previous.Schemas.ToDictionary(k => k.Key, v => v.Value),
             };
             var renderers = await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct);
@@ -99,6 +118,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     }
                 manifest.Items.Remove(itemId);
                 manifest.Dependencies.Remove(itemId);
+                manifest.Lists.Remove(itemId);
 
                 var item = await resolver.ItemAsync(itemId, ct);
                 if (item is null || item.ArchivedAt is not null || item.LiveVersionId is null) continue;
@@ -115,6 +135,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     if (!manifest.Routes.TryGetValue(page.Locale, out var routes)) manifest.Routes[page.Locale] = routes = new();
                     routes[page.Url] = new ManifestEntry(hash, item.Id, version.Id, page.Meta.Title);
                     if (resolver.Dependencies.Count > 0) manifest.Dependencies[item.Id] = resolver.Dependencies.Order().ToArray();
+                    if (resolver.ListKeys.Count > 0) manifest.Lists[item.Id] = resolver.ListKeys.Order(StringComparer.Ordinal).ToArray();
                     included.UnionWith(resolver.Includes);
                     if (options.RenderHtml)
                     {

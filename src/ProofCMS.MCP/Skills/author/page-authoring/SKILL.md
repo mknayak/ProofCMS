@@ -25,6 +25,9 @@ Pages live under /web and have a URL. Everything you write is a draft until it i
 - To change a block or an item's fields by hand, open the form: `open_block_editor` (page and block id) or `open_item_editor`.
   Where the client shows MCP apps, the person edits and saves in the chat; Save only changes the draft. Otherwise use the tools above.
 - SEO: `set_seo` (title tag, meta description, `og:*` keys, `structured_data`).
+- Lists of other pages (latest posts, a tag, a category, a series, a section's pages): add a `PostList` block, e.g.
+  `{ "source": "tag", "schema": "BlogPost", "match": "ai", "limit": 6 }`. It fills itself in at publish with published pages
+  only and stays current as pages are published, unpublished or moved, so never type the list out by hand.
 - URL change: `move_page` (descendants move too, 301 redirects are created). Confirm with the person first and try `dry_run: true`.
 - Editing a published page starts a new draft; the live page doesn't change until the new version is approved.
 

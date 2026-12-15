@@ -146,6 +146,19 @@ public sealed class SchemaDocument
             (xv is not JsonArray va || va.Count == 0 || va.Any(v => v?.GetValueKind() != System.Text.Json.JsonValueKind.String || !Regex.IsMatch(v.GetValue<string>(), "^[a-z][a-z0-9-]*$"))))
             problems.Add("$.x-variants: must be a non-empty list of lower-case variant names, e.g. [\"default\", \"dark\"].");
 
+        if (root["x-list"] is JsonNode xl)
+        {
+            if (xl.GetValueKind() is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                problems.Add("$.x-list: must be true or false.");
+            else if (xl.GetValueKind() == System.Text.Json.JsonValueKind.True)
+            {
+                if (Components.PlacementOf(root) == Components.Nested)
+                    problems.Add("$.x-list: a list block is placed in page zones; its x-placement can't be nested.");
+                if (root["properties"] is JsonObject lp && lp.ContainsKey("items"))
+                    problems.Add("$.properties.items: a list block's 'items' are filled in at publish; remove the property.");
+            }
+        }
+
         if (root["x-zones"] is JsonNode xz)
         {
             if (xz is not JsonObject zones) problems.Add("$.x-zones: must be an object of zone name → { allow, max }.");

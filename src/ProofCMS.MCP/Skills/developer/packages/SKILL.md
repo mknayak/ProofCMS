@@ -21,7 +21,7 @@ the Developer role on the site.
 
 | Path | What it is |
 | --- | --- |
-| `package.json` | `{ "name": "blog", "version": "1.0.0", "description": "...", "requires": { "features": ["schemas", "prompts", "site-themes"] }, "schemas": ["Author", "BlogPost"], "theme": { "extends": "default" } }` |
+| `package.json` | `{ "name": "blog", "version": "1.0.0", "description": "...", "requires": { "features": ["schemas", "prompts", "site-themes", "post-list"] }, "schemas": ["Author", "BlogPost"], "theme": { "extends": "default" } }` |
 | `schemas/{Key}.json` | `{ "name": "Blog post", "kind": "page", "schema": { ...JSON Schema... } }`, one per key in `schemas`, listed in install order (components before the schemas that nest them) |
 | `prompts/{key}.md` | Optional front matter (`title`, `roles` such as `author, developer`, `starter: true`, `sort`), then the prompt text (up to 4000 characters) |
 | `theme/...` | A theme layer: `components/{Type}.liquid`, `snippets/...`, `assets/...`. `theme.json` is made for you (named after the package, extending `theme.extends` or `default`) |

@@ -26,7 +26,8 @@
           "RichText",
           "Carousel",
           "Testimonial",
-          "Form"
+          "Form",
+          "PostList"
         ],
         "max": 30
       }

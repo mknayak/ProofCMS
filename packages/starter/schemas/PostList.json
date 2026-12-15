@@ -1,0 +1,101 @@
+{
+  "name": "Post list",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "x-list": true,
+    "description": "A list of other pages, filled in when the page is published: the latest posts, a series, a tag, a category, or the pages under a page. Only published pages appear.",
+    "required": [
+      "source"
+    ],
+    "x-required-when": {
+      "schema": {
+        "source": [
+          "latest",
+          "series",
+          "tag",
+          "category"
+        ]
+      },
+      "match": {
+        "source": [
+          "series",
+          "tag",
+          "category"
+        ]
+      }
+    },
+    "properties": {
+      "heading": {
+        "type": "string",
+        "maxLength": 120,
+        "x-search": "body",
+        "description": "Optional heading above the list"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "latest",
+          "series",
+          "tag",
+          "category",
+          "children"
+        ],
+        "x-ui": {
+          "label": "Show"
+        },
+        "description": "latest: every page of the type. series, tag, category: pages whose series, tags or category field holds the match. children: the pages under a page."
+      },
+      "schema": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Za-z0-9]{1,63}$",
+        "x-ui": {
+          "label": "Page type"
+        },
+        "description": "The page schema to list, e.g. BlogPost"
+      },
+      "match": {
+        "type": "string",
+        "maxLength": 200,
+        "x-when": {
+          "source": [
+            "series",
+            "tag",
+            "category",
+            "children"
+          ]
+        },
+        "description": "The tag or category; for a series, the series page's URL; for children, the parent page's URL (empty: this page)"
+      },
+      "order": {
+        "type": "string",
+        "enum": [
+          "published_desc",
+          "order_asc",
+          "title_asc"
+        ],
+        "description": "published_desc: newest first (the default). order_asc: by each page's order field. title_asc: A to Z."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "description": "How many pages to show (default 10)"
+      },
+      "show": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "string",
+          "enum": [
+            "title",
+            "summary",
+            "image",
+            "date"
+          ]
+        },
+        "description": "What each entry shows (default title, summary and date)"
+      }
+    }
+  }
+}

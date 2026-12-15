@@ -46,7 +46,7 @@ public sealed record ContentPackage(
 public static partial class PackageFormat
 {
     /// <summary>Features this ProofCMS offers; a package that requires another feature is refused.</summary>
-    public static readonly IReadOnlySet<string> Features = new HashSet<string>(StringComparer.Ordinal) { "schemas", "prompts", "site-themes" };
+    public static readonly IReadOnlySet<string> Features = new HashSet<string>(StringComparer.Ordinal) { "schemas", "prompts", "site-themes", "post-list" };
     public const int MaxFiles = 300;
     public const int MaxTotalBytes = 4 * 1024 * 1024;
 

@@ -12,7 +12,7 @@ namespace ProofCMS.Publishing;
 public static class HtmlRenderer
 {
     /// <summary>Renderers the built-in web channel offers; channel mappings and fallbacks must use one of these.</summary>
-    public static readonly IReadOnlySet<string> BuiltInRenderers = new HashSet<string> { "Hero", "RichText", "Carousel", "Testimonial", "Form", "generic", "hidden" };
+    public static readonly IReadOnlySet<string> BuiltInRenderers = new HashSet<string> { "Hero", "RichText", "Carousel", "Testimonial", "Form", "PostList", "generic", "hidden" };
 
     /// <summary>Loads the web channel's component → renderer map (renderer, else fallback).</summary>
     public static async Task<IReadOnlyDictionary<string, string>> LoadWebMapAsync(ProofCMS.Repository.IStoreSession s, string siteId, CancellationToken ct)

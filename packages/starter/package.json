@@ -1,7 +1,13 @@
 {
   "name": "starter",
-  "version": "1.0.0",
-  "description": "The starter content types: a landing page, hero, rich text, carousel, testimonial, form, link, image and source documents.",
+  "version": "1.1.0",
+  "description": "The starter content types: a landing page, hero, rich text, carousel, testimonial, form, post list, link, image and source documents.",
+  "requires": {
+    "features": [
+      "schemas",
+      "post-list"
+    ]
+  },
   "schemas": [
     "Image",
     "Link",
@@ -11,6 +17,7 @@
     "Source",
     "Testimonial",
     "Form",
+    "PostList",
     "LandingPage"
   ]
 }

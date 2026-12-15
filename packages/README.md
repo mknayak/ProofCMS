@@ -5,7 +5,7 @@ site by name. A package is data only (JSON, Liquid and Markdown), never code.
 
 | Package | Version | What it adds |
 | --- | --- | --- |
-| [starter](starter/) | 1.0.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form and LandingPage. The demo site installs it at bootstrap. |
+| [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
 
 ## Format
 

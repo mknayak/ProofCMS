@@ -25,6 +25,22 @@ public sealed class ReferenceResolver(IStoreSession session, bool preview, int m
     /// <summary>Widely-shared items the current page includes (not dependencies: editing them doesn't rebuild the page).</summary>
     public HashSet<string> Includes { get; } = new();
     public List<string> Warnings { get; } = new();
+    /// <summary>List keys (<see cref="PostLists"/>) the current page's list blocks depend on.</summary>
+    public HashSet<string> ListKeys { get; } = new(StringComparer.Ordinal);
+
+    private IReadOnlyList<(Item Item, ItemVersion Version)>? _livePages;
+
+    /// <summary>The site's published pages with their live versions (loaded once). Lists show these only, in preview too.</summary>
+    public async Task<IReadOnlyList<(Item Item, ItemVersion Version)>> LivePagesAsync(string siteId, CancellationToken ct)
+    {
+        if (_livePages is not null) return _livePages;
+        var versions = await session.Versions.ListLiveAsync(siteId, ItemKind.Page, ct);
+        var items = (await session.Items.GetManyAsync(versions.Select(v => v.ItemId).Distinct(), ct)).ToDictionary(i => i.Id);
+        _livePages = versions
+            .Where(v => items.TryGetValue(v.ItemId, out var i) && i.LiveVersionId == v.Id && i.ArchivedAt is null && i.Kind == ItemKind.Page)
+            .Select(v => (items[v.ItemId], v)).ToList();
+        return _livePages;
+    }
 
     private readonly Dictionary<string, UsedSchema?> _schemaVersions = new();
     private readonly Dictionary<string, UsedSchema?> _components = new();
@@ -71,6 +87,7 @@ public sealed class ReferenceResolver(IStoreSession session, bool preview, int m
         Dependencies.Clear();
         Includes.Clear();
         Warnings.Clear();
+        ListKeys.Clear();
     }
 
     public async Task<Item?> ItemAsync(string id, CancellationToken ct)
@@ -195,10 +212,14 @@ public static class PageBuilder
                         if (b["inline"] is JsonObject inline)
                         {
                             var data = await resolver.ResolveObjectAsync(inline, 1, stack, ct);
+                            var shapedData = component is null ? data : ComponentShaper.Shape(data, component.Json);
+                            // A list block's items come from the query at publish, never from what was saved.
+                            if (PostLists.IsList(component?.Json))
+                                shapedData["items"] = await PostLists.ItemsAsync(site, item, shapedData, resolver, resolver.ListKeys, ct);
                             list.Add(new PublishedBlock
                             {
                                 Id = id, Type = type, Source = "inline", Variant = variant, Schema = component?.Ref,
-                                Data = component is null ? data : ComponentShaper.Shape(data, component.Json),
+                                Data = shapedData,
                             });
                         }
                         else if (b["ref"]?.ToString() is string includeId && b["pinned_version"] is null && resolver.WidelyShared.Contains(includeId))
