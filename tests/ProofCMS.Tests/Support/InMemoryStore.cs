@@ -51,6 +51,7 @@ public sealed class InMemoryStore : IStore
         public Dictionary<string, Webhook> Webhooks = new();
         public Dictionary<string, WebhookDelivery> Deliveries = new();
         public Dictionary<string, FormSubmission> FormSubmissions = new();
+        public Dictionary<string, SiteTheme> Themes = new();
         public Dictionary<string, TotpEnrollment> Totps = new();
         public Dictionary<string, RecoveryCode> Recovery = new();
         public Dictionary<string, LoginChallenge> Challenges = new();
@@ -93,6 +94,7 @@ public sealed class InMemoryStore : IStore
             Webhooks = Webhooks.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Deliveries = Deliveries.ToDictionary(k => k.Key, v => v.Value.Clone()),
             FormSubmissions = FormSubmissions.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            Themes = Themes.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Totps = Totps.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Recovery = Recovery.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Challenges = Challenges.ToDictionary(k => k.Key, v => v.Value.Clone()),
@@ -109,7 +111,7 @@ public sealed class InMemoryStore : IStore
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
         IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
-        IFormSubmissionRepository
+        IFormSubmissionRepository, ISiteThemeRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -133,6 +135,23 @@ public sealed class InMemoryStore : IStore
         public IReviewRunRepository Reviews => this;
         public IReviewConfigRepository ReviewConfigs => this;
         public IFormSubmissionRepository FormSubmissions => this;
+        public ISiteThemeRepository Themes => this;
+
+        Task<IReadOnlyList<SiteTheme>> ISiteThemeRepository.ListAsync(string siteId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SiteTheme>>(d.Themes.Values.Where(t => t.SiteId == siteId)
+                .OrderBy(t => t.Name, StringComparer.Ordinal).ThenByDescending(t => t.Version).Select(t => t.Clone()).ToList());
+        Task<SiteTheme?> ISiteThemeRepository.GetAsync(string id, CancellationToken ct) =>
+            Task.FromResult(d.Themes.TryGetValue(id, out var t) ? t.Clone() : null);
+        Task<SiteTheme?> ISiteThemeRepository.FindAsync(string siteId, string name, int? version, CancellationToken ct) =>
+            Task.FromResult(d.Themes.Values.Where(t => t.SiteId == siteId && t.Name == name && (version is null || t.Version == version))
+                .OrderByDescending(t => t.Version).FirstOrDefault()?.Clone());
+        Task ISiteThemeRepository.AddAsync(SiteTheme t, CancellationToken ct)
+        {
+            if (d.Themes.Values.Any(x => x.SiteId == t.SiteId && x.Name == t.Name && x.Version == t.Version))
+                throw new InvalidOperationException("duplicate theme version");
+            d.Themes[t.Id] = t.Clone();
+            return Task.CompletedTask;
+        }
 
         Task IFormSubmissionRepository.AddAsync(FormSubmission f, CancellationToken ct) { d.FormSubmissions[f.Id] = f.Clone(); return Task.CompletedTask; }
         Task<IReadOnlyList<FormSubmission>> IFormSubmissionRepository.QueryAsync(FormSubmissionQuery q, CancellationToken ct) =>

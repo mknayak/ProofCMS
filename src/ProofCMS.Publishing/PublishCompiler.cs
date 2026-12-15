@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ProofCMS.Contracts;
 using ProofCMS.Core;
+using ProofCMS.Publishing.Themes;
 using ProofCMS.Repository;
 
 namespace ProofCMS.Publishing;
@@ -76,6 +77,8 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 Schemas = previous is null ? new() : previous.Schemas.ToDictionary(k => k.Key, v => v.Value),
             };
             var renderers = await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct);
+            var theme = await SiteThemes.ForSiteAsync(s, site, ct);
+            var assetUrls = HtmlRenderer.PublicAssetUrls(site, options.PublicBaseUrl);
             var changedKeys = new List<string>();
             var written = 0;
             var reused = 0;
@@ -115,7 +118,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     included.UnionWith(resolver.Includes);
                     if (options.RenderHtml)
                     {
-                        var html = HtmlRenderer.Render(page, site, options.PublicBaseUrl, renderers: renderers, formsBaseUrl: options.FormsBaseUrl);
+                        var html = HtmlRenderer.Render(page, site, options.PublicBaseUrl, renderers: renderers, formsBaseUrl: options.FormsBaseUrl, theme: theme, assetUrl: assetUrls);
                         var key = Keys.Html(site.Key, page.Url);
                         await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                         changedKeys.Add(key);
@@ -146,7 +149,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                         shared = await PageBuilder.BuildItemAsync(site, it, v, resolver, ct);
                         MediaLibrary.Rewrite(shared.Data, MediaUrl, mediaFiles);
                     }
-                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers, site.Key, options.FormsBaseUrl, HtmlRenderer.ThemeFor(site));
+                    var html = HtmlRenderer.RenderFragment(new PublishedBlock { Id = id, Type = shared.Schema, Source = "shared", ItemId = id, Data = shared.Data }, renderers, site.Key, options.FormsBaseUrl, theme, assetUrls);
                     await target.WriteAsync(key, Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", ct);
                     changedKeys.Add(key);
                 }
@@ -162,6 +165,16 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 }
                 manifest.Schemas[used.Key] = (manifest.Schemas.GetValueOrDefault(used.Key) ?? []).Append(used.Version).Distinct().Order().ToArray();
             }
+
+            // Theme assets (CSS, scripts, fonts) for the theme and the themes it extends. Their URLs carry the theme's hash,
+            // so each version's files are written once and never change or need purging.
+            if (options.RenderHtml)
+                foreach (var layer in theme.Chain())
+                    foreach (var path in layer.AssetPaths)
+                    {
+                        var key = Keys.ThemeAsset(site.Key, layer.Name, layer.Hash, path);
+                        if (!await target.ExistsAsync(key, ct)) await target.WriteAsync(key, layer.AssetBytes(path)!, ThemeFiles.ContentType(path), ct);
+                    }
 
             // Media the new snapshot uses must be in place before the live pointer switches. Names are content-hashed: copied once, never purged.
             foreach (var file in mediaFiles.Order(StringComparer.Ordinal)) await media!.PublishAsync(target, site.Key, file, ct);

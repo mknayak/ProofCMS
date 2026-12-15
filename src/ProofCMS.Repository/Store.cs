@@ -35,6 +35,7 @@ public interface IStoreSession : IAsyncDisposable
     IReviewRunRepository Reviews { get; }
     IReviewConfigRepository ReviewConfigs { get; }
     IFormSubmissionRepository FormSubmissions { get; }
+    ISiteThemeRepository Themes { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -224,6 +225,17 @@ public interface IPromptRepository
     Task AddAsync(PromptTemplate prompt, CancellationToken ct = default);
     Task UpdateAsync(PromptTemplate prompt, CancellationToken ct = default);
     Task IncrementUsageAsync(string id, CancellationToken ct = default);
+}
+
+/// <summary>A site's own theme versions (immutable once added).</summary>
+public interface ISiteThemeRepository
+{
+    /// <summary>Every version of every theme on the site, newest first within a name.</summary>
+    Task<IReadOnlyList<SiteTheme>> ListAsync(string siteId, CancellationToken ct = default);
+    Task<SiteTheme?> GetAsync(string id, CancellationToken ct = default);
+    /// <summary>One version of a theme, or the latest when version is null.</summary>
+    Task<SiteTheme?> FindAsync(string siteId, string name, int? version, CancellationToken ct = default);
+    Task AddAsync(SiteTheme theme, CancellationToken ct = default);
 }
 
 /// <summary>Sign-in factors, ceremonies, sessions and OAuth artefacts.</summary>

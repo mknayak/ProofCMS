@@ -5,6 +5,7 @@ using ProofCMS.Contracts;
 using ProofCMS.Core;
 using ProofCMS.Identity;
 using ProofCMS.Publishing;
+using ProofCMS.Publishing.Themes;
 
 namespace ProofCMS.Services;
 
@@ -30,6 +31,31 @@ public sealed class PreviewSigner(CmsOptions options)
     }
 
     public bool VerifyMedia(string site, string file, long exp, string sig, DateTimeOffset now) => Verify(MediaSubject(site, file), exp, sig, now);
+
+    /// <summary>Signed link that renders a version with a theme the site hasn't activated (manage_themes preview).</summary>
+    public string ThemePreviewUrlFor(string versionId, string themeId, DateTimeOffset? now = null)
+    {
+        var exp = (now ?? DateTimeOffset.UtcNow).Add(options.PreviewLifetime).ToUnixTimeSeconds();
+        return $"{options.AuthoringBaseUrl.TrimEnd('/')}/preview/{versionId}?theme={Uri.EscapeDataString(themeId)}&exp={exp}&sig={Sign(ThemePreviewSubject(versionId, themeId), exp)}";
+    }
+
+    public bool VerifyThemePreview(string versionId, string themeId, long exp, string sig, DateTimeOffset now) =>
+        Verify(ThemePreviewSubject(versionId, themeId), exp, sig, now);
+
+    /// <summary>
+    /// Signed link to an asset of a theme version, for previews. The signature sits in the path, not the query, so a stylesheet's
+    /// relative links (url(fonts/a.woff2)) resolve to signed links too.
+    /// </summary>
+    public string ThemeAssetUrlFor(string themeId, string path, DateTimeOffset? now = null)
+    {
+        var exp = (now ?? DateTimeOffset.UtcNow).Add(options.PreviewLifetime).ToUnixTimeSeconds();
+        return $"{options.AuthoringBaseUrl.TrimEnd('/')}/theme-assets/{themeId}/{exp}/{Sign(ThemeAssetSubject(themeId), exp)}/{path}";
+    }
+
+    public bool VerifyThemeAsset(string themeId, long exp, string sig, DateTimeOffset now) => Verify(ThemeAssetSubject(themeId), exp, sig, now);
+
+    private static string ThemePreviewSubject(string versionId, string themeId) => $"{versionId}|theme={themeId}";
+    private static string ThemeAssetSubject(string themeId) => $"theme-assets/{themeId}";
 
     private static string MediaSubject(string site, string file) => $"media/{site}/{file}";
 
@@ -74,7 +100,8 @@ public sealed class GetPreview(CmsContext ctx)
     }
 
     /// <summary>Renders a version for the preview endpoint. The caller has already verified the signature.</summary>
-    public async Task<PreviewRender?> RenderAsync(string versionId, CancellationToken ct = default)
+    /// <param name="themeId">A site theme version to render with instead of the active theme (it must belong to the same site).</param>
+    public async Task<PreviewRender?> RenderAsync(string versionId, CancellationToken ct = default, string? themeId = null)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var version = await s.Versions.GetAsync(versionId, ct);
@@ -96,7 +123,12 @@ public sealed class GetPreview(CmsContext ctx)
             };
         }
         var now = ctx.Clock.UtcNow;
+        Theme theme;
+        if (themeId is null) theme = await SiteThemes.ForSiteAsync(s, site, ct);
+        else if (await s.Themes.GetAsync(themeId, ct) is { } row && row.SiteId == site.Id) theme = SiteThemes.Load(row);
+        else return null;
         MediaLibrary.Rewrite(page, file => ctx.Preview.MediaUrlFor(site.Key, file, now), new HashSet<string>());
-        return new PreviewRender(HtmlRenderer.Render(page, site, preview: true, renderers: await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct)), page);
+        return new PreviewRender(HtmlRenderer.Render(page, site, preview: true, renderers: await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct),
+            theme: theme, assetUrl: (owner, path) => ctx.Preview.ThemeAssetUrlFor(owner.Id, path, now)), page);
     }
 }

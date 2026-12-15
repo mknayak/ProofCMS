@@ -7,6 +7,14 @@ are embedded in `ProofCMS.Publishing`; `default` is today's built-in look.
 A site picks its theme in its settings: `{ "theme": { "name": "default" } }`. With no name, or a name no theme has,
 the site gets `default`.
 
+## Site themes
+
+A site can also have its own themes, stored in the database (`site_theme`) and managed with the `manage_themes` tool
+(Developer or Admin): `validate`, `upload` (each upload with new files is a new, unchangeable version), `preview` (a
+signed link that renders one page with a version) and `activate` (sets `{ "theme": { "name", "version" } }` and
+republishes the site). A site theme may extend a built-in theme. `SiteThemes.ForSiteAsync` picks a site's theme;
+`ThemeFiles.Check` holds the rules an upload must pass.
+
 ## Files
 
 | File | What it renders |
@@ -24,7 +32,14 @@ A component's template is looked up as `{Type}.{variant}`, then `{Type}`, in the
 parent) `layout.liquid`, `block.liquid` and `components/_generic.liquid`, and every template must parse, or the theme
 fails to load.
 
-One final newline is dropped from every file, so a template can end with a newline without adding one to the output.
+## Assets
+
+Files under `assets/` (css, js, svg, woff, woff2, png, ico; binary ones stored as base64) are published with the site at
+`/assets/theme/{name}/{hash}/{path}`, where the hash is taken from all of the theme's files. Link them with
+`{{ 'site.css' | asset_url }}`; a path the theme (or its parent) doesn't have gives nil. Previews link to signed
+`/theme-assets/...` URLs instead, so unpublished themes stay private.
+
+One final newline is dropped from every template and theme.json, so a template can end with a newline without adding one to the output.
 
 ## What templates see
 
@@ -38,7 +53,7 @@ One final newline is dropped from every file, so a template can end with a newli
 
 - `{% zone "main" %}` renders the blocks of a zone.
 - `{% component data.cta %}` renders a nested component (an object with `_component`) with its own template.
-- `str`, `img`, `link_to: "class"`, `href`, `new_tab`, `rich`, `markdown`, `objects`, `entries` and `form`
+- `str`, `img`, `link_to: "class"`, `href`, `new_tab`, `rich`, `markdown`, `objects`, `entries`, `form` and `asset_url`
   are ProofCMS filters; see `ThemeRenderer.CreateOptions`. Liquid's standard filters work too.
 
 Output is HTML-escaped by default. Filters that build HTML (`img`, `link_to`, `rich`, `markdown`) return it ready to
