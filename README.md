@@ -209,7 +209,8 @@ First-party packages live in [`packages/`](packages/README.md) and ship inside P
 `manage_packages` (Developer) lists, installs, upgrades and uninstalls them, each in one transaction, with `dry_run` to see the
 plan first and an audit entry for every change.
 
-- **starter** (1.0.0) holds the starter schemas (Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, LandingPage).
+- **starter** (1.1.0) holds the starter schemas (Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList,
+  LandingPage).
   The demo site gets it through the package at bootstrap; any site can install it with `manage_packages action=install name=starter`.
 - **Versions:** a minor or patch version may only add; a major version may change or remove schemas, and changes to schemas that
   items use wait for `accept_breaking`. Schemas a major version drops are deprecated, never deleted.
@@ -217,6 +218,16 @@ plan first and an audit entry for every change.
   switches the prompts off and keeps the theme, so a site using it keeps working. Installing again takes them back.
 - Package schemas are site schemas with their own keys; the package record says which package owns which key, and a key the site
   already has is refused. Skills in packages aren't supported yet.
+
+### List blocks
+
+A list block shows other pages: the latest posts, a tag, a category, a series, or the pages under a section. The starter
+package's **PostList** is one; any component whose schema says `"x-list": true` works the same way. Authors set a query
+(`source`: latest, series, tag, category or children; `schema`, `match`, `order`, `limit`, `show`), and the publish compiler
+runs it over published pages only, so drafts never appear, and puts the results in the block's data as `items`
+(`url`, `title`, `summary`, `image`, `date`) for the theme to draw. The manifest records which pages hold lists and what they
+list (`lists`); publishing, unpublishing or moving a page of that schema, or under that page, republishes them. Paging and
+automatic tag pages aren't in this version.
 
 ### MCP endpoints, tools and skills
 

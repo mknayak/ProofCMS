@@ -32,6 +32,10 @@ Send a theme as an object of path → content:
 The variables, tags and filters templates can use are the same as the built-in themes' (`site`, `page`, `block`,
 `data`, `{% zone %}`, `{% component %}`, `img`, `link_to`, `rich`, ...).
 
+A list block's template (`components/PostList.liquid`) gets the published pages in `data.items`: each has `url` and, as the
+block's `show` asks, `title`, `summary`, `image` and `date` (ISO text; `{{ post.date | date: "%B %-d, %Y" }}` formats it).
+`data.items` is empty when nothing matches yet, so say so rather than drawing an empty list.
+
 ## Steps
 
 1. `manage_themes` action=`list` (site): the built-in themes, the site's themes and versions, and which is active.

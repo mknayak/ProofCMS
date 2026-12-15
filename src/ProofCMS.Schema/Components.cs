@@ -39,7 +39,7 @@ public static class Components
 
     /// <summary>Root keys of a component that describe the component itself, not the shape of its data.</summary>
     private static readonly HashSet<string> RootOnlyKeys = new(StringComparer.Ordinal)
-        { "x-placement", "x-variants", "x-zones", "x-own", "x-extends", "x-form", "description", "title", "$schema", "$id" };
+        { "x-placement", "x-variants", "x-zones", "x-own", "x-extends", "x-form", "x-list", "description", "title", "$schema", "$id" };
 
     public static string PlacementOf(JsonObject root) => root["x-placement"]?.ToString() is string p && Placements.Contains(p) ? p : Zone;
     public static bool CanBePlaced(JsonObject root) => PlacementOf(root) != Nested;

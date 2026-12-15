@@ -21,6 +21,14 @@ extensions; read an existing one with `get_schema` (e.g. Hero, Link) to see the 
 - `x-when` on a property: it applies only while a sibling has that value, e.g. `{ "kind": "page" }`. Fields whose condition
   doesn't hold are left out when published. `x-required-when` on an object makes fields required under a condition.
 - `x-ui`: editor hints (`label`, `placeholder`, `widget`, `group`, `order`, `help`).
+- `x-list: true` on a component's root makes it a list block (the starter package's PostList): its `source`, `schema`, `match`,
+  `order`, `limit` and `show` fields are a query that runs when the page is published, over published pages only, and its
+  `items` are filled in then (so don't declare an `items` property, and don't make it nested-only). Sources: `latest`, `series`,
+  `tag`, `category` (pages whose `series`, `tags` or `category` field holds `match`) and `children` (pages under the page at the
+  URL in `match`, else under the list's own page). Each item has `url` plus what `show` asks for: `title`, `summary` (the
+  page's description, else its `summary` field), `image` (its `image` field) and `date` (its `date` field, else when it went
+  live). `order_asc` sorts by a page's `order` field. Publishing, unpublishing or moving a page rebuilds the lists that could
+  show it, so a page schema meant for lists should name those fields exactly.
 
 ## Workflow
 1. Start from the need: an author's request (`schema_requests`) or the person's brief. `list_schemas`,

@@ -1,0 +1,19 @@
+{%- assign heading = data.heading | str -%}
+{% if heading %}<h2>{{ heading }}</h2>{% endif %}
+{%- assign posts = data.items | objects -%}
+{%- if posts.size > 0 -%}
+<ul class="lc-posts">
+{%- for post in posts -%}
+{%- assign title = post.title | str -%}
+{%- assign summary = post.summary | str -%}
+{%- assign date = post.date | str -%}
+<li>{% if post.image %}<a href="{{ post.url }}" tabindex="-1" aria-hidden="true">{{ post.image | img }}</a>{% endif %}<div>
+{%- if title %}<h3><a href="{{ post.url }}">{{ title }}</a></h3>{% else %}<a href="{{ post.url }}">{{ post.url }}</a>{% endif -%}
+{%- if date %}<time datetime="{{ date }}">{{ date | date: "%B %-d, %Y" }}</time>{% endif -%}
+{%- if summary %}<p>{{ summary }}</p>{% endif -%}
+</div></li>
+{%- endfor -%}
+</ul>
+{%- else -%}
+<p class="lc-empty">Nothing published here yet.</p>
+{%- endif -%}

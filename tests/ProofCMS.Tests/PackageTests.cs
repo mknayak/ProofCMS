@@ -44,11 +44,12 @@ public class PackageTests
         var cms = await CreateAsync();
         var list = await new ManagePackages(cms.Ctx).ListAsync(cms.Admin, "demo");
         var starter = list.Installed.Single(p => p.Name == "starter");
-        Assert.Equal("1.0.0", starter.Version);
+        var current = PackageLibrary.Get("starter").Version.ToString();
+        Assert.Equal(current, starter.Version);
         Assert.Equal("built-in", starter.Source);
         Assert.Equal(StarterSchemas.All.Select(x => x.Key), starter.Schemas);
         var available = list.BuiltIn.Single(p => p.Name == "starter");
-        Assert.Equal("1.0.0", available.Installed);
+        Assert.Equal(current, available.Installed);
         Assert.False(available.UpgradeAvailable);
         Assert.Equal(SchemaStatus.Active, await StatusAsync(cms, "demo", "LandingPage"));
     }
@@ -71,7 +72,7 @@ public class PackageTests
 
         var plan = await packages.InstallAsync(dev, "shop", "starter", null, new WriteOptions(DryRun: true));
         Assert.True(plan.DryRun);
-        Assert.Equal(9, plan.Data.Steps.Count(x => x.Kind == "schema" && x.Change == "add"));
+        Assert.Equal(PackageLibrary.Get("starter").Schemas.Count, plan.Data.Steps.Count(x => x.Kind == "schema" && x.Change == "add"));
         Assert.Empty((await packages.ListAsync(dev, "shop")).Installed);
         Assert.Null(await StatusAsync(cms, "shop", "Hero"));
 
@@ -80,6 +81,47 @@ public class PackageTests
         Assert.Equal("installed", (await packages.ListAsync(dev, "shop")).Installed.Single().Status);
         var again = await Assert.ThrowsAsync<CmsException>(() => packages.InstallAsync(dev, "shop", "starter", null, WriteOptions.Default));
         Assert.Equal(ErrorCode.Conflict, again.Code);
+    }
+
+    /// <summary>The starter package as it was at 1.0.0 (before the list block), renamed so it installs beside the built-in one.</summary>
+    private static Dictionary<string, string> Starter(string name, bool v1)
+    {
+        var files = PackageLibrary.Files("starter")!.ToDictionary(f => f.Key, f => f.Value);
+        var manifest = J(files["package.json"]);
+        manifest["name"] = name;
+        if (v1)
+        {
+            manifest["version"] = "1.0.0";
+            manifest.Remove("requires");
+            var keys = manifest["schemas"]!.AsArray();
+            keys.Remove(keys.First(k => k!.ToString() == "PostList"));
+            files.Remove("schemas/PostList.json");
+            var page = J(files["schemas/LandingPage.json"]);
+            var allow = page["schema"]!["x-zones"]!["main"]!["allow"]!.AsArray();
+            allow.Remove(allow.First(k => k!.ToString() == "PostList"));
+            files["schemas/LandingPage.json"] = page.ToJsonString();
+        }
+        files["package.json"] = manifest.ToJsonString();
+        return files;
+    }
+
+    [Fact]
+    public async Task Starter_1_1_adds_the_list_block_as_a_minor_upgrade()
+    {
+        var cms = await CreateAsync();
+        await new ManageSite(cms.Ctx).CreateAsync(cms.Admin, new SiteInput("shop", "Shop", ["shop.local"], ["en"], "en"), WriteOptions.Default);
+        var groups = await new ManageGroups(cms.Ctx).ListAsync(cms.Admin, "shop");
+        await new ManageGroups(cms.Ctx).UpdateAsync(cms.Admin, groups.Single(g => g.Roles.Contains(Role.Developer)).Id, ["admin@demo.local"], null, null, WriteOptions.Default);
+        var dev = await cms.CallerAsync("admin@demo.local");
+        var packages = new ManagePackages(cms.Ctx);
+        await packages.InstallAsync(dev, "shop", null, Starter("kit", v1: true), WriteOptions.Default);
+        Assert.Null(await StatusAsync(cms, "shop", "PostList"));
+
+        var up = await packages.UpgradeAsync(dev, "shop", null, Starter("kit", v1: false), false, WriteOptions.Default);
+        Assert.Equal("add", up.Data.Steps.Single(x => x.Key == "PostList").Change);
+        Assert.Equal("update", up.Data.Steps.Single(x => x.Key == "LandingPage").Change);
+        Assert.DoesNotContain(up.Data.Steps, x => x.Breaking);
+        Assert.Equal(SchemaStatus.Active, await StatusAsync(cms, "shop", "PostList"));
     }
 
     [Fact]

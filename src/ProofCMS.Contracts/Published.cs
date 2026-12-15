@@ -96,6 +96,8 @@ public sealed record Manifest
     [JsonPropertyName("schemas")] public Dictionary<string, int[]> Schemas { get; init; } = new();
     /// <summary>Which item ids each page embeds; lets the compiler rebuild only affected pages.</summary>
     [JsonPropertyName("deps")] public Dictionary<string, string[]> Dependencies { get; init; } = new();
+    /// <summary>Pages holding list blocks → what their lists show ("schema:Key", "children:/web/path"); publishing a matching page rebuilds them.</summary>
+    [JsonPropertyName("lists")] public Dictionary<string, string[]> Lists { get; init; } = new();
 }
 
 public sealed record ManifestEntry(

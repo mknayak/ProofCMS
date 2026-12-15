@@ -12,7 +12,7 @@ public sealed record BootstrapResult(string AdminUserId, string? AdminToken, str
 
 /// <summary>
 /// First-run setup: creates the first global Admin and a personal API key (printed once), and optionally a demo site
-/// with the starter package installed (LandingPage, Hero, RichText, Carousel, Testimonial, Form, Image, Link, Source) and a published home page.
+/// with the starter package installed (LandingPage, Hero, RichText, Carousel, Testimonial, Form, PostList, Image, Link, Source) and a published home page.
 /// </summary>
 public sealed class Bootstrap(CmsContext ctx)
 {
