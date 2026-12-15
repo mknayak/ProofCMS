@@ -44,3 +44,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      # The MCP app view (ui://proofcms/editor) is committed as one HTML file that ProofCMS.MCP embeds. Rebuild it and
+      # fail if it differs, so the editor in Claude never falls behind the form in Studio.
+      - run: npm run build:mcp-app
+      - name: Check the committed MCP app view is current
+        run: git diff --exit-code -- ../src/ProofCMS.MCP/Apps/editor.html || { echo "::error::src/ProofCMS.MCP/Apps/editor.html is out of date. Run npm run build:mcp-app in studio and commit it."; exit 1; }

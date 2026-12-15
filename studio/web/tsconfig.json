@@ -10,6 +10,6 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src", "mcp-app"],
+  "exclude": ["src/**/*.test.ts", "mcp-app/**/*.test.ts"]
 }

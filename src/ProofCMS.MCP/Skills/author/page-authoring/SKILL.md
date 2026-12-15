@@ -22,6 +22,8 @@ Pages live under /web and have a URL. Everything you write is a draft until it i
 - Page fields: `update_draft` with a JSON merge patch (null deletes a field, arrays are replaced whole).
 - Blocks: `edit_blocks` with `action=add`, `update` (replace an inline block's data or set its variant), `move`, `remove`, `promote` (inline → shared item) or `detach` (shared → inline copy).
   Use `search_components` to find which components a zone allows; don't guess component names.
+- To change a block or an item's fields by hand, open the form: `open_block_editor` (page and block id) or `open_item_editor`.
+  Where the client shows MCP apps, the person edits and saves in the chat; Save only changes the draft. Otherwise use the tools above.
 - SEO: `set_seo` (title tag, meta description, `og:*` keys, `structured_data`).
 - URL change: `move_page` (descendants move too, 301 redirects are created). Confirm with the person first and try `dry_run: true`.
 - Editing a published page starts a new draft; the live page doesn't change until the new version is approved.

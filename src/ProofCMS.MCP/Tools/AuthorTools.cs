@@ -68,6 +68,16 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
         Write("update_draft", dry_run, idempotency_key, (c, o) => new UpdateDraft(ctx).ExecuteAsync(c, new UpdateDraftInput(item, Obj(fields), title, description, site), o));
 
+    [McpServerTool(Name = "open_block_editor", ReadOnly = true), McpMeta("ui", JsonValue = Apps.AppServer.EditorToolMeta), McpMeta("ui/resourceUri", Apps.AppServer.EditorUri)]
+    [Description("Opens one block of a page in ProofCMS's form editor, inside the chat where the client shows MCP apps: a form generated from the component's schema, with its look (variant) picker. The author edits and presses Save there, which calls edit_blocks (action update) as them. Use it when the author wants to change a block by hand. Returns the schema, the block's current data and how it saves; clients without apps can use that with edit_blocks. Shared blocks open with open_item_editor on their item.")]
+    public Task<string> OpenBlockEditor([Description("Page id, tree path or URL.")] string item, [Description("The block's id, e.g. b1 (get_item lists them).")] string block_id, string? site = null) =>
+        Read(c => new OpenBlockEditor(ctx).ExecuteAsync(c, new OpenBlockEditorInput(item, block_id, site)));
+
+    [McpServerTool(Name = "open_item_editor", ReadOnly = true), McpMeta("ui", JsonValue = Apps.AppServer.EditorToolMeta), McpMeta("ui/resourceUri", Apps.AppServer.EditorUri)]
+    [Description("Opens an item's fields in ProofCMS's form editor, inside the chat where the client shows MCP apps: a page's own fields (not its zones; use open_block_editor for blocks) or a shared content item such as a Testimonial. Save calls update_draft with a merge patch as the author. Returns the schema, the current draft fields and how it saves.")]
+    public Task<string> OpenItemEditor([Description("Item id, tree path or URL.")] string item, string? site = null) =>
+        Read(c => new OpenItemEditor(ctx).ExecuteAsync(c, new OpenItemEditorInput(item, site)));
+
     [McpServerTool(Name = "edit_blocks"), Description("Changes a page's blocks. action: add (zone, type, and inline data for this page only or ref to a shared item; position or after; checks the zone allows the component, see search_components) | update (block_id; inline replaces the block's whole data, variant sets its look, \"\" removes it; shared blocks are edited on their own item) | move (block_id to a position, after a block, or to_zone) | remove (block_id; a shared item it pointed at is unchanged) | promote (block_id, name: turns an inline block into a shared item under /data and references it) | detach (block_id: copies a shared item into the page as an inline block; later edits to the shared item no longer affect this page).")]
     public Task<string> EditBlocks(
         [Description("Page item id, tree path or URL.")] string item,

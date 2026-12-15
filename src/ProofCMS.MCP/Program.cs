@@ -40,6 +40,8 @@ builder.Services.AddSingleton<ProofCMS.Services.Public.PublicMcp>();
 // Prompts: the site's prompt templates plus the skills, for clients without skills support.
 builder.Services.AddOptions<McpServerOptions>().Configure<IHttpContextAccessor>(ProofCMS.MCP.Skills.SkillServer.Configure);
 builder.Services.AddOptions<McpServerOptions>().Configure<IHttpContextAccessor>(ProofCMS.MCP.Skills.PromptServer.Configure);
+// MCP Apps: the form editor as a ui:// resource, after the skills so it wraps their resource handlers.
+builder.Services.AddOptions<McpServerOptions>().Configure(ProofCMS.MCP.Apps.AppServer.Configure);
 
 builder.Services
     .AddMcpServer(o =>
