@@ -64,6 +64,9 @@ public sealed class CallerContext
     public string AuthMethod { get; init; } = "unknown";
     /// <summary>Last passkey or TOTP check of the underlying sign-in session.</summary>
     public DateTimeOffset? StepUpAt { get; init; }
+    /// <summary>The sign-in session behind an OAuth token. The step-up link names it, so the check reaches this connection
+    /// even when the person confirms in another browser or after signing in again.</summary>
+    public string? SessionId { get; init; }
     /// <summary>Internal callers (bootstrap, scheduler, tests) and dev personal keys when configured.</summary>
     public bool StepUpExempt { get; init; }
     /// <summary>Service keys are for CI, the Worker and the delivery API: no admin or step-up actions.</summary>
@@ -111,8 +114,9 @@ public sealed class CallerContext
         if (IsServiceKey) throw CmsException.Forbidden($"Service keys can't {action}.", "Sign in as a person to do this.");
         if (StepUpExempt) return;
         if (StepUpAt is { } at && now - at <= window) return;
+        var url = SessionId is null ? stepUpUrl : $"{stepUpUrl}?for={Uri.EscapeDataString(SessionId)}";
         throw new CmsException(ErrorCode.StepUpRequired, $"To {action}, confirm it's you (passkey or authenticator code).",
-            $"Open {stepUpUrl} in your browser, verify, then try again. The check lasts {window.TotalMinutes:0} minutes.");
+            $"Open {url} in your browser, verify, then try again. The check lasts {window.TotalMinutes:0} minutes.");
     }
 
     /// <summary>Sites the caller holds any role on (the search scope).</summary>
@@ -178,7 +182,7 @@ public static class CallerFactory
     /// <summary>Builds a caller from a user and their groups.</summary>
     public static CallerContext Build(User user, IEnumerable<Group> groups, string? agent, string? restrictedToSiteId = null,
         string authMethod = "unknown", DateTimeOffset? stepUpAt = null, bool stepUpExempt = false, bool isServiceKey = false,
-        Func<string, bool>? siteAllowed = null)
+        Func<string, bool>? siteAllowed = null, string? sessionId = null)
     {
         var global = new HashSet<Role>();
         var perSite = new Dictionary<string, HashSet<Role>>();
@@ -199,6 +203,7 @@ public static class CallerFactory
             SiteRoles = perSite.ToDictionary(k => k.Key, v => (IReadOnlySet<Role>)v.Value),
             RestrictedToSiteId = restrictedToSiteId,
             AuthMethod = authMethod, StepUpAt = stepUpAt, StepUpExempt = stepUpExempt, IsServiceKey = isServiceKey,
+            SessionId = sessionId,
         };
     }
 }

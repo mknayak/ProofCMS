@@ -249,13 +249,16 @@ public static class AuthEndpoints
         });
 
         // ---------- step-up ----------
-        app.MapGet("/step-up", async (HttpContext http, string? @return, SignIn signIn, Enrolment enrol) =>
+        // ?for= names the sign-in behind an MCP client's token (the tool error's link carries it), so the check reaches that
+        // connection even when the person confirms in another browser or has to sign in again first.
+        app.MapGet("/step-up", async (HttpContext http, string? @return, string? @for, SignIn signIn, Enrolment enrol) =>
         {
             var cookie = http.Request.Cookies[SessionCookie];
             var session = await signIn.GetSessionAsync(cookie, http.RequestAborted);
-            if (session is null) return Results.Redirect("/login?return=" + Uri.EscapeDataString("/step-up"));
+            if (session is null) return Results.Redirect("/login?return=" + Uri.EscapeDataString(StepUpPath(@for)));
             var factors = await enrol.ListFactorsAsync(cookie!, http.RequestAborted);
-            return StepUpPage(http, factors, SafeReturn(@return ?? "/account"), null, session.Value.User.Email);
+            var target = await StepUpTargetAsync(signIn, cookie!, @for, http.RequestAborted);
+            return StepUpPage(http, factors, SafeReturn(@return ?? "/account"), target.Error, session.Value.User.Email, target);
         });
 
         app.MapPost("/step-up/totp", async (HttpContext http, SignIn signIn, Enrolment enrol) =>
@@ -263,17 +266,39 @@ public static class AuthEndpoints
             var f = await http.Request.ReadFormAsync(http.RequestAborted);
             var cookie = http.Request.Cookies[SessionCookie] ?? "";
             var ret = SafeReturn(f["return"]);
+            var forSession = Blank(f["for"]);
             try
             {
                 if (!Csrf.Valid(http, f["csrf"])) throw Expired();
-                await signIn.StepUpWithTotpAsync(cookie, f["code"].ToString(), http.RequestAborted);
+                await signIn.StepUpWithTotpAsync(cookie, f["code"].ToString(), forSession, http.RequestAborted);
                 return StepUpDone(ret);
             }
             catch (CmsException ex)
             {
                 var factors = await enrol.ListFactorsAsync(cookie, http.RequestAborted);
-                return StepUpPage(http, factors, ret, ex, null);
+                return StepUpPage(http, factors, ret, ex, null, await StepUpTargetAsync(signIn, cookie, forSession, http.RequestAborted));
             }
+        }).RequireRateLimiting("auth");
+
+        // One press passes this browser's recent check (a step-up or a sign-in in the last 15 minutes) to the linked connection.
+        app.MapPost("/step-up/confirm", async (HttpContext http, SignIn signIn, Enrolment enrol) =>
+        {
+            var f = await http.Request.ReadFormAsync(http.RequestAborted);
+            var cookie = http.Request.Cookies[SessionCookie] ?? "";
+            var ret = SafeReturn(f["return"]);
+            var forSession = Blank(f["for"]);
+            try
+            {
+                if (!Csrf.Valid(http, f["csrf"])) throw Expired();
+                await signIn.ConfirmForAsync(cookie, forSession, http.RequestAborted);
+                return StepUpDone(ret);
+            }
+            catch (CmsException ex) when (ex.Code != ErrorCode.Unauthenticated)
+            {
+                var factors = await enrol.ListFactorsAsync(cookie, http.RequestAborted);
+                return StepUpPage(http, factors, ret, ex, null, await StepUpTargetAsync(signIn, cookie, forSession, http.RequestAborted));
+            }
+            catch (CmsException) { return Results.Redirect("/login?return=" + Uri.EscapeDataString(StepUpPath(forSession))); }
         }).RequireRateLimiting("auth");
 
         app.MapPost("/step-up/passkey/options", async (HttpContext http, SignIn signIn) =>
@@ -291,7 +316,8 @@ public static class AuthEndpoints
             var body = await Body(http);
             try
             {
-                await signIn.StepUpWithPasskeyAsync(http.Request.Cookies[SessionCookie] ?? "", body["challengeId"]?.ToString() ?? "", body["credential"] as JsonObject ?? [], http.RequestAborted);
+                await signIn.StepUpWithPasskeyAsync(http.Request.Cookies[SessionCookie] ?? "", body["challengeId"]?.ToString() ?? "", body["credential"] as JsonObject ?? [],
+                    Blank(body["for"]?.ToString()), http.RequestAborted);
                 return Results.Json(new { redirect = "/step-up/done?return=" + Uri.EscapeDataString(SafeReturn(body["return"]?.ToString())) });
             }
             catch (CmsException ex) { return JsonError(ex); }
@@ -463,21 +489,52 @@ public static class AuthEndpoints
             <a class="btn" href="/login?return={Uri.EscapeDataString(ret)}">Start again</a>
             """, error is null ? 200 : 400);
 
-    private static IResult StepUpPage(HttpContext http, Factors factors, string ret, CmsException? error, string? email)
+    /// <summary>The connection a step-up link names, as this browser sees it: usable or not, and whether one press is enough.</summary>
+    private sealed record StepUpTarget(string? For, bool Fresh, CmsException? Error);
+
+    private static async Task<StepUpTarget> StepUpTargetAsync(SignIn signIn, string cookie, string? forSession, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(forSession)) return new(null, false, null);
+        try
+        {
+            var (valid, fresh) = await signIn.CheckStepUpTargetAsync(cookie, forSession, ct);
+            return valid ? new(forSession, fresh, null)
+                : new(null, false, CmsException.Forbidden("This link is for a connection that has ended or isn't yours.",
+                    "Sign in as the same person your assistant uses, or connect your assistant again."));
+        }
+        catch (CmsException) { return new(null, false, null); }
+    }
+
+    private static string StepUpPath(string? forSession) =>
+        string.IsNullOrWhiteSpace(forSession) ? "/step-up" : "/step-up?for=" + Uri.EscapeDataString(forSession);
+
+    private static IResult StepUpPage(HttpContext http, Factors factors, string ret, CmsException? error, string? email, StepUpTarget? target = null)
     {
         var csrf = Csrf.Ensure(http);
+        var forSession = target?.For;
+        var forField = forSession is null ? "" : Hidden("for", forSession);
+        var forData = forSession is null ? "" : $" data-for=\"{E(forSession)}\"";
+        var oneTap = target is { For: not null, Fresh: true };
+        var hasFactor = factors.Passkeys.Count > 0 || factors.Totp;
         return Page("Confirm it's you", $"""
             <h1>Confirm it's you</h1>
             <p class="sub">Publishing, rollback, emergency actions and admin changes need a fresh check. It lasts 15 minutes.{(email is null ? "" : $" Signed in as {E(email)}.")}</p>
+            {(forSession is null ? "" : "<p class=\"mut\">This confirms the assistant connection that sent you here.</p>")}
             {Error(error?.Message, error?.Fix)}<div id="jserr" class="err" hidden></div>
-            {(factors.Passkeys.Count > 0 ? $"""<button class="primary" data-pk="get" data-options="/step-up/passkey/options" data-finish="/step-up/passkey" data-return="{E(ret)}">Use my passkey</button>""" : "")}
+            {(oneTap ? $"""
+              <form method="post" action="/step-up/confirm">{Hidden("csrf", csrf)}{Hidden("return", ret)}{forField}
+                <p>You signed in or confirmed in this browser in the last 15 minutes.</p>
+                <button class="primary">Confirm for my assistant</button></form>
+              {(hasFactor ? "<div class=\"or\">or</div>" : "")}
+              """ : "")}
+            {(factors.Passkeys.Count > 0 ? $"""<button class="{(oneTap ? "" : "primary")}" data-pk="get" data-options="/step-up/passkey/options" data-finish="/step-up/passkey" data-return="{E(ret)}"{forData}>Use my passkey</button>""" : "")}
             {(factors.Totp ? $"""
               {(factors.Passkeys.Count > 0 ? "<div class=\"or\">or</div>" : "")}
-              <form method="post" action="/step-up/totp">{Hidden("csrf", csrf)}{Hidden("return", ret)}
+              <form method="post" action="/step-up/totp">{Hidden("csrf", csrf)}{Hidden("return", ret)}{forField}
                 <label for="code">Authenticator code</label><input type="text" class="code" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
-                <button{(factors.Passkeys.Count > 0 ? "" : " class=\"primary\"")}>Confirm</button></form>
+                <button{(factors.Passkeys.Count > 0 || oneTap ? "" : " class=\"primary\"")}>Confirm</button></form>
               """ : "")}
-            {(factors.Passkeys.Count == 0 && !factors.Totp ? "<p>You signed in with single sign-on. Sign in again to confirm.</p><a class=\"btn\" href=\"/login?return=/step-up\">Sign in again</a>" : "")}
+            {(!hasFactor && !oneTap ? $"<p>You signed in with single sign-on. Sign in again to confirm.</p><a class=\"btn\" href=\"/login?return={Uri.EscapeDataString(StepUpPath(forSession))}\">Sign in again</a>" : "")}
             """, error is null ? 200 : 400);
     }
 

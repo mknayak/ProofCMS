@@ -142,19 +142,21 @@ public sealed class SignIn(AuthContext ctx)
 
     // ---------- step-up on an existing session ----------
 
-    public async Task StepUpWithPasskeyAsync(string sessionCookie, string challengeId, JsonObject credential, CancellationToken ct = default)
+    public async Task StepUpWithPasskeyAsync(string sessionCookie, string challengeId, JsonObject credential, string? forSession = null, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var (session, user) = await RequireSessionAsync(s, sessionCookie, ct);
+        var target = await StepUpTargetAsync(s, session, forSession, ct);
         await VerifyAssertionAsync(s, challengeId, credential, user.Id, ct);
-        await MarkSteppedUpAsync(s, session, user, "passkey", ct);
+        await MarkSteppedUpAsync(s, session, user, "passkey", target, ct);
         await s.CommitAsync(ct);
     }
 
-    public async Task StepUpWithTotpAsync(string sessionCookie, string code, CancellationToken ct = default)
+    public async Task StepUpWithTotpAsync(string sessionCookie, string code, string? forSession = null, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var (session, user) = await RequireSessionAsync(s, sessionCookie, ct);
+        var target = await StepUpTargetAsync(s, session, forSession, ct);
         Sessions.EnsureNotLocked(ctx, user);
         if (!await VerifyTotpAsync(s, user.Id, code, ct))
         {
@@ -162,15 +164,68 @@ public sealed class SignIn(AuthContext ctx)
             await s.CommitAsync(ct);
             throw AuthErrors.SignInFailed("Check the 6-digit code in your authenticator app.");
         }
-        await MarkSteppedUpAsync(s, session, user, "totp", ct);
+        await MarkSteppedUpAsync(s, session, user, "totp", target, ct);
         await s.CommitAsync(ct);
     }
 
-    private async Task MarkSteppedUpAsync(IStoreSession s, AuthSession session, User user, string method, CancellationToken ct)
+    /// <summary>
+    /// Whether this browser can confirm for the sign-in named in a step-up link (<paramref name="forSession"/>), and whether
+    /// its own check is still fresh, so one press is enough (every sign-in is a passkey, authenticator or SSO check).
+    /// </summary>
+    public async Task<(bool Valid, bool Fresh)> CheckStepUpTargetAsync(string sessionCookie, string? forSession, CancellationToken ct = default)
     {
-        session.StepUpAt = ctx.Clock.UtcNow;
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var (session, _) = await RequireSessionAsync(s, sessionCookie, ct);
+        var fresh = session.StepUpAt is { } at && ctx.Clock.UtcNow - at <= ctx.Options.StepUpWindow;
+        try { await StepUpTargetAsync(s, session, forSession, ct); return (true, fresh); }
+        catch (CmsException) { return (false, fresh); }
+    }
+
+    /// <summary>
+    /// Passes this browser's recent check (a step-up or a fresh sign-in) to the sign-in named in a step-up link.
+    /// The time is copied, not renewed, so this never lengthens the window.
+    /// </summary>
+    public async Task ConfirmForAsync(string sessionCookie, string? forSession, CancellationToken ct = default)
+    {
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var (session, user) = await RequireSessionAsync(s, sessionCookie, ct);
+        var target = await StepUpTargetAsync(s, session, forSession, ct);
+        if (session.StepUpAt is not { } at || ctx.Clock.UtcNow - at > ctx.Options.StepUpWindow)
+            throw new CmsException(ErrorCode.StepUpRequired, "Confirm it's you first.", "Use your passkey or authenticator code on this page.");
+        if (target is null) return; // the link names this browser's own sign-in, which is already confirmed
+        target.StepUpAt = target.StepUpAt is { } t && t > at ? t : at;
+        await s.Auth.UpdateSessionAsync(target, ct);
+        await s.Audit.AddAsync(new AuditEntry { At = ctx.Clock.UtcNow, UserId = user.Id, Agent = "browser", Action = "step_up",
+            Summary = "Confirmed identity for an assistant connection with a recent sign-in." }, ct);
+        await s.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// The other sign-in a step-up link names (the one an MCP client's token belongs to), or null when there is none
+    /// or it is this browser's own. It must be the same person's and still live.
+    /// </summary>
+    private async Task<AuthSession?> StepUpTargetAsync(IStoreSession s, AuthSession current, string? forSession, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(forSession) || forSession == current.Id) return null;
+        var target = await s.Auth.GetSessionAsync(forSession, ct);
+        if (target is null || target.UserId != current.UserId || target.RevokedAt is not null || target.ExpiresAt < ctx.Clock.UtcNow)
+            throw CmsException.Forbidden("This link is for a connection that has ended or isn't yours.",
+                "Sign in as the same person your assistant uses, or connect your assistant again.");
+        return target;
+    }
+
+    private async Task MarkSteppedUpAsync(IStoreSession s, AuthSession session, User user, string method, AuthSession? target, CancellationToken ct)
+    {
+        var now = ctx.Clock.UtcNow;
+        session.StepUpAt = now;
         await s.Auth.UpdateSessionAsync(session, ct);
-        await s.Audit.AddAsync(new AuditEntry { At = ctx.Clock.UtcNow, UserId = user.Id, Agent = "browser", Action = "step_up", Summary = $"Confirmed identity with {method}." }, ct);
+        if (target is not null)
+        {
+            target.StepUpAt = now;
+            await s.Auth.UpdateSessionAsync(target, ct);
+        }
+        await s.Audit.AddAsync(new AuditEntry { At = now, UserId = user.Id, Agent = "browser", Action = "step_up",
+            Summary = target is null ? $"Confirmed identity with {method}." : $"Confirmed identity with {method}, also for an assistant connection." }, ct);
     }
 
     // ---------- sessions ----------

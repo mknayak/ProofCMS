@@ -81,7 +81,7 @@ public static class AuthPages
           } catch (e) { showError(e.name === 'NotAllowedError' ? 'The passkey prompt was cancelled.' : e.message); }
         }
         document.querySelectorAll('[data-pk]').forEach(b => b.addEventListener('click', () => {
-          const extra = {}; if (b.dataset.return) extra.return = b.dataset.return; if (b.dataset.token) extra.token = b.dataset.token;
+          const extra = {}; if (b.dataset.return) extra.return = b.dataset.return; if (b.dataset.token) extra.token = b.dataset.token; if (b.dataset.for) extra.for = b.dataset.for;
           (b.dataset.pk === 'create' ? passkeyCreate : passkeyGet)(b.dataset.options, b.dataset.finish, extra);
         }));
         document.querySelectorAll('form[method=post]').forEach(f => { if (!f.querySelector('[name=csrf]')) { const i = document.createElement('input'); i.type='hidden'; i.name='csrf'; i.value=csrf(); f.appendChild(i); } });
