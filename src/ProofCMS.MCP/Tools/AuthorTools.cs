@@ -68,20 +68,21 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
         Write("update_draft", dry_run, idempotency_key, (c, o) => new UpdateDraft(ctx).ExecuteAsync(c, new UpdateDraftInput(item, Obj(fields), title, description, site), o));
 
-    [McpServerTool(Name = "edit_blocks"), Description("Changes a page's blocks. action: add (zone, type, and inline data for this page only or ref to a shared item; position or after; checks the zone allows the component, see search_components) | move (block_id to a position, after a block, or to_zone) | remove (block_id; a shared item it pointed at is unchanged) | promote (block_id, name: turns an inline block into a shared item under /data and references it) | detach (block_id: copies a shared item into the page as an inline block; later edits to the shared item no longer affect this page).")]
+    [McpServerTool(Name = "edit_blocks"), Description("Changes a page's blocks. action: add (zone, type, and inline data for this page only or ref to a shared item; position or after; checks the zone allows the component, see search_components) | update (block_id; inline replaces the block's whole data, variant sets its look, \"\" removes it; shared blocks are edited on their own item) | move (block_id to a position, after a block, or to_zone) | remove (block_id; a shared item it pointed at is unchanged) | promote (block_id, name: turns an inline block into a shared item under /data and references it) | detach (block_id: copies a shared item into the page as an inline block; later edits to the shared item no longer affect this page).")]
     public Task<string> EditBlocks(
         [Description("Page item id, tree path or URL.")] string item,
-        [Description("add, move, remove, promote or detach.")] string action,
-        [Description("Block id (move, remove, promote, detach).")] string? block_id = null,
+        [Description("add, update, move, remove, promote or detach.")] string action,
+        [Description("Block id (update, move, remove, promote, detach).")] string? block_id = null,
         [Description("Zone (add).")] string? zone = null,
         [Description("Component key, e.g. Carousel (add).")] string? type = null,
-        [Description("Inline block data, a JSON object (add).")] JsonElement? inline = null,
+        [Description("Inline block data, a JSON object (add; update replaces the whole object).")] JsonElement? inline = null,
         [Description("Shared item id (add).")] string? @ref = null,
         [Description("0-based index; default end of zone (add, move).")] int? position = null,
         [Description("Put after this block id (add, move).")] string? after = null,
         [Description("Target zone (move).")] string? to_zone = null,
         [Description("Name for the new shared item (promote).")] string? name = null,
         [Description("Slug for the new shared item (promote).")] string? slug = null,
+        [Description("Variant, one of the component's x-variants; \"\" removes it (update).")] string? variant = null,
         string? site = null, [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null)
     {
         string Need(string? value, string param) => string.IsNullOrWhiteSpace(value)
@@ -90,6 +91,8 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         {
             "add" => Write("edit_blocks.add", dry_run, idempotency_key, (c, o) => new AddBlock(ctx).ExecuteAsync(c,
                 new AddBlockInput(item, Need(zone, "zone"), Need(type, "type"), Obj(inline), @ref, position, after, site), o)),
+            "update" => Write("edit_blocks.update", dry_run, idempotency_key, (c, o) => new UpdateBlock(ctx).ExecuteAsync(c,
+                new UpdateBlockInput(item, Need(block_id, "block_id"), Obj(inline), variant, site), o)),
             "move" => Write("edit_blocks.move", dry_run, idempotency_key, (c, o) => new MoveBlock(ctx).ExecuteAsync(c,
                 new MoveBlockInput(item, Need(block_id, "block_id"), to_zone, position, after, site), o)),
             "remove" => Write("edit_blocks.remove", dry_run, idempotency_key, (c, o) => new RemoveBlock(ctx).ExecuteAsync(c,
@@ -98,7 +101,7 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
                 new PromoteBlockInput(item, Need(block_id, "block_id"), Need(name, "name"), slug, site), o)),
             "detach" => Write("edit_blocks.detach", dry_run, idempotency_key, (c, o) => new DetachBlock(ctx).ExecuteAsync(c,
                 new DetachBlockInput(item, Need(block_id, "block_id"), site), o)),
-            _ => throw new ModelContextProtocol.McpException($"Unknown action '{action}'. Use add, move, remove, promote or detach."),
+            _ => throw new ModelContextProtocol.McpException($"Unknown action '{action}'. Use add, update, move, remove, promote or detach."),
         };
     }
 

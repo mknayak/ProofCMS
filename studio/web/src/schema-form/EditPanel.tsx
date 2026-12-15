@@ -1,0 +1,206 @@
+/**
+ * The canvas Edit tab: the page's own fields and each block, as forms generated from their schemas. Save calls one
+ * ProofCMS tool through /api/edit (update_draft for fields, edit_blocks update for a block), with no AI round-trip.
+ * The form checks first; the server checks again and its errors land on the matching field.
+ */
+import { useEffect, useMemo, useState } from "react";
+import type { ItemDetail } from "../api";
+import { SchemaForm } from "./SchemaForm";
+import { mergePatch } from "./mergePatch";
+import { deepEqual, prune, validate, type JObj, type Problem } from "./validate";
+
+type SchemaInfo = { key: string; name: string; kind: string; version?: number | null; json?: JObj | null };
+const schemaCache = new Map<string, Promise<SchemaInfo>>();
+
+function loadSchema(site: string, key: string): Promise<SchemaInfo> {
+  const k = `${site}/${key}`;
+  let p = schemaCache.get(k);
+  if (!p) {
+    p = fetch(`/api/schema?site=${encodeURIComponent(site)}&key=${encodeURIComponent(key)}`, { credentials: "same-origin" }).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`);
+      return j as SchemaInfo;
+    });
+    p.catch(() => schemaCache.delete(k));
+    schemaCache.set(k, p);
+  }
+  return p;
+}
+
+type SaveResult = { ok: true } | { ok: false; error: string; problems: Problem[]; stepUp?: string };
+
+async function save(body: Record<string, unknown>): Promise<SaveResult> {
+  const r = await fetch("/api/edit", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return { ok: true };
+  return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
+}
+
+/** Server paths for a block ($.zones.hero[0].inline.title) as the form's paths ($.title). Variant problems become "variant". */
+export function blockProblems(problems: Problem[], zone: string, index: number): { fields: Problem[]; variant: string[]; other: string[] } {
+  const base = `$.zones.${zone}[${index}]`;
+  const out = { fields: [] as Problem[], variant: [] as string[], other: [] as string[] };
+  for (const p of problems) {
+    if (p.path === `${base}.inline`) out.fields.push({ path: "$", message: p.message });
+    else if (p.path.startsWith(`${base}.inline.`) || p.path.startsWith(`${base}.inline[`)) out.fields.push({ path: "$" + p.path.slice(`${base}.inline`.length), message: p.message });
+    else if (p.path === `${base}.variant`) out.variant.push(p.message);
+    else out.other.push(`${p.path}: ${p.message}`);
+  }
+  return out;
+}
+
+export function EditPanel({ detail, canEdit, onReload, onOpen }: { detail: ItemDetail; canEdit: boolean; onReload: () => void; onOpen?: (item: string) => void }) {
+  const item = detail.item;
+  const fields = (detail.fields ?? {}) as JObj;
+  const zones = Object.entries((fields.zones ?? {}) as Record<string, any[]>);
+  const readOnly = !canEdit || detail.latest?.state === "in_review";
+  return (
+    <div className="pad editpanel">
+      {!canEdit && <p className="note">You can look, but editing needs the author role on this site.</p>}
+      {canEdit && detail.latest?.state === "in_review" && <p className="note">This version is with reviewers. Withdraw it to edit.</p>}
+      {item.schema && <ItemFields detail={detail} schemaKey={item.schema} readOnly={readOnly} onReload={onReload} />}
+      {zones.map(([zone, blocks]) => (
+        <section key={zone} className="ezone">
+          <h4>Zone: {zone}</h4>
+          {(blocks ?? []).length === 0 && <p className="note">Empty. Ask in chat to add a block.</p>}
+          {(blocks ?? []).map((b, i) => (
+            <BlockEditor key={`${b.id}-${detail.latest?.id}`} site={item.site} itemId={item.id} zone={zone} index={i} block={b} readOnly={readOnly} onReload={onReload} onOpen={onOpen} />
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDetail; schemaKey: string; readOnly: boolean; onReload: () => void }) {
+  const site = detail.item.site;
+  const [schema, setSchema] = useState<JObj | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const original = useMemo(() => { const { zones: _z, ...rest } = (detail.fields ?? {}) as JObj; return rest; }, [detail.fields]);
+  const [value, setValue] = useState<JObj>(original);
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const [status, setStatus] = useState<{ busy?: boolean; msg?: string; err?: string; stepUp?: string }>({});
+  useEffect(() => { setValue(original); setProblems([]); }, [original]);
+  useEffect(() => { loadSchema(site, schemaKey).then((s) => setSchema(s.json ?? null), (e) => setLoadErr((e as Error).message)); }, [site, schemaKey]);
+
+  if (loadErr) return <p className="pad error">Couldn't load the {schemaKey} schema: {loadErr}</p>;
+  if (!schema) return <p className="muted small">Loading the {schemaKey} form…</p>;
+  const props = Object.keys((schema.properties ?? {}) as JObj).filter((k) => k !== "zones");
+  if (props.length === 0) return null;
+  const dirty = !deepEqual(prune(schema, value), prune(schema, original));
+
+  const onSave = async () => {
+    const after = prune(schema, value) as JObj;
+    const found = validate(schema, after, "zones");
+    setProblems(found);
+    if (found.length) { setStatus({ err: `Fix ${found.length === 1 ? "the field" : `${found.length} fields`} marked below first.` }); return; }
+    const patch = mergePatch(original, after);
+    if (!patch) { setStatus({ msg: "No changes to save." }); return; }
+    setStatus({ busy: true });
+    const r = await save({ kind: "item", item: detail.item.id, site, patch });
+    if (r.ok) { setStatus({ msg: "Saved to the draft." }); onReload(); }
+    else { setProblems(r.problems); setStatus({ err: r.error, stepUp: r.stepUp }); }
+  };
+
+  return (
+    <section className="eitem">
+      <h4>Page fields <span className="meta">{schemaKey}</span></h4>
+      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} hide={["zones"]} readOnly={readOnly} />
+      {!readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave} onReset={() => { setValue(original); setProblems([]); setStatus({}); }} />}
+    </section>
+  );
+}
+
+function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen }: {
+  site: string; itemId: string; zone: string; index: number; block: JObj; readOnly: boolean; onReload: () => void; onOpen?: (item: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [schema, setSchema] = useState<JObj | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const original: JObj = block.inline ?? {};
+  const [value, setValue] = useState<JObj>(original);
+  const [variant, setVariant] = useState<string>(block.variant ?? "");
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const [variantErr, setVariantErr] = useState<string[]>([]);
+  const [status, setStatus] = useState<{ busy?: boolean; msg?: string; err?: string; stepUp?: string }>({});
+  useEffect(() => {
+    if (!open || schema || block.ref) return;
+    loadSchema(site, block.type).then((s) => setSchema(s.json ?? null), (e) => setLoadErr((e as Error).message));
+  }, [open, schema, site, block.type, block.ref]);
+
+  const variants: string[] = Array.isArray(schema?.["x-variants"]) ? schema!["x-variants"] : [];
+  const title = typeof original.title === "string" ? original.title : typeof original.quote === "string" ? original.quote : "";
+
+  if (block.ref) return (
+    <div className="eblock shared">
+      <div className="eblock-head">
+        <span className="grow"><b>{block.type}</b> <span className="meta">shared item</span></span>
+        {onOpen && <button className="btn ghost sm" onClick={() => onOpen(block.ref)}>Open shared item</button>}
+      </div>
+      <p className="note">This block shows a shared item. Editing that item changes every page that uses it; to change it only here, ask in chat to detach it.</p>
+    </div>
+  );
+
+  const dirty = schema ? !deepEqual(prune(schema, value), prune(schema, original)) || variant !== (block.variant ?? "") : false;
+
+  const onSave = async () => {
+    if (!schema) return;
+    const data = prune(schema, value) as JObj;
+    const found = validate(schema, data);
+    const vErr = variant && variants.length && !variants.includes(variant) ? [`must be one of ${variants.join(", ")}.`] : [];
+    setProblems(found); setVariantErr(vErr);
+    if (found.length || vErr.length) { setStatus({ err: `Fix ${found.length + vErr.length === 1 ? "the field" : `${found.length + vErr.length} fields`} marked below first.` }); return; }
+    const contentChanged = !deepEqual(data, prune(schema, original));
+    const variantChanged = variant !== (block.variant ?? "");
+    if (!contentChanged && !variantChanged) { setStatus({ msg: "No changes to save." }); return; }
+    setStatus({ busy: true });
+    const r = await save({ kind: "block", item: itemId, site, blockId: block.id, data: contentChanged ? data : undefined, variant: variantChanged ? variant : undefined });
+    if (r.ok) { setStatus({ msg: "Saved to the draft." }); onReload(); return; }
+    const mapped = blockProblems(r.problems, zone, index);
+    setProblems(mapped.fields); setVariantErr(mapped.variant);
+    setStatus({ err: mapped.other.length ? `${r.error} ${mapped.other.join(" ")}` : r.error, stepUp: r.stepUp });
+  };
+
+  return (
+    <div className={`eblock ${open ? "open" : ""}`}>
+      <button type="button" className="eblock-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="caret">{open ? "▾" : "▸"}</span>
+        <span className="grow"><b>{block.type}</b> <span className="muted">{title.slice(0, 70)}</span></span>
+        {block.variant && <span className="meta">{block.variant}</span>}
+        {dirty && <span className="meta warn">unsaved</span>}
+      </button>
+      {open && (
+        <div className="eblock-body">
+          {loadErr && <p className="error">Couldn't load the {block.type} schema: {loadErr}</p>}
+          {!schema && !loadErr && <p className="muted small">Loading the {block.type} form…</p>}
+          {schema && variants.length > 0 && (
+            <div className={`ffield ${variantErr.length ? "invalid" : ""}`}>
+              <div className="flabel">Look</div>
+              <div className="seg sm" role="radiogroup" aria-label="Look">
+                {variants.map((v) => <button key={v} type="button" role="radio" aria-checked={(variant || variants[0]) === v} className={(variant || variants[0]) === v ? "on" : ""}
+                  disabled={readOnly} onClick={() => { setVariant(v === variants[0] && !block.variant ? "" : v); setStatus({}); }}>{v.charAt(0).toUpperCase() + v.slice(1)}</button>)}
+              </div>
+              {variantErr.map((m, i) => <div key={i} className="ferr">{m.charAt(0).toUpperCase() + m.slice(1)}</div>)}
+            </div>
+          )}
+          {schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} readOnly={readOnly} />}
+          {schema && !readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave}
+            onReset={() => { setValue(original); setVariant(block.variant ?? ""); setProblems([]); setVariantErr([]); setStatus({}); }} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SaveBar({ dirty, status, onSave, onReset }: {
+  dirty: boolean; status: { busy?: boolean; msg?: string; err?: string; stepUp?: string }; onSave: () => void; onReset: () => void;
+}) {
+  return (
+    <div className="esave">
+      <button className="btn pri" disabled={!dirty || status.busy} onClick={onSave}>{status.busy ? "Saving…" : "Save"}</button>
+      <button className="btn ghost" disabled={!dirty || status.busy} onClick={onReset}>Undo changes</button>
+      {status.msg && <span className="ok small" role="status">{status.msg}</span>}
+      {status.err && <span className="error small" role="alert">{status.err}{status.stepUp && <> <a href={status.stepUp} target="_blank" rel="noreferrer">Confirm it's you</a>, then Save again.</>}</span>}
+    </div>
+  );
+}

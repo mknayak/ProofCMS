@@ -347,8 +347,47 @@ app.get("/api/tree", need, wrap(async (req, res) => {
 app.get("/api/search", need, wrap(async (req, res) => {
   const q = String(req.query.q ?? "").trim();
   if (!q) return res.json([]);
-  res.json(await once(S(res), "search_content", { query: q, site: String(req.query.site ?? ""), take: 20 }));
+  // kind and schema narrow the editor's pickers (a media picker, a page picker).
+  const kind = ["page", "content", "media"].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
+  const schema = typeof req.query.schema === "string" && req.query.schema ? req.query.schema : undefined;
+  res.json(await once(S(res), "search_content", { query: q, site: String(req.query.site ?? ""), kind, schema, take: 20 }));
 }));
+
+/** A schema's JSON (current version, nested components resolved) for the generated editor. */
+app.get("/api/schema", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "get_schema", { site: String(req.query.site ?? ""), key: String(req.query.key ?? ""), include_json: true }));
+}));
+
+/**
+ * The generated editor's Save: one ProofCMS tool, no model. A block saves its whole data (edit_blocks update); an item saves a
+ * merge patch of its fields (update_draft). Validation problems come back with their paths so the form can show them on the field.
+ */
+app.post("/api/edit", need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const site = String(b.site ?? "");
+  const item = String(b.item ?? "");
+  let tool: string, args: Record<string, unknown>;
+  if (b.kind === "block") {
+    tool = "edit_blocks";
+    args = { item, site, action: "update", block_id: String(b.blockId ?? ""), inline: b.data ?? undefined, variant: typeof b.variant === "string" ? b.variant : undefined };
+  } else if (b.kind === "item") {
+    tool = "update_draft";
+    args = { item, site, fields: b.patch ?? {} };
+  } else return res.status(400).json({ error: "kind must be block or item." });
+  try {
+    const result = await once(S(res), tool, { ...args, idempotency_key: newId("edit") });
+    res.json({ tool, result });
+  } catch (e) {
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl(), tool });
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: e.message.split("\n")[0], problems: problemsOf(e.message), tool });
+    throw e;
+  }
+}));
+
+/** "- $.zones.main[0].inline.title: is required." lines of a ProofCMS error, as { path, message }. */
+function problemsOf(message: string): Array<{ path: string; message: string }> {
+  return message.split("\n").map((l) => /^- (\$[^:]*): (.*)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ path: m[1], message: m[2] }));
+}
 
 /** Everything the canvas needs for one item: fields, versions, a pickable preview link and the checks. */
 app.get("/api/item", need, wrap(async (req, res) => {

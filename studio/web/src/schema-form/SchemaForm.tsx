@@ -1,0 +1,372 @@
+/**
+ * The generated editor: a form drawn from a component's JSON Schema, following the widget table in the component model
+ * design (phase 2). Labels come from x-ui.label (else the property name in sentence case), help from description,
+ * order from x-ui.order. Fields with x-when show only while their condition holds.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "../api";
+import { CHOICES, TYPE_PROPERTY, componentKeys, formatOf, isActive, linkProblem, type JObj, type Problem } from "./validate";
+
+type Ctx = { site: string; errors: Problem[]; readOnly?: boolean };
+const isObj = (v: unknown): v is JObj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export function sentenceCase(name: string): string {
+  const s = name.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const labelOf = (name: string, p: JObj) => (isObj(p["x-ui"]) && typeof p["x-ui"].label === "string" ? p["x-ui"].label : sentenceCase(name));
+const ui = (p: JObj, k: string) => (isObj(p["x-ui"]) ? p["x-ui"][k] : undefined);
+
+/** Properties in display order (x-ui.order first, then as declared), without any the caller hides. */
+function orderedProps(schema: JObj, hide: string[]): Array<[string, JObj]> {
+  const props = Object.entries(isObj(schema.properties) ? (schema.properties as Record<string, JObj>) : {}).filter(([k, p]) => isObj(p) && !hide.includes(k));
+  return props.map((e, i) => ({ e, i, o: typeof ui(e[1], "order") === "number" ? ui(e[1], "order") as number : 1e6 + i })).sort((a, b) => a.o - b.o).map((x) => x.e);
+}
+
+export function SchemaForm({ schema, value, onChange, site, errors, hide = [], readOnly }: {
+  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; hide?: string[]; readOnly?: boolean;
+}) {
+  const ctx: Ctx = { site, errors, readOnly };
+  return <div className="sform"><ObjectFields path="$" schema={schema} value={value} onChange={onChange} ctx={ctx} hide={hide} /></div>;
+}
+
+function Errors({ ctx, path }: { ctx: Ctx; path: string }) {
+  const list = ctx.errors.filter((e) => e.path === path);
+  if (!list.length) return null;
+  return <>{list.map((e, i) => <div key={i} className="ferr" role="alert">{e.message.charAt(0).toUpperCase() + e.message.slice(1)}</div>)}</>;
+}
+const hasError = (ctx: Ctx, path: string) => ctx.errors.some((e) => e.path === path);
+const hasErrorWithin = (ctx: Ctx, path: string) => ctx.errors.some((e) => e.path === path || e.path.startsWith(path + ".") || e.path.startsWith(path + "["));
+
+function ObjectFields({ path, schema, value, onChange, ctx, hide = [] }: {
+  path: string; schema: JObj; value: JObj; onChange: (v: JObj) => void; ctx: Ctx; hide?: string[];
+}) {
+  const required: string[] = Array.isArray(schema.required) ? schema.required : [];
+  const set = (k: string, v: unknown) => {
+    const next = { ...value };
+    if (v === undefined) delete next[k]; else next[k] = v;
+    onChange(next);
+  };
+  // Fields no schema property explains (old data, a renamed field) are shown so they can be removed; Save would refuse them.
+  const known = isObj(schema.properties) ? Object.keys(schema.properties) : [];
+  const unknown = schema.additionalProperties === true ? [] : Object.keys(value).filter((k) => !known.includes(k) && k !== TYPE_PROPERTY && !hide.includes(k));
+  return (
+    <>
+      <Errors ctx={ctx} path={`${path}.${TYPE_PROPERTY}`} />
+      {orderedProps(schema, hide).map(([name, p]) => isActive(p, value) && (
+        <Field key={name} path={`${path}.${name}`} name={name} prop={p} value={value[name]} required={required.includes(name)}
+          onChange={(v) => set(name, v)} ctx={ctx} />
+      ))}
+      {unknown.map((k) => (
+        <div key={k} className="ffield">
+          <div className="flabel">{sentenceCase(k)} <span className="meta">not in this schema</span></div>
+          <code className="small">{JSON.stringify(value[k]).slice(0, 120)}</code>
+          {!ctx.readOnly && <button className="btn ghost sm" onClick={() => set(k, undefined)}>Remove</button>}
+          <Errors ctx={ctx} path={`${path}.${k}`} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Field({ path, name, prop, value, required, onChange, ctx }: {
+  path: string; name: string; prop: JObj; value: any; required: boolean; onChange: (v: any) => void; ctx: Ctx;
+}) {
+  const label = labelOf(name, prop);
+  const help: string | undefined = typeof prop.description === "string" ? prop.description : ui(prop, "help");
+  const id = "f" + path.replace(/[^a-zA-Z0-9]/g, "_");
+
+  // Groups: a nested component, a choice of components, a list.
+  if (!isObj(prop["x-ref"]) && (isObj(prop[CHOICES]) || prop.type === "object" || prop.type === "array")) {
+    return (
+      <Group label={label} help={help} required={required} open={hasErrorWithin(ctx, path) || prop.type === "array"} invalid={hasErrorWithin(ctx, path)}
+        summary={summaryOf(prop, value)}>
+        {isObj(prop[CHOICES]) ? <ChoiceEditor path={path} prop={prop} value={value} onChange={onChange} ctx={ctx} />
+          : prop.type === "object" ? <ObjectFields path={path} schema={prop} value={isObj(value) ? value : {}} onChange={(v) => onChange(Object.keys(v).length ? v : undefined)} ctx={ctx} />
+          : <ListEditor path={path} prop={prop} value={Array.isArray(value) ? value : []} onChange={(v) => onChange(v.length ? v : undefined)} ctx={ctx} />}
+        <Errors ctx={ctx} path={path} />
+      </Group>
+    );
+  }
+  return (
+    <div className={`ffield ${hasError(ctx, path) ? "invalid" : ""}`}>
+      <label className="flabel" htmlFor={id}>{label}{required && <span className="req" aria-label="required"> *</span>}</label>
+      <Widget id={id} prop={prop} value={value} onChange={onChange} ctx={ctx} required={required} />
+      {help && <div className="fhelp">{help}</div>}
+      <Errors ctx={ctx} path={path} />
+    </div>
+  );
+}
+
+function summaryOf(prop: JObj, value: any): string {
+  if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "item" : "items"}`;
+  if (!isObj(value)) return "Empty";
+  const first = Object.entries(value).find(([k, v]) => k !== TYPE_PROPERTY && typeof v === "string" && v.trim());
+  return (isObj(prop[CHOICES]) && value[TYPE_PROPERTY] ? value[TYPE_PROPERTY] + ": " : "") + (first ? String(first[1]).slice(0, 60) : "");
+}
+
+function Group({ label, help, required, open, invalid, summary, children }: {
+  label: string; help?: string; required: boolean; open: boolean; invalid: boolean; summary: string; children: ReactNode;
+}) {
+  const [shown, setShown] = useState(open);
+  useEffect(() => { if (open) setShown(true); }, [open]);
+  return (
+    <fieldset className={`fgroup ${invalid ? "invalid" : ""}`}>
+      <legend>
+        <button type="button" className="fgtoggle" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          <span className="caret">{shown ? "▾" : "▸"}</span> {label}{required && <span className="req"> *</span>}
+          {!shown && summary && <span className="meta"> · {summary}</span>}
+        </button>
+      </legend>
+      {shown && <div className="fgbody">{help && <div className="fhelp">{help}</div>}{children}</div>}
+    </fieldset>
+  );
+}
+
+// ---- Single-value widgets
+
+function Widget({ id, prop, value, onChange, ctx, required }: { id: string; prop: JObj; value: any; onChange: (v: any) => void; ctx: Ctx; required: boolean }) {
+  const ro = ctx.readOnly;
+  const placeholder: string | undefined = ui(prop, "placeholder");
+  if (isObj(prop["x-ref"])) return <RefPicker id={id} kind={prop["x-ref"].kind} schemaKey={prop["x-ref"].schema} value={value} onChange={onChange} ctx={ctx} />;
+  if (Array.isArray(prop.enum)) {
+    const opts = prop.enum as Array<string | number>;
+    const segmented = ui(prop, "widget") === "segmented" || (ui(prop, "widget") !== "select" && opts.length <= 4);
+    if (segmented) return (
+      <div className="seg sm" role="radiogroup" id={id}>
+        {opts.map((o) => <button key={String(o)} type="button" role="radio" aria-checked={value === o} className={value === o ? "on" : ""} disabled={ro}
+          onClick={() => onChange(value === o && !required ? undefined : o)}>{sentenceCase(String(o))}</button>)}
+      </div>
+    );
+    return (
+      <select id={id} value={value === undefined ? "" : String(value)} disabled={ro}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : opts.find((o) => String(o) === e.target.value))}>
+        <option value="">{required ? "Choose…" : "None"}</option>
+        {opts.map((o) => <option key={String(o)} value={String(o)}>{sentenceCase(String(o))}</option>)}
+      </select>
+    );
+  }
+  switch (prop.type) {
+    case "boolean":
+      return <label className="ftoggle"><input id={id} type="checkbox" checked={value === true} disabled={ro} onChange={(e) => onChange(e.target.checked ? true : undefined)} /> {value ? "On" : "Off"}</label>;
+    case "integer":
+    case "number":
+      return <input id={id} type="number" className="fnum" value={value ?? ""} disabled={ro} min={prop.minimum} max={prop.maximum} step={prop.type === "integer" ? 1 : "any"}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))} />;
+  }
+  const str = typeof value === "string" ? value : "";
+  const set = (s: string) => onChange(s === "" ? undefined : s);
+  const fmt = formatOf(prop);
+  if (fmt === "rich") return <RichText id={id} value={str} onChange={set} max={prop.maxLength} readOnly={ro} />;
+  if (fmt === "link") {
+    const problem = str ? linkProblem(str) : null;
+    return (
+      <>
+        <input id={id} type="text" inputMode="url" value={str} disabled={ro} placeholder={placeholder ?? "https://…, /path, #anchor or mailto:"} onChange={(e) => set(e.target.value)} />
+        {problem && <div className="fwarn">This link {problem}</div>}
+      </>
+    );
+  }
+  if (prop.format === "date") return <input id={id} type="date" value={str} disabled={ro} onChange={(e) => set(e.target.value)} />;
+  if (prop.format === "email") return <input id={id} type="email" value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />;
+  const max: number | undefined = typeof prop.maxLength === "number" ? prop.maxLength : undefined;
+  const long = ui(prop, "widget") === "textarea" || max === undefined || max > 200;
+  return (
+    <>
+      {long ? <textarea id={id} rows={Math.min(8, Math.max(3, Math.ceil(str.length / 70)))} value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
+        : <input id={id} type="text" value={str} disabled={ro} placeholder={placeholder ?? (prop.format === "date-time" ? "2026-12-31T09:00:00+08:00" : undefined)} onChange={(e) => set(e.target.value)} />}
+      {max !== undefined && <Counter n={str.length} max={max} />}
+    </>
+  );
+}
+
+function Counter({ n, max }: { n: number; max: number }) {
+  return <div className={`fcount ${n > max ? "over" : ""}`}>{n} / {max}</div>;
+}
+
+/** Rich text: Markdown in a textarea with a small toolbar (the subset ContentFormats allows: ##–####, lists, bold, italic, links, quotes, code). */
+function RichText({ id, value, onChange, max, readOnly }: { id: string; value: string; onChange: (s: string) => void; max?: number; readOnly?: boolean }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const wrap = (before: string, after = before, fallback = "text") => {
+    const t = ref.current; if (!t) return;
+    const { selectionStart: a, selectionEnd: b } = t;
+    const sel = value.slice(a, b) || fallback;
+    onChange(value.slice(0, a) + before + sel + after + value.slice(b));
+    requestAnimationFrame(() => { t.focus(); t.setSelectionRange(a + before.length, a + before.length + sel.length); });
+  };
+  const line = (prefix: string) => {
+    const t = ref.current; if (!t) return;
+    const start = value.lastIndexOf("\n", t.selectionStart - 1) + 1;
+    onChange(value.slice(0, start) + prefix + value.slice(start));
+    requestAnimationFrame(() => { t.focus(); t.setSelectionRange(t.selectionStart + prefix.length, t.selectionStart + prefix.length); });
+  };
+  return (
+    <div className="frich">
+      {!readOnly && (
+        <div className="frich-bar" role="toolbar" aria-label="Formatting">
+          <button type="button" title="Heading" onClick={() => line("## ")}>H2</button>
+          <button type="button" title="Subheading" onClick={() => line("### ")}>H3</button>
+          <button type="button" title="Bold" onClick={() => wrap("**")}><b>B</b></button>
+          <button type="button" title="Italic" onClick={() => wrap("*")}><i>I</i></button>
+          <button type="button" title="Bulleted list" onClick={() => line("- ")}>•</button>
+          <button type="button" title="Numbered list" onClick={() => line("1. ")}>1.</button>
+          <button type="button" title="Quote" onClick={() => line("> ")}>“</button>
+          <button type="button" title="Link" onClick={() => wrap("[", "](https://)", "link text")}>Link</button>
+          <button type="button" title="Code" onClick={() => wrap("`")}>{"</>"}</button>
+        </div>
+      )}
+      <textarea id={id} ref={ref} rows={Math.min(18, Math.max(6, value.split("\n").length + 2))} value={value} disabled={readOnly} onChange={(e) => onChange(e.target.value)} />
+      {max !== undefined && <Counter n={value.length} max={max} />}
+    </div>
+  );
+}
+
+/** A reference to a media file, page or content item: search_content narrowed to the kind (and schema) the field takes. */
+function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
+  id: string; kind?: string; schemaKey?: string; value: any; onChange: (v: any) => void; ctx: Ctx;
+}) {
+  const current: string | undefined = isObj(value) && typeof value.ref === "string" ? value.ref : undefined;
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [label, setLabel] = useState<string>("");
+  useEffect(() => { setLabel(""); }, [current]);
+  const search = async () => {
+    if (!q.trim()) return;
+    setBusy(true); setErr("");
+    const params = new URLSearchParams({ q, site: ctx.site, ...(kind ? { kind } : {}), ...(schemaKey ? { schema: schemaKey } : {}) });
+    try { const r = await api<any>(`/api/search?${params}`); setHits(Array.isArray(r) ? r : r?.hits ?? r?.results ?? []); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const what = kind === "media" ? "media" : kind === "page" ? "pages" : "content";
+  return (
+    <div className="fref" id={id}>
+      <div className="fref-cur">
+        {current ? <><span>{label || current}</span>{!ctx.readOnly && <button type="button" className="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}</>
+          : <span className="muted">Nothing chosen</span>}
+      </div>
+      {!ctx.readOnly && (
+        <div className="fref-search">
+          <input type="search" value={q} placeholder={`Search ${what}${schemaKey ? ` (${schemaKey})` : ""}`} aria-label={`Search ${what}`}
+            onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void search(); } }} />
+          <button type="button" className="btn ghost sm" disabled={busy || !q.trim()} onClick={() => void search()}>{busy ? "Searching…" : "Search"}</button>
+        </div>
+      )}
+      {err && <div className="ferr">{err}</div>}
+      {hits && (
+        <ul className="fref-hits">
+          {hits.length === 0 && <li className="muted small">No matches.</li>}
+          {uniqueHits(hits).slice(0, 8).map((h) => (
+            <li key={h.itemId}>
+              <button type="button" onClick={() => { onChange({ ref: h.itemId }); setLabel(h.title || h.path); setHits(null); setQ(""); }}>
+                <b>{h.title || h.path}</b> <span className="meta">{h.url ?? h.path}{h.schema ? ` · ${h.schema}` : ""}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+const uniqueHits = (hits: any[]) => hits.filter((h, i) => hits.findIndex((x) => x.itemId === h.itemId) === i);
+
+// ---- Choices and lists
+
+/** One slot that takes one of several components: a picker for the type, then that component's fields. */
+function ChoiceEditor({ path, prop, value, onChange, ctx }: { path: string; prop: JObj; value: any; onChange: (v: any) => void; ctx: Ctx }) {
+  const choices = prop[CHOICES] as Record<string, JObj>;
+  const names = Object.keys(choices).length ? Object.keys(choices) : componentKeys(prop);
+  const obj: JObj = isObj(value) ? value : {};
+  const chosen: string | undefined = obj[TYPE_PROPERTY];
+  return (
+    <>
+      <div className="ffield">
+        <label className="flabel">Type</label>
+        <select value={chosen ?? ""} disabled={ctx.readOnly} onChange={(e) => onChange(e.target.value ? { [TYPE_PROPERTY]: e.target.value } : undefined)}>
+          <option value="">Choose…</option>
+          {names.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
+      {chosen && isObj(choices[chosen]) && (
+        <ObjectFields path={path} schema={choices[chosen]} value={obj} onChange={(v) => onChange({ ...v, [TYPE_PROPERTY]: chosen })} ctx={ctx} hide={[TYPE_PROPERTY]} />
+      )}
+    </>
+  );
+}
+
+function blankFor(items: JObj, component?: string): any {
+  if (component) return { [TYPE_PROPERTY]: component };
+  if (items.type === "object" || isObj(items.properties)) return {};
+  if (items.type === "boolean") return false;
+  if (items.type === "integer" || items.type === "number") return typeof items.minimum === "number" ? items.minimum : 0;
+  if (Array.isArray(items.enum)) return items.enum[0];
+  return "";
+}
+
+/** A repeatable list: add, remove, move up or down (or drag), collapse each item. A list of several components adds by type. */
+function ListEditor({ path, prop, value, onChange, ctx }: { path: string; prop: JObj; value: any[]; onChange: (v: any[]) => void; ctx: Ctx }) {
+  const items: JObj = isObj(prop.items) ? prop.items : {};
+  const choices: Record<string, JObj> | null = isObj(items[CHOICES]) ? items[CHOICES] : null;
+  const max: number | undefined = prop.maxItems, min: number | undefined = prop.minItems;
+  const [drag, setDrag] = useState<number | null>(null);
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= value.length || from === to) return;
+    const next = [...value]; const [x] = next.splice(from, 1); next.splice(to, 0, x); onChange(next);
+  };
+  const full = max !== undefined && value.length >= max;
+  const ro = ctx.readOnly;
+  return (
+    <div className="flist">
+      {value.length === 0 && <div className="muted small">No items yet.{min ? ` Needs at least ${min}.` : ""}</div>}
+      {value.map((v, i) => {
+        const ipath = `${path}[${i}]`;
+        const name = choices && isObj(v) ? v[TYPE_PROPERTY] ?? "Item" : `Item ${i + 1}`;
+        const objectItem = !!choices || items.type === "object" || isObj(items.properties);
+        return (
+          <div key={i} className={`flist-item ${drag === i ? "dragging" : ""}`} draggable={!ro}
+            onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
+            onDragOver={(e) => { if (drag !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (drag !== null) move(drag, i); setDrag(null); }}>
+            <div className="flist-head">
+              {!ro && <span className="grip" title="Drag to reorder" aria-hidden>⋮⋮</span>}
+              <span className="grow small"><b>{choices ? name : `${i + 1}.`}</b> <span className="muted">{objectItem ? summaryOf(items, v).replace(/^[^:]+: /, "") : ""}</span></span>
+              {!ro && <>
+                <button type="button" className="icon-btn" aria-label={`Move item ${i + 1} up`} disabled={i === 0} onClick={() => move(i, i - 1)}>↑</button>
+                <button type="button" className="icon-btn" aria-label={`Move item ${i + 1} down`} disabled={i === value.length - 1} onClick={() => move(i, i + 1)}>↓</button>
+                <button type="button" className="icon-btn" aria-label={`Remove item ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>✕</button>
+              </>}
+            </div>
+            {objectItem ? (
+              <CollapsibleItem open={hasErrorWithin(ctx, ipath) || !summaryOf(items, v) || summaryOf(items, v) === "Empty"}>
+                {choices ? (isObj(choices[name]) ? <ObjectFields path={ipath} schema={choices[name]} value={isObj(v) ? v : {}} hide={[TYPE_PROPERTY]}
+                  onChange={(nv) => onChange(value.map((x, j) => (j === i ? { ...nv, [TYPE_PROPERTY]: name } : x)))} ctx={ctx} /> : <Errors ctx={ctx} path={`${ipath}.${TYPE_PROPERTY}`} />)
+                  : <ObjectFields path={ipath} schema={items} value={isObj(v) ? v : {}} onChange={(nv) => onChange(value.map((x, j) => (j === i ? nv : x)))} ctx={ctx} />}
+              </CollapsibleItem>
+            ) : (
+              <Widget id={"f" + ipath.replace(/[^a-zA-Z0-9]/g, "_")} prop={items} value={v} required ctx={ctx}
+                onChange={(nv) => onChange(value.map((x, j) => (j === i ? (nv === undefined ? blankFor(items) : nv) : x)))} />
+            )}
+            <Errors ctx={ctx} path={ipath} />
+          </div>
+        );
+      })}
+      {!ro && (
+        <div className="flist-add">
+          {choices ? Object.keys(choices).map((c) => (
+            <button key={c} type="button" className="btn ghost sm" disabled={full} onClick={() => onChange([...value, blankFor(items, c)])}>Add {c}</button>
+          )) : <button type="button" className="btn ghost sm" disabled={full} onClick={() => onChange([...value, blankFor(items)])}>Add</button>}
+          {max !== undefined && <span className="meta">{value.length} of {max}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CollapsibleItem({ open, children }: { open: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(open);
+  useEffect(() => { if (open) setShown(true); }, [open]);
+  return shown
+    ? <div className="flist-body">{children}<button type="button" className="linkish small" onClick={() => setShown(false)}>Collapse</button></div>
+    : <button type="button" className="linkish small" onClick={() => setShown(true)}>Edit</button>;
+}
