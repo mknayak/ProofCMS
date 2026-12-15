@@ -7,17 +7,58 @@ using ProofCMS.Repository;
 
 namespace ProofCMS.Services.Admin;
 
-public sealed record SiteInput(string Key, string? Name = null, string[]? Domains = null, string[]? Locales = null, string? DefaultLocale = null, JsonObject? Settings = null);
+/// <param name="Packages">Built-in packages to install on a new site. Null means the starter package; an empty list means none.</param>
+public sealed record SiteInput(string Key, string? Name = null, string[]? Domains = null, string[]? Locales = null, string? DefaultLocale = null, JsonObject? Settings = null,
+    string[]? Packages = null);
 public sealed record SiteResult(Site Site, IReadOnlyList<Group> Groups);
 
 /// <summary>manage_site: creates a site (with /web and /data roots and default groups) or updates it.</summary>
 public sealed class ManageSite(CmsContext ctx)
 {
+    /// <summary>The package a new site gets unless it asks for others (or none).</summary>
+    public const string DefaultPackage = "starter";
+
+    /// <summary>The roles the person who creates a site gets on it, so they can author and build there straight away.
+    /// Not Approver: nobody approves their own change, so publishing waits for someone added to the Approvers group.</summary>
+    public static readonly Role[] CreatorRoles = [Role.Author, Role.Developer, Role.Admin];
+
     public async Task<WriteResult<SiteResult>> CreateAsync(CallerContext caller, SiteInput input, WriteOptions opts, CancellationToken ct = default)
     {
         caller.RequireGlobal(Permission.ManageSites);
         if (!opts.DryRun) ctx.RequireStepUp(caller, "manage_site");
         if (!Regex.IsMatch(input.Key, "^[a-z0-9][a-z0-9-]{1,40}$")) throw CmsException.Invalid($"Site key '{input.Key}' is not valid.", "Use lower-case letters, digits and hyphens.");
+        var packages = (input.Packages ?? [DefaultPackage]).Select(p => p.Trim().ToLowerInvariant()).Where(p => p.Length > 0).Distinct().ToList();
+        if (packages.FirstOrDefault(p => Packages.PackageLibrary.Files(p) is null) is { } unknown)
+            throw CmsException.Invalid($"There's no built-in package called '{unknown}'.",
+                $"Built-in packages: {string.Join(", ", Packages.PackageLibrary.Names)}. Leave packages out for the starter package, or send [] for none.");
+
+        var (result, site) = await SaveNewSiteAsync(caller, input, opts, ct);
+        if (opts.DryRun || packages.Count == 0)
+            return packages.Count == 0 ? result : result with { Summary = $"{result.Summary} It would get the {Names(packages)}." };
+
+        // Packages install after the site is committed, each in its own step; the creator is a Developer there now.
+        var developer = caller.WithSiteRoles(site.Id, CreatorRoles);
+        var summary = result.Summary;
+        foreach (var name in packages)
+        {
+            try
+            {
+                var installed = await new Packages.ManagePackages(ctx).InstallAsync(developer, site.Key, name, null, WriteOptions.Default, ct);
+                summary += $" Installed the {name} package {installed.Data.Version}.";
+            }
+            catch (CmsException ex)
+            {
+                summary += $" The site was created, but installing the {name} package failed: {ex.Message} Install it with manage_packages.";
+            }
+        }
+        return result with { Summary = summary };
+    }
+
+    private static string Names(IReadOnlyList<string> packages) =>
+        packages.Count == 1 ? $"{packages[0]} package" : $"{string.Join(", ", packages)} packages";
+
+    private async Task<(WriteResult<SiteResult> Result, Site Site)> SaveNewSiteAsync(CallerContext caller, SiteInput input, WriteOptions opts, CancellationToken ct)
+    {
         await using var s = await ctx.Store.OpenAsync(ct);
         if (await s.Sites.GetByKeyAsync(input.Key, ct) is not null) throw CmsException.Conflict($"Site '{input.Key}' already exists.");
         var now = ctx.Clock.UtcNow;
@@ -37,14 +78,15 @@ public sealed class ManageSite(CmsContext ctx)
         var groups = new List<Group>();
         foreach (var (role, label) in new[] { (Role.Author, "Authors"), (Role.Approver, "Approvers"), (Role.Developer, "Developers"), (Role.Admin, "Admins") })
         {
-            var g = new Group { SiteId = site.Id, Name = $"{site.Name} {label}", Roles = [role] };
+            var g = new Group { SiteId = site.Id, Name = $"{site.Name} {label}", Roles = [role], MemberIds = CreatorRoles.Contains(role) ? [caller.UserId] : [] };
             await s.Identity.AddGroupAsync(g, ct);
             groups.Add(g);
         }
-        var summary = $"Created site {site.Key} with /web and /data and groups {string.Join(", ", groups.Select(g => g.Name))}.";
+        var summary = $"Created site {site.Key} with /web and /data and groups {string.Join(", ", groups.Select(g => g.Name))}. " +
+                      $"You're in its Authors, Developers and Admins groups. Add someone to {site.Name} Approvers to publish, since nobody approves their own change.";
         await Audit.WriteAsync(s, ctx, caller, "manage_site", summary, site.Id, ct: ct);
         if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<SiteResult>(summary, opts.DryRun, new SiteResult(site, groups));
+        return (new WriteResult<SiteResult>(summary, opts.DryRun, new SiteResult(site, groups)), site);
     }
 
     public async Task<WriteResult<SiteResult>> UpdateAsync(CallerContext caller, SiteInput input, WriteOptions opts, CancellationToken ct = default)

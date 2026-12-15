@@ -84,8 +84,8 @@ public sealed class Bootstrap(CmsContext ctx)
         await groupsUc.UpdateAsync(adminCaller, groups[Role.Approver].Id, ["approver@demo.local"], null, null, WriteOptions.Default, ct);
 
         var dev = await CallerAsync(admin.Id, ct);
-        var starter = await new Packages.ManagePackages(ctx).InstallAsync(dev, "demo", "starter", null, WriteOptions.Default, ct);
-        log.Add($"Installed the starter package {starter.Data.Version}: {string.Join(", ", StarterSchemas.All.Select(x => x.Key))}.");
+        // Site creation installed the starter package.
+        log.Add($"Installed the starter package {Packages.PackageLibrary.Get("starter").Version}: {string.Join(", ", StarterSchemas.All.Select(x => x.Key))}.");
 
         var image = (await new CreateItem(ctx).ExecuteAsync(dev, new CreateItemInput("demo", "Image", "Team photo", JsonNode.Parse("""
             { "url": "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200", "alt": "A team working together around a table", "width": 1200, "height": 800 }

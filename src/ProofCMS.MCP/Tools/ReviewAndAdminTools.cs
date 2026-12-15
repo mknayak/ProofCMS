@@ -172,12 +172,14 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
     public Task<string> DismissReviewAlert(string site, string alert_id, string? idempotency_key = null) =>
         Write("dismiss_review_alert", false, idempotency_key, (c, o) => new DismissReviewAlert(ctx).ExecuteAsync(c, site, alert_id, o));
 
-    [McpServerTool(Name = "manage_site"), Description("Creates a site (action=create; adds /web, /data and default Authors/Approvers/Developers/Admins groups) or updates one (action=update). settings is merged: { layout: { nav, footer }, theme: { accent }, policy: { banned_terms }, redirects: { \"/old-path\": \"/new-path\", \"/older\": { to: \"https://…\", status: 302 } } }. Redirects (301 unless status says 302, 307 or 308) are for old addresses that aren't pages; set one to null to remove it; a published site gets the list at once. Use move_page, not this list, to move a page.")]
+    [McpServerTool(Name = "manage_site"), Description("Creates a site (action=create; adds /web, /data and default Authors/Approvers/Developers/Admins groups, puts you in Authors, Developers and Admins, and installs the starter package unless packages says otherwise: [] for none) or updates one (action=update). settings is merged: { layout: { nav, footer }, theme: { accent }, policy: { banned_terms }, redirects: { \"/old-path\": \"/new-path\", \"/older\": { to: \"https://…\", status: 302 } } }. Redirects (301 unless status says 302, 307 or 308) are for old addresses that aren't pages; set one to null to remove it; a published site gets the list at once. Use move_page, not this list, to move a page.")]
     public Task<string> ManageSite([Description("create or update")] string action, string key, string? name = null, string[]? domains = null, string[]? locales = null,
-        string? default_locale = null, JsonElement? settings = null, bool dry_run = false, string? idempotency_key = null) =>
+        string? default_locale = null, JsonElement? settings = null,
+        [Description("create only: built-in packages to install. Leave out for the starter package; [] for none.")] string[]? packages = null,
+        bool dry_run = false, string? idempotency_key = null) =>
         Write("manage_site", dry_run, idempotency_key, (c, o) =>
         {
-            var input = new SiteInput(key, name, domains, locales, default_locale, Obj(settings));
+            var input = new SiteInput(key, name, domains, locales, default_locale, Obj(settings), packages);
             return action switch
             {
                 "create" => new ManageSite(ctx).CreateAsync(c, input, o),
