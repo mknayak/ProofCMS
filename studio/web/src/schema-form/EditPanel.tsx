@@ -5,9 +5,19 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { ItemDetail } from "../api";
-import { SchemaForm } from "./SchemaForm";
+import { SchemaForm, type SearchFn } from "./SchemaForm";
 import { mergePatch } from "./mergePatch";
+import { blockProblems } from "./problems";
 import { deepEqual, prune, validate, type JObj, type Problem } from "./validate";
+
+/** Studio's picker search: search_content through Studio's server. */
+const studioSearch: SearchFn = async (q, { site, kind, schema }) => {
+  const params = new URLSearchParams({ q, site, ...(kind ? { kind } : {}), ...(schema ? { schema } : {}) });
+  const r = await fetch(`/api/search?${params}`, { credentials: "same-origin" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`);
+  return Array.isArray(j) ? j : j?.hits ?? j?.results ?? [];
+};
 
 type SchemaInfo = { key: string; name: string; kind: string; version?: number | null; json?: JObj | null };
 const schemaCache = new Map<string, Promise<SchemaInfo>>();
@@ -34,19 +44,6 @@ async function save(body: Record<string, unknown>): Promise<SaveResult> {
   const j = await r.json().catch(() => ({}));
   if (r.ok) return { ok: true };
   return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
-}
-
-/** Server paths for a block ($.zones.hero[0].inline.title) as the form's paths ($.title). Variant problems become "variant". */
-export function blockProblems(problems: Problem[], zone: string, index: number): { fields: Problem[]; variant: string[]; other: string[] } {
-  const base = `$.zones.${zone}[${index}]`;
-  const out = { fields: [] as Problem[], variant: [] as string[], other: [] as string[] };
-  for (const p of problems) {
-    if (p.path === `${base}.inline`) out.fields.push({ path: "$", message: p.message });
-    else if (p.path.startsWith(`${base}.inline.`) || p.path.startsWith(`${base}.inline[`)) out.fields.push({ path: "$" + p.path.slice(`${base}.inline`.length), message: p.message });
-    else if (p.path === `${base}.variant`) out.variant.push(p.message);
-    else out.other.push(`${p.path}: ${p.message}`);
-  }
-  return out;
 }
 
 export function EditPanel({ detail, canEdit, onReload, onOpen }: { detail: ItemDetail; canEdit: boolean; onReload: () => void; onOpen?: (item: string) => void }) {
@@ -105,7 +102,7 @@ function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDet
   return (
     <section className="eitem">
       <h4>Page fields <span className="meta">{schemaKey}</span></h4>
-      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} hide={["zones"]} readOnly={readOnly} />
+      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} hide={["zones"]} readOnly={readOnly} />
       {!readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave} onReset={() => { setValue(original); setProblems([]); setStatus({}); }} />}
     </section>
   );
@@ -183,7 +180,7 @@ function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onO
               {variantErr.map((m, i) => <div key={i} className="ferr">{m.charAt(0).toUpperCase() + m.slice(1)}</div>)}
             </div>
           )}
-          {schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} readOnly={readOnly} />}
+          {schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} readOnly={readOnly} />}
           {schema && !readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave}
             onReset={() => { setValue(original); setVariant(block.variant ?? ""); setProblems([]); setVariantErr([]); setStatus({}); }} />}
         </div>

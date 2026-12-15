@@ -4,10 +4,14 @@
  * order from x-ui.order. Fields with x-when show only while their condition holds.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "../api";
+import "./schema-form.css";
 import { CHOICES, TYPE_PROPERTY, componentKeys, formatOf, isActive, linkProblem, type JObj, type Problem } from "./validate";
 
-type Ctx = { site: string; errors: Problem[]; readOnly?: boolean };
+/** Finds items for the media and item pickers: Studio uses /api/search, the MCP app calls search_content through its host. */
+export type SearchFn = (query: string, opts: { site: string; kind?: string; schema?: string }) => Promise<SearchHit[]>;
+export type SearchHit = { itemId: string; title?: string | null; path: string; url?: string | null; schema?: string | null };
+
+type Ctx = { site: string; errors: Problem[]; readOnly?: boolean; search: SearchFn };
 const isObj = (v: unknown): v is JObj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function sentenceCase(name: string): string {
@@ -23,10 +27,10 @@ function orderedProps(schema: JObj, hide: string[]): Array<[string, JObj]> {
   return props.map((e, i) => ({ e, i, o: typeof ui(e[1], "order") === "number" ? ui(e[1], "order") as number : 1e6 + i })).sort((a, b) => a.o - b.o).map((x) => x.e);
 }
 
-export function SchemaForm({ schema, value, onChange, site, errors, hide = [], readOnly }: {
-  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; hide?: string[]; readOnly?: boolean;
+export function SchemaForm({ schema, value, onChange, site, errors, search, hide = [], readOnly }: {
+  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; search: SearchFn; hide?: string[]; readOnly?: boolean;
 }) {
-  const ctx: Ctx = { site, errors, readOnly };
+  const ctx: Ctx = { site, errors, readOnly, search };
   return <div className="sform"><ObjectFields path="$" schema={schema} value={value} onChange={onChange} ctx={ctx} hide={hide} /></div>;
 }
 
@@ -227,7 +231,7 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
 }) {
   const current: string | undefined = isObj(value) && typeof value.ref === "string" ? value.ref : undefined;
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<any[] | null>(null);
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [label, setLabel] = useState<string>("");
@@ -235,8 +239,7 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
   const search = async () => {
     if (!q.trim()) return;
     setBusy(true); setErr("");
-    const params = new URLSearchParams({ q, site: ctx.site, ...(kind ? { kind } : {}), ...(schemaKey ? { schema: schemaKey } : {}) });
-    try { const r = await api<any>(`/api/search?${params}`); setHits(Array.isArray(r) ? r : r?.hits ?? r?.results ?? []); }
+    try { setHits(await ctx.search(q, { site: ctx.site, kind, schema: schemaKey })); }
     catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -270,7 +273,7 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
     </div>
   );
 }
-const uniqueHits = (hits: any[]) => hits.filter((h, i) => hits.findIndex((x) => x.itemId === h.itemId) === i);
+const uniqueHits = (hits: SearchHit[]) => hits.filter((h, i) => hits.findIndex((x) => x.itemId === h.itemId) === i);
 
 // ---- Choices and lists
 

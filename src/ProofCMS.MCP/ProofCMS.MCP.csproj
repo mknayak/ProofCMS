@@ -24,5 +24,7 @@
   <ItemGroup>
     <!-- Skills/{role}/{name}/SKILL.md (+ supporting files), served over MCP. -->
     <EmbeddedResource Include="Skills/**/*.md" LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The form editor as one HTML file, built from studio/web/mcp-app (npm run build:mcp-app). -->
+    <EmbeddedResource Include="Apps/editor.html" LogicalName="ProofCMS.MCP.Apps.editor.html" />
   </ItemGroup>
 </Project>
