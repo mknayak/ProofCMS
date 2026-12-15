@@ -356,6 +356,8 @@ function handler(event) {
 
 Redirects are in `{site}/redirects.json` and are applied by the development host only; at the edge, apply them with CloudFront Functions or your frontend.
 
+**Redirect list.** Old addresses that were never ProofCMS pages (a site you're moving from) go in site settings: `manage_site` `action=update` with `settings: { "redirects": { "/old-post": "/blog/new-post", "/tools/planner": { "to": "https://planner.example.com", "status": 302 } } }`. It's an object, so a merge adds or changes one entry and `{ "/old-post": null }` removes one. Old addresses are paths, matched like page URLs (lower case, no trailing slash, no query); new ones are site paths (which may keep `?query` or `#fragment`) or https URLs; status is 301, 302, 307 or 308 (default 301). Duplicates, loops and self-redirects are refused with each entry named; up to 10,000 entries. Publishing writes them with `move_page`'s 301s (the list wins on the same address), drops any address that is a live page (the page is served), and points every redirect straight at its final address. A published site gets a changed list at once (a publish with no pages); otherwise it goes live with the first publish.
+
 ## Sign-on
 
 Passwordless, built on the BCL (no identity packages), in `ProofCMS.Identity` (primitives), `ProofCMS.Services/Auth` (use cases) and `ProofCMS.MCP/Auth` (endpoints and pages):

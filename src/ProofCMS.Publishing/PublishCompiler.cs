@@ -206,9 +206,14 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                 await target.DeleteAsync(key, ct);
 
             // ---- 3. Redirects, sitemap, visitor search index, manifest
+            // move_page's 301s plus the site settings list; a live page wins over a redirect at the same address.
             var redirectRoutes = await s.Routes.ListAsync(site.Id, RouteKind.Redirect, ct);
-            manifest.Redirects.AddRange(redirectRoutes.Where(r => r.RedirectTo is not null)
-                .Select(r => new Redirect(r.Path, r.RedirectTo!, r.StatusCode)));
+            var (listed, _) = SiteRedirects.Parse(Json.ParseObject(site.Settings)["redirects"]);
+            var livePaths = manifest.Routes.SelectMany(r => r.Value.Keys).ToHashSet(StringComparer.Ordinal);
+            manifest.Redirects.AddRange(SiteRedirects.Resolve(
+                    redirectRoutes.Where(r => r.RedirectTo is not null).Select(r => new SiteRedirects.Entry(r.Path, r.RedirectTo!, r.StatusCode)),
+                    listed, livePaths)
+                .Select(r => new Redirect(r.From, r.To, r.Status)));
             await target.WriteAsync(Keys.Redirects(site.Key), JsonSerializer.SerializeToUtf8Bytes(manifest.Redirects, Json.Options), "application/json", ct);
             await target.WriteAsync(Keys.Sitemap(site.Key), Encoding.UTF8.GetBytes(Sitemap(site, manifest)), "application/xml", ct);
             await target.WriteAsync(Keys.SearchIndex(site.Key), JsonSerializer.SerializeToUtf8Bytes(SearchIndex(manifest), Json.Options), "application/json", ct);
