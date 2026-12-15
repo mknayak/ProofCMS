@@ -375,7 +375,10 @@ app.MapGet("/sites/{site}/{**path}", async (string site, string? path, Cancellat
     if (html is not null) return Results.Bytes(html, "text/html; charset=utf-8");
     var manifest = await LiveManifest(site, ct);
     var redirect = manifest?.Redirects.FirstOrDefault(r => r.From == url);
-    return redirect is null ? Results.NotFound() : Results.Redirect($"/sites/{site}{redirect.To}", permanent: redirect.Status == 301);
+    if (redirect is null) return Results.NotFound();
+    // A site path stays under this host's /sites/{site}; an https target (settings.redirects) goes as is.
+    var to = redirect.To.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? redirect.To : $"/sites/{site}{redirect.To}";
+    return Results.Redirect(to, permanent: redirect.Status is 301 or 308, preserveMethod: redirect.Status is 307 or 308);
 });
 
 app.Run();

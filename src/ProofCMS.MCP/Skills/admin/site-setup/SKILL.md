@@ -6,6 +6,11 @@ description: Create or configure a site, its sections, people, groups, API keys,
 
 1. Site: `manage_site` with `action=create` adds /web, /data and default Authors, Approvers, Developers and Admins groups.
    `action=update` merges `settings` such as `{ layout: { nav, footer }, theme: { accent }, policy: { banned_terms } }`.
+   Redirects for old addresses (a site you're moving from, a retired section) go in `settings.redirects`:
+   `{ "/old-post": "/blog/new-post", "/tools/planner": { "to": "https://planner.example.com", "status": 302 } }`.
+   Status is 301 unless you say otherwise; `{ "/old-post": null }` removes one; loops and duplicates are refused.
+   A live page at the same address is shown instead of the redirect. A published site gets the list at once.
+   Moving a page on the authoring endpoint adds its own 301s, so list only addresses that were never pages here.
 2. Sections: `create_section` (e.g. parent /web, slug products) for top-level areas authors publish under.
 3. People: `manage_users` with `action=invite` (email, name) sends an enrolment link; `deactivate`, `reactivate`,
    `reset_2fa` (with a reason). Writes need a recent passkey or authenticator check (step-up).

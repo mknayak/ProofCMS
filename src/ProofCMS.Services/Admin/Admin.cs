@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Regex = System.Text.RegularExpressions.Regex;
 using ProofCMS.Core;
 using ProofCMS.Identity;
+using ProofCMS.Publishing;
 using ProofCMS.Repository;
 
 namespace ProofCMS.Services.Admin;
@@ -26,6 +27,7 @@ public sealed class ManageSite(CmsContext ctx)
             Key = input.Key, Name = input.Name ?? input.Key, Domains = input.Domains ?? [], Locales = locales,
             DefaultLocale = input.DefaultLocale ?? locales[0], Settings = (input.Settings ?? new JsonObject()).ToJsonString(), CreatedAt = now,
         };
+        CheckRedirects(Json.ParseObject(site.Settings));
         await s.Sites.AddAsync(site, ct);
         var web = new Item { SiteId = site.Id, Kind = ItemKind.Folder, Slug = "web", Path = Paths.WebRoot, Name = "Web", CreatedBy = caller.UserId, CreatedAt = now };
         var data = new Item { SiteId = site.Id, Kind = ItemKind.Folder, Slug = "data", Path = Paths.DataRoot, Name = "Data", CreatedBy = caller.UserId, CreatedAt = now };
@@ -47,6 +49,19 @@ public sealed class ManageSite(CmsContext ctx)
 
     public async Task<WriteResult<SiteResult>> UpdateAsync(CallerContext caller, SiteInput input, WriteOptions opts, CancellationToken ct = default)
     {
+        var (result, publishRedirects) = await SaveAsync(caller, input, opts, ct);
+        if (!publishRedirects) return result;
+        // A published site gets the new list at once: a publish with no pages rewrites only the manifest and redirects.
+        // It runs after the settings are committed and the store session is closed, since publishing opens its own.
+        var job = await ctx.Publisher.PublishAsync(new PublishRequest(result.Data.Site.Id, [], false, caller.UserId), ct);
+        var summary = result.Summary + (job.Status == PublishJobStatus.Succeeded
+            ? " The redirects are live."
+            : $" Saved, but putting the redirects live failed: {job.Error}. They go live with the next publish.");
+        return result with { Summary = summary };
+    }
+
+    private async Task<(WriteResult<SiteResult> Result, bool PublishRedirects)> SaveAsync(CallerContext caller, SiteInput input, WriteOptions opts, CancellationToken ct)
+    {
         await using var s = await ctx.Store.OpenAsync(ct);
         var site = await Load.SiteAsync(s, caller, input.Key, Permission.ManageSites, ct);
         if (!opts.DryRun) ctx.RequireStepUp(caller, "manage_site");
@@ -58,12 +73,46 @@ public sealed class ManageSite(CmsContext ctx)
             if (!site.Locales.Contains(input.DefaultLocale)) throw CmsException.Invalid("default_locale must be one of the site's locales.");
             site.DefaultLocale = input.DefaultLocale;
         }
+        var before = SiteRedirects.Parse(Json.ParseObject(site.Settings)["redirects"]).Entries;
         if (input.Settings is not null) site.Settings = JsonMerge.Apply(Json.ParseObject(site.Settings), input.Settings).ToJsonString();
+        var after = CheckRedirects(Json.ParseObject(site.Settings));
+        var redirectsChanged = !before.SequenceEqual(after);
         await s.Sites.UpdateAsync(site, ct);
         var summary = $"Updated site {site.Key}.";
+        if (redirectsChanged) summary += " " + await DescribeRedirectsAsync(s, site, before, after, ct);
         await Audit.WriteAsync(s, ctx, caller, "manage_site", summary, site.Id, ct: ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<SiteResult>(summary, opts.DryRun, new SiteResult(site, await s.Identity.ListGroupsAsync(site.Id, ct)));
+        var groups = await s.Identity.ListGroupsAsync(site.Id, ct);
+        var live = await s.Publishing.GetLiveSnapshotAsync(site.Id, ct) is not null;
+        if (opts.DryRun) return (new WriteResult<SiteResult>(summary, true, new SiteResult(site, groups)), false);
+        await s.CommitAsync(ct);
+        if (redirectsChanged && !live) summary += " They go live with the site's first publish.";
+        return (new WriteResult<SiteResult>(summary, false, new SiteResult(site, groups)), redirectsChanged && live);
+    }
+
+    /// <summary>Refuses a settings.redirects list with problems, naming each one.</summary>
+    private static IReadOnlyList<SiteRedirects.Entry> CheckRedirects(JsonObject settings)
+    {
+        var (entries, problems) = SiteRedirects.Parse(settings["redirects"]);
+        if (problems.Count > 0)
+            throw CmsException.Invalid($"settings.redirects has {problems.Count} problem(s): {problems[0]}",
+                "Fix the entries listed in details and send them again; an entry set to null removes it.", problems.Take(50).ToList());
+        return entries;
+    }
+
+    private static async Task<string> DescribeRedirectsAsync(IStoreSession s, Site site, IReadOnlyList<SiteRedirects.Entry> before,
+        IReadOnlyList<SiteRedirects.Entry> after, CancellationToken ct)
+    {
+        var old = before.ToDictionary(e => e.From, StringComparer.Ordinal);
+        var added = after.Count(e => !old.ContainsKey(e.From));
+        var changed = after.Count(e => old.TryGetValue(e.From, out var o) && o != e);
+        var removed = before.Count - (after.Count - added);
+        var text = $"Redirects: {after.Count} in the list ({added} added, {changed} changed, {removed} removed).";
+        // Pages that exist at a listed address are served instead of the redirect.
+        var pages = (await s.Routes.ListAsync(site.Id, RouteKind.Canonical, ct)).Select(r => r.Path).ToHashSet(StringComparer.Ordinal);
+        var shadowed = after.Where(e => pages.Contains(e.From)).Select(e => e.From).ToList();
+        if (shadowed.Count > 0)
+            text += $" {shadowed.Count} of them are addresses of pages, which win while they're live: {string.Join(", ", shadowed.Take(5))}{(shadowed.Count > 5 ? ", …" : "")}.";
+        return text;
     }
 }
 
