@@ -1,0 +1,47 @@
+{%- comment -%}
+A form that posts to ProofCMS. The server checks every answer again against the published definition,
+so the browser's checks here are only for convenience. Without JavaScript the form posts normally.
+{%- endcomment -%}
+{%- assign form = block | form -%}
+<form class="lc-form" method="post" action="{{ form.action }}" data-lc-form{% if form.success_message %} data-success="{{ form.success_message }}"{% endif %}>
+{%- if form.title %}<h2>{{ form.title }}</h2>{% endif -%}
+{%- if form.intro %}<p>{{ form.intro }}</p>{% endif -%}
+{%- for f in form.fields -%}
+{%- if f.type == "hidden" -%}{%- continue -%}{%- endif -%}
+{%- capture required -%}{% if f.required %} required{% endif %}{%- endcapture -%}
+{%- capture star -%}{% if f.required %} <span aria-hidden="true">*</span>{% endif %}{%- endcapture -%}
+{%- capture described -%}{% if f.help %} aria-describedby="{{ f.id }}-help"{% endif %}{%- endcapture -%}
+{%- capture placeholder -%}{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}{%- endcapture -%}
+<div class="lc-field">
+{%- case f.type -%}
+{%- when "checkbox" -%}
+<label class="lc-check"><input type="checkbox" id="{{ f.id }}" name="{{ f.name }}" value="yes"{{ required }}{{ described }}> {{ f.label }}</label>
+{%- when "radio" -%}
+<fieldset{{ described }}><legend>{{ f.label }}{{ star }}</legend>
+{%- for o in f.options -%}
+<label class="lc-check"><input type="radio" id="{{ f.id }}-{{ forloop.index0 }}" name="{{ f.name }}" value="{{ o }}"{{ required }}> {{ o }}</label>
+{%- endfor -%}
+</fieldset>
+{%- else -%}
+<label for="{{ f.id }}">{{ f.label }}{{ star }}</label>
+{%- if f.type == "textarea" -%}
+<textarea id="{{ f.id }}" name="{{ f.name }}" rows="5" maxlength="{{ f.limit }}"{{ placeholder }}{{ required }}{{ described }}></textarea>
+{%- elsif f.type == "select" -%}
+<select id="{{ f.id }}" name="{{ f.name }}"{{ required }}{{ described }}><option value="">{% if f.placeholder %}{{ f.placeholder }}{% else %}Choose…{% endif %}</option>
+{%- for o in f.options %}<option>{{ o }}</option>{% endfor -%}
+</select>
+{%- else -%}
+<input type="{{ f.type }}" id="{{ f.id }}" name="{{ f.name }}"
+{%- unless f.type == "date" or f.type == "number" %} maxlength="{{ f.limit }}"{% endunless -%}
+{%- if f.type == "number" %} step="any"{% endif -%}
+{{ placeholder }}
+{%- if f.type == "email" %} autocomplete="email"{% elsif f.type == "tel" %} autocomplete="tel"{% endif -%}
+{{ required }}{{ described }}>
+{%- endif -%}
+{%- endcase -%}
+{%- if f.help %}<small id="{{ f.id }}-help">{{ f.help }}</small>{% endif -%}
+</div>
+{%- endfor -%}
+<div class="lc-hp" aria-hidden="true"><label>Leave this empty <input type="text" name="{{ form.honeypot }}" tabindex="-1" autocomplete="off"></label></div>
+{%- capture disabled -%}{% if form.preview %} disabled title="Forms don't send from a preview"{% endif %}{%- endcapture -%}
+<button type="submit" class="lc-button"{{ disabled }}>{{ form.submit_label }}</button><p class="lc-form-status" role="status" aria-live="polite"></p></form>

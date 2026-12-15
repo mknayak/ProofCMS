@@ -1,0 +1,2 @@
+{%- assign role = data.role | str -%}
+<blockquote><p>{{ data.quote | str }}</p><cite>{{ data.author | str }}{% if role %}, {{ role }}{% endif %}</cite></blockquote>

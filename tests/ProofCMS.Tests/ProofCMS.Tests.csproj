@@ -17,4 +17,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- HTML the built-in C# renderer produced before the default Liquid theme replaced it. -->
+    <None Include="Themes/Golden/*.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

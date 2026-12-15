@@ -1,0 +1,3 @@
+# Theme templates and their reference HTML are compared byte for byte, so keep their line endings as committed.
+src/ProofCMS.Publishing/Themes/** text eol=lf
+tests/ProofCMS.Tests/Themes/Golden/*.html -text

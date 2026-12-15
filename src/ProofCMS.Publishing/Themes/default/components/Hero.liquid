@@ -1,0 +1,4 @@
+{%- assign title = data.title | str -%}
+{%- unless title -%}{%- assign title = data.headline | str -%}{%- endunless -%}
+{%- assign subtitle = data.subtitle | str -%}
+<div class="lc-hero">{{ data.image | img }}<div><h1>{{ title }}</h1>{% if subtitle %}<p>{{ subtitle }}</p>{% endif %}{{ data.cta | link_to: "lc-button" }}</div></div>

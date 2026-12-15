@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our team | Demo &lt;Site&gt; &amp; Co&#39;s</title>
+<meta name="robots" content="noindex, nofollow">
+<style>:root{--accent:#2563eb;--ink:#111827;--muted:#6b7280;--line:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink)}
+.lc-header{display:flex;gap:24px;align-items:center;padding:16px 32px;border-bottom:1px solid var(--line)}
+.lc-brand{font-weight:700;color:var(--ink);text-decoration:none}.lc-header nav a{margin-right:16px;color:var(--muted);text-decoration:none}
+main{max-width:960px;margin:0 auto;padding:32px}.lc-title{font-size:2.2rem;line-height:1.2}
+.lc-variant-dark{background:#111827;color:#f9fafb;padding:24px;border-radius:12px}.lc-variant-centered{text-align:center}.lc-hero{display:grid;gap:24px;align-items:center;padding:24px 0}.lc-hero h1{font-size:2.4rem;line-height:1.15;margin:0 0 8px}
+.lc-hero img{width:100%;height:auto;border-radius:12px}@media(min-width:800px){.lc-hero{grid-template-columns:1fr 1fr}}
+.lc-button{display:inline-block;background:var(--accent);color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none}
+.lc-block{margin:24px 0}.lc-carousel{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory}
+.lc-carousel figure{margin:0;flex:0 0 280px;scroll-snap-align:start}.lc-carousel img{width:100%;height:180px;object-fit:cover;border-radius:8px}
+blockquote{margin:0;padding:16px 24px;border-left:4px solid var(--accent);background:#f9fafb}cite{color:var(--muted)}
+a{color:var(--accent)}.lc-footer{padding:24px 32px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+.lc-preview{background:#fef3c7;color:#92400e;padding:6px 32px;font-size:.85rem}
+.lc-form{display:grid;gap:16px;max-width:560px}.lc-form h2,.lc-form>p{margin:0}.lc-field{display:grid;gap:4px}.lc-field label,.lc-field legend{font-weight:600}
+.lc-field input,.lc-field textarea,.lc-field select{font:inherit;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;width:100%}
+.lc-field fieldset{border:0;padding:0;margin:0;display:grid;gap:4px}.lc-check{font-weight:400!important;display:flex;gap:8px;align-items:center}
+.lc-check input{width:auto}.lc-field small{color:var(--muted)}.lc-form button{justify-self:start;border:0;font:inherit;cursor:pointer}
+.lc-form button:disabled{opacity:.6;cursor:default}.lc-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}</style>
+</head>
+<body>
+<div class="lc-preview">Preview — draft content, not live</div>
+<header class="lc-header"><a class="lc-brand" href="/">Demo &lt;Site&gt; &amp; Co&#39;s</a><nav></nav></header>
+<main>
+<h1 class="lc-title">Our team</h1>
+<section class="lc-zone lc-zone-main">
+<div class="lc-block lc-pricing" data-block="b_gen"><h2>Plans &amp; prices</h2><p>Simple &lt;pricing&gt;</p><p>Line one Line two with <strong>bold</strong></p><p>This text is long enough to be treated as Markdown by the generic renderer because it runs past one hundred and twenty characters in total length.</p><img src="/media/logo.svg" alt="Logo" loading="lazy"><img src="/media/p.jpg" alt="" loading="lazy"><p><a href="/more">More &amp; more</a></p><p><a href="#">javascript:void(0)</a></p><ul><li>Free</li><li>Pro</li><li>{&quot;price&quot;:10}</li><li>Enterprise &lt;custom&gt;</li><li>42</li><li></li></ul></div>
+<div class="lc-block lc-banner" data-block="b_mapped"><div class="lc-hero"><div><h1>Banner as hero</h1><p>via mapping</p><a class="lc-button" href="/go">/go</a></div></div></div>
+<div class="lc-block lc-include" data-include="itm_shared1"></div>
+<div class="lc-block lc-richtext" data-block="b_rt3"></div>
+<div class="lc-block lc-hero" data-block="b_hero2"><div class="lc-hero"><div><h1>Fallback headline</h1></div></div></div>
+</section>
+</main>
+<footer class="lc-footer">&#169; Demo &lt;Site&gt; &amp; Co&#39;s</footer>
+<script>(function(){var p=location.pathname.replace(/\/(index\.html)?$/,''),u='/about/team',root=u&&p.endsWith(u)?p.slice(0,p.length-u.length):p;
+document.querySelectorAll('[data-include]').forEach(function(el){fetch(root+'/_fragments/'+el.getAttribute('data-include')+'/').then(function(r){return r.ok?r.text():''}).then(function(h){if(h)el.outerHTML=h})})})();</script>
+<script>document.addEventListener('submit',function(e){var f=e.target;if(!f.matches||!f.matches('form[data-lc-form]'))return;e.preventDefault();
+var st=f.querySelector('.lc-form-status'),btn=f.querySelector('button[type=submit]');btn.disabled=true;st.textContent='Sending…';
+fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),headers:{'Accept':'application/json'}})
+.then(function(r){return r.json().catch(function(){return{ok:false,message:'Something went wrong. Please try again.'}})})
+.then(function(j){if(j.ok){var p=document.createElement('p');p.className='lc-form-done';p.setAttribute('role','status');p.textContent=f.getAttribute('data-success')||j.message||'Thank you.';f.replaceWith(p)}
+else{st.textContent=(j.problems&&j.problems.length?j.problems.join(' '):j.message)||'Please check the form.';btn.disabled=false}})
+.catch(function(){st.textContent='Could not send. Please check your connection and try again.';btn.disabled=false})});</script>
+</body>
+</html>

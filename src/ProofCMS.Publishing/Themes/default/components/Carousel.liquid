@@ -1,0 +1,14 @@
+{%- assign title = data.title | str -%}
+{% if title %}<h2>{{ title }}</h2>{% endif %}<div class="lc-carousel">
+{%- assign slides = data.slides | objects -%}
+{%- for slide in slides -%}
+<figure>{{ slide.image | img }}
+{%- assign caption = slide.title | str -%}
+{%- unless caption -%}{%- assign caption = slide.caption | str -%}{%- endunless -%}
+{%- if caption -%}
+{%- assign link = slide.link | href -%}
+<figcaption>{% if link %}<a href="{{ link }}"{{ slide.link | new_tab }}>{{ caption }}</a>{% else %}{{ caption }}{% endif %}</figcaption>
+{%- endif -%}
+</figure>
+{%- endfor -%}
+</div>

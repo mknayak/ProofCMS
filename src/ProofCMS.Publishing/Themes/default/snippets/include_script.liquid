@@ -1,0 +1,2 @@
+(function(){var p=location.pathname.replace(/\/(index\.html)?$/,''),u='{{ page_url | raw }}',root=u&&p.endsWith(u)?p.slice(0,p.length-u.length):p;
+document.querySelectorAll('[data-include]').forEach(function(el){fetch(root+'/_fragments/'+el.getAttribute('data-include')+'/').then(function(r){return r.ok?r.text():''}).then(function(h){if(h)el.outerHTML=h})})})();
