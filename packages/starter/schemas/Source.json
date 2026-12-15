@@ -1,0 +1,39 @@
+{
+  "name": "Source document",
+  "kind": "content",
+  "schema": {
+    "type": "object",
+    "required": [
+      "title",
+      "body"
+    ],
+    "description": "A reference document the policy reviewer can cite: pricing sheets, product facts, or an external reference copied in.",
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 200,
+        "x-search": "title"
+      },
+      "url": {
+        "type": "string",
+        "format": "uri",
+        "description": "Where it came from, if external"
+      },
+      "publisher": {
+        "type": "string",
+        "maxLength": 200,
+        "x-search": "keyword"
+      },
+      "retrieved": {
+        "type": "string",
+        "format": "date"
+      },
+      "body": {
+        "type": "string",
+        "maxLength": 100000,
+        "x-search": "body",
+        "description": "The source text. Key facts as 'Fact: value' lines are picked up by code."
+      }
+    }
+  }
+}

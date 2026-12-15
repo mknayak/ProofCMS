@@ -1,0 +1,97 @@
+{
+  "name": "Link",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "x-placement": "nested",
+    "x-link": true,
+    "required": [
+      "label",
+      "kind"
+    ],
+    "description": "A link inside another component. Pick what it points to with 'kind'.",
+    "x-required-when": {
+      "page": {
+        "kind": "page"
+      },
+      "url": {
+        "kind": "url"
+      },
+      "email": {
+        "kind": "email"
+      },
+      "media": {
+        "kind": "media"
+      }
+    },
+    "properties": {
+      "label": {
+        "type": "string",
+        "maxLength": 60,
+        "x-search": "body",
+        "description": "The words people click"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "page",
+          "url",
+          "email",
+          "media"
+        ],
+        "x-ui": {
+          "label": "Links to",
+          "widget": "segmented"
+        }
+      },
+      "page": {
+        "type": "object",
+        "x-ref": {
+          "kind": "page"
+        },
+        "x-when": {
+          "kind": "page"
+        }
+      },
+      "anchor": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+        "x-when": {
+          "kind": "page"
+        },
+        "description": "Optional section id on that page, without #"
+      },
+      "url": {
+        "type": "string",
+        "x-format": "link",
+        "x-when": {
+          "kind": "url"
+        },
+        "description": "https://… address on another site"
+      },
+      "email": {
+        "type": "string",
+        "format": "email",
+        "x-when": {
+          "kind": "email"
+        }
+      },
+      "media": {
+        "type": "object",
+        "x-ref": {
+          "kind": "media"
+        },
+        "x-when": {
+          "kind": "media"
+        },
+        "description": "An uploaded file, e.g. a PDF"
+      },
+      "new_tab": {
+        "type": "boolean",
+        "x-ui": {
+          "label": "Open in a new tab"
+        }
+      }
+    }
+  }
+}

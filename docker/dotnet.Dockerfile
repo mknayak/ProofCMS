@@ -7,6 +7,8 @@ ARG TARGETARCH
 WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
+# First-party content packages, embedded in ProofCMS.Services at build time.
+COPY packages/ packages/
 # Publish for the image's Linux architecture only (keeps ONNX Runtime's other native libraries out).
 RUN test -n "$APP" \
  && RID="linux-$([ "$TARGETARCH" = "amd64" ] && echo x64 || echo arm64)" \

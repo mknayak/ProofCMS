@@ -1,0 +1,26 @@
+{
+  "name": "Testimonial",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "required": [
+      "quote",
+      "author"
+    ],
+    "properties": {
+      "quote": {
+        "type": "string",
+        "maxLength": 600,
+        "x-search": "body"
+      },
+      "author": {
+        "type": "string",
+        "x-search": "keyword"
+      },
+      "role": {
+        "type": "string",
+        "x-search": "keyword"
+      }
+    }
+  }
+}

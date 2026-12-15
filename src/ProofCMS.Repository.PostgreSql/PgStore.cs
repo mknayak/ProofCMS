@@ -46,6 +46,7 @@ internal sealed class PgStoreSession : IStoreSession
         ReviewConfigs = new PgReviewConfigs(db);
         FormSubmissions = new PgFormSubmissions(db);
         Themes = new PgSiteThemes(db);
+        Packages = new PgSitePackages(db);
     }
 
     public ISiteRepository Sites { get; }
@@ -70,6 +71,7 @@ internal sealed class PgStoreSession : IStoreSession
     public IReviewConfigRepository ReviewConfigs { get; }
     public IFormSubmissionRepository FormSubmissions { get; }
     public ISiteThemeRepository Themes { get; }
+    public ISitePackageRepository Packages { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -921,6 +923,37 @@ internal sealed class PgSiteThemes(Db db) : ISiteThemeRepository
         VALUES (@id, @s, @n, @v, @d, @e, @h, @f::jsonb, @by, @at)
         """,
         new { id = t.Id, s = t.SiteId, n = t.Name, v = t.Version, d = t.Description, e = t.Extends, h = t.Hash, f = t.Files, by = t.CreatedBy, at = t.CreatedAt }, ct);
+}
+
+internal sealed class PgSitePackages(Db db) : ISitePackageRepository
+{
+    private static SitePackage Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Name = r.Str("name"), Version = r.Str("version"), Status = Parse<PackageStatus>(r.Str("status")),
+        Source = r.Str("source"), Files = r.Str("files"), Schemas = r.Arr("schemas"), Prompts = r.Arr("prompts"), Theme = r.StrN("theme"),
+        InstalledBy = r.Str("installed_by"), InstalledAt = r.Dto("installed_at"), UpdatedAt = r.Dto("updated_at"),
+    };
+
+    public async Task<IReadOnlyList<SitePackage>> ListAsync(string siteId, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM site_package WHERE site_id=@s ORDER BY name", new { s = siteId }, Map, ct);
+    public Task<SitePackage?> FindAsync(string siteId, string name, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM site_package WHERE site_id=@s AND name=@n", new { s = siteId, n = name }, Map, ct);
+    public Task AddAsync(SitePackage p, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO site_package (id, site_id, name, version, status, source, files, schemas, prompts, theme, installed_by, installed_at, updated_at)
+        VALUES (@id, @s, @n, @v, @st, @src, @f::jsonb, @sch, @pr, @th, @by, @at, @up)
+        """, Args(p), ct);
+    public Task UpdateAsync(SitePackage p, CancellationToken ct = default) => db.ExecAsync(
+        """
+        UPDATE site_package SET version=@v, status=@st, source=@src, files=@f::jsonb, schemas=@sch, prompts=@pr, theme=@th, updated_at=@up
+        WHERE id=@id
+        """, Args(p), ct);
+
+    private static object Args(SitePackage p) => new
+    {
+        id = p.Id, s = p.SiteId, n = p.Name, v = p.Version, st = Snake(p.Status), src = p.Source, f = p.Files, sch = p.Schemas, pr = p.Prompts,
+        th = p.Theme, by = p.InstalledBy, at = p.InstalledAt, up = p.UpdatedAt,
+    };
 }
 
 internal sealed class PgWebhooks(Db db) : IWebhookRepository

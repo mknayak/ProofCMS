@@ -1,0 +1,40 @@
+{
+  "name": "Hero",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "required": [
+      "title"
+    ],
+    "x-variants": [
+      "default",
+      "dark",
+      "centered"
+    ],
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 90,
+        "x-search": "title"
+      },
+      "subtitle": {
+        "type": "string",
+        "maxLength": 200,
+        "x-search": "body"
+      },
+      "image": {
+        "type": "object",
+        "x-ref": {
+          "kind": "media",
+          "schema": "Image"
+        }
+      },
+      "cta": {
+        "x-component": "Link",
+        "x-ui": {
+          "label": "Button"
+        }
+      }
+    }
+  }
+}

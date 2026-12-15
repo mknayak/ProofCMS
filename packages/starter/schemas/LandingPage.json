@@ -1,0 +1,35 @@
+{
+  "name": "Landing page",
+  "kind": "page",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "audience": {
+        "type": "string",
+        "enum": [
+          "general",
+          "developers",
+          "enterprise"
+        ],
+        "x-search": "facet"
+      }
+    },
+    "x-zones": {
+      "hero": {
+        "allow": [
+          "Hero"
+        ],
+        "max": 1
+      },
+      "main": {
+        "allow": [
+          "RichText",
+          "Carousel",
+          "Testimonial",
+          "Form"
+        ],
+        "max": 30
+      }
+    }
+  }
+}
