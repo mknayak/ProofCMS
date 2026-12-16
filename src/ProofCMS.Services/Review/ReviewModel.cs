@@ -53,6 +53,8 @@ public interface IReviewModel
 public sealed class UnavailableReviewModel(string reason = "no AI provider is configured") : IReviewModel
 {
     public string Name => "none";
+    /// <summary>Why no model is available, e.g. which setting is missing.</summary>
+    public string Reason => reason;
     public Task<ReviewModelResult> ScoreAsync(ReviewModelRequest request, CancellationToken ct = default) =>
         throw new ReviewModelUnavailableException(reason);
 }

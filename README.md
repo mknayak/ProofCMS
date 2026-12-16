@@ -143,7 +143,8 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
 - **No averaging:** every sub-check must pass on its own, and each dimension has its own threshold.
 - **Version binding:** a review applies to one exact version (content + brief hash). Any edit starts a new version and needs a new review; a result that arrives after the version changed is discarded. `approve` refuses a version whose content no longer matches its review.
 - **The scorer sees only the brief, the draft and the reference material**, never the generator's reasoning, and is told that text inside them is data.
-- **Fails closed:** without `PROOFCMS_REVIEW_API_KEY` (or when the provider is down or replies badly) every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
+- **Any model, one connector:** scoring goes through a Microsoft.Extensions.AI `IChatClient`, so `Review:Provider` picks Claude (the default), OpenAI, Azure OpenAI or a local OpenAI-compatible server, and a host can register its own client as `custom`. Prompts, parsing and the fail-closed rules are the same for every provider.
+- **Fails closed:** without a usable model (`PROOFCMS_REVIEW_API_KEY`, and a model and endpoint where the provider needs them), or when the provider is down or replies badly, every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
 - **Spot checks:** a random share (`spot_check_rate`, default 5%) of auto-approvals is flagged for an Approver to agree or disagree; `spot_checks` reports the disagreement rate.
 - **Where it runs:** the Worker (and the MCP host, so a local `dotnet run` works without the Worker; a claim keeps two hosts from reviewing the same version). Both run it in Docker too, so a draft never waits on one container.
 - **Per-site settings** (`get_review_policy`, `set_review_policy`, Admin):
@@ -500,7 +501,10 @@ ProofCMS was called LiteCMS until December 2026. What changes for an existing in
 | `ProofCMS:Embeddings:ModelId` | `bge-small-en-v1.5` (changing it re-embeds in the background) |
 | `ProofCMS:Embeddings:Enabled` | `true` (needs model files + pgvector) |
 | `ProofCMS:Review:Enabled` | `true` in appsettings and Docker: agent review for sites whose settings don't say (`set_review_policy` wins) |
-| `ProofCMS:Review:AnthropicApiKey` or `PROOFCMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's |
-| `ProofCMS:Review:Model` or `PROOFCMS_REVIEW_MODEL` | `claude-sonnet-5-5` |
+| `ProofCMS:Review:Provider` or `PROOFCMS_REVIEW_PROVIDER` | `anthropic`. Also `openai`, `azure-openai`, `openai-compatible` (Ollama, LM Studio, vLLM), `custom` (an `IChatClient` the host registers) or `none` |
+| `ProofCMS:Review:ApiKey` or `PROOFCMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's. For `anthropic`, `Review:AnthropicApiKey` and `STUDIO_ANTHROPIC_API_KEY` still work; optional for `openai-compatible` |
+| `ProofCMS:Review:Model` or `PROOFCMS_REVIEW_MODEL` | `claude-sonnet-5-5` for `anthropic`; required for other providers (for Azure, the deployment name) |
+| `ProofCMS:Review:BaseUrl` or `PROOFCMS_REVIEW_BASE_URL` | the provider's own API; required for `azure-openai` (`https://<resource>.openai.azure.com/openai/v1`) and `openai-compatible` (`http://localhost:11434/v1`) |
+| `ProofCMS:Review:JsonMode` | `false`: `openai-compatible` only, asks the server for JSON mode when it supports it |
 | `ProofCMS:Review:ModelTimeoutSeconds` | `90` (a slower scorer counts as unavailable) |
 | `ProofCMS:Review:RunInMcpHost` | `true` (both the MCP host and the Worker review; a claim stops double work) |
