@@ -57,6 +57,12 @@ public sealed class UnavailableReviewModel(string reason = "no AI provider is co
         throw new ReviewModelUnavailableException(reason);
 }
 
+public static class ReviewModels
+{
+    /// <summary>False when no AI provider is configured; workflow classes then send every page that would publish on its own to a person.</summary>
+    public static bool IsConnected(IReviewModel model) => model is not UnavailableReviewModel;
+}
+
 /// <summary>Parses a scorer's JSON reply leniently (code fences, text around the object), strictly on content.</summary>
 public static class ReviewModelReply
 {

@@ -73,8 +73,17 @@ public sealed record ReviewPolicy(
     int SharedUsageLimit = 10,
     IReadOnlyList<string>? AllowedLinkDomains = null,
     IReadOnlyList<string>? ProductNames = null,
-    bool GeneralKnowledge = true)
+    bool GeneralKnowledge = true,
+    WorkflowRules? Workflow = null)
 {
+    /// <summary>
+    /// The policy for one workflow class: its bar replaces the intent, brand and policy thresholds (the guardrail minimum was
+    /// applied when the rules were read). A class without a bar keeps the site's thresholds.
+    /// </summary>
+    public ReviewPolicy ForClass(WorkflowClass c) => c.Bar is int bar
+        ? this with { IntentThreshold = bar, BrandThreshold = bar, PolicyThreshold = bar }
+        : this;
+
     public ChangeRules ChangeRules(string? siteHost = null) => new(MinorEditWords, ProductNames ?? [], AllowedLinkDomains ?? [], siteHost);
 
     /// <summary>Intent is always checked: it's what the other dimensions assume. Brand, policy and UI can be switched off per site.</summary>
@@ -118,7 +127,8 @@ public sealed record ReviewPolicy(
             Math.Clamp(Int(r["shared_usage_limit"]) ?? g.DefaultSharedUsageLimit, 1, 100_000),
             Strings(r["allowed_link_domains"]),
             Strings(r["product_names"]),
-            Bool(r["general_knowledge"]) ?? true);
+            Bool(r["general_knowledge"]) ?? true,
+            WorkflowRules.Parse(r["workflow"], g));
     }
 
     public JsonObject ToJson() => new()
@@ -145,6 +155,8 @@ public sealed record ReviewPolicy(
         {
             ["intent"] = true, ["brand"] = IsOn(ReviewDimension.Brand), ["policy"] = IsOn(ReviewDimension.Policy), ["ui"] = IsOn(ReviewDimension.UI),
         },
+        // Classes of content and their review paths; absent on sites that use the single path above.
+        ["workflow"] = Workflow?.ToJson(),
     };
 
     private static int Clamp(int v) => Math.Clamp(v, 0, 100);
@@ -158,7 +170,11 @@ public sealed record ReviewPolicy(
 /// <summary>What the decision rule needs to know about the content under review.</summary>
 public sealed record ReviewSubject(ItemKind Kind, bool HasLiveVersion, string? Url, string? LiveUrl, string? SchemaKey, int UsedOnPages = 0, int SharedUsageLimit = 10);
 
-public sealed record ReviewDecision(ReviewOutcome Outcome, WorkflowAction Action, string Reason, bool SpotCheck);
+/// <summary>
+/// The decision for one version. <see cref="ClassId"/> names the workflow class that decided it (null on sites without workflow
+/// classes) and <see cref="RequiredApprovals"/> how many different people must approve when it goes to a person.
+/// </summary>
+public sealed record ReviewDecision(ReviewOutcome Outcome, WorkflowAction Action, string Reason, bool SpotCheck, string? ClassId = null, int RequiredApprovals = 1);
 
 /// <summary>
 /// The decision rule from the design: a draft is auto-approved only when every sub-check of every dimension passes,
@@ -167,6 +183,47 @@ public sealed record ReviewDecision(ReviewOutcome Outcome, WorkflowAction Action
 /// </summary>
 public static class ReviewDecider
 {
+    /// <summary>
+    /// The decision with workflow classes. AI can only add review: a failed check or a score under the class's bar goes to a
+    /// person (or back to the author when the class says so), a class on the people path always waits for its approvals, the
+    /// manual-approval floors still apply, and without a connected model nothing publishes on its own.
+    /// </summary>
+    public static ReviewDecision Decide(ReviewPolicy policy, IReadOnlyList<DimensionResult> dims, ReviewSubject subject, string sampleKey,
+        WorkflowRoute? route, bool modelAvailable = true)
+    {
+        if (route is null) return Decide(policy, dims, subject, sampleKey);
+        var c = route.Class;
+        ReviewDecision ToPerson(string why) =>
+            new(ReviewOutcome.AwaitingApproval, WorkflowAction.RouteToApprover, $"{c.Name}: {why}", false, c.Id, c.Approvals);
+        var failed = dims.Where(d => d.Error is null && !d.Skipped && !d.Passed).ToList();
+        if (failed.Count > 0)
+        {
+            var what = Failures(failed);
+            return c.OnFail == OnFail.Return
+                ? new(ReviewOutcome.Returned, WorkflowAction.ReturnByAgent, what, false, c.Id, c.Approvals)
+                : ToPerson($"{what}, so a person checks it");
+        }
+        var errored = dims.Where(d => d.Error is not null).ToList();
+        if (errored.Count > 0)
+            return ToPerson($"AI scoring was unavailable for {string.Join(", ", errored.Select(d => d.Dimension))} ({errored[0].Error}), so a person must check it");
+        if (ManualReason(policy.ManualRules, subject) is string manual) return ToPerson(manual);
+        if (c.Publish == PublishPath.People)
+            return ToPerson(c.Approvals == 1 ? "this class always needs a person's approval" : $"this class always needs {c.Approvals} people's approval");
+        if (!modelAvailable)
+            return ToPerson("no AI model is connected, so pages that would publish on their own go to a person");
+        return new(ReviewOutcome.AutoApproved, WorkflowAction.AutoApprove,
+            $"{c.Name}: every check passed{(c.Bar is int bar ? $" and every AI score met the bar of {bar}" : "")}",
+            IsSampled(sampleKey, policy.SpotCheckRate), c.Id, c.Approvals);
+    }
+
+    private static string Failures(IEnumerable<DimensionResult> failed) => string.Join("; ", failed.Select(d =>
+    {
+        var n = d.Failures.Count();
+        var what = n > 0 ? $"{n} sub-check{(n == 1 ? "" : "s")} failed" : "";
+        if (d.BelowThreshold) what = (what.Length > 0 ? what + ", " : "") + $"scored {d.Score} (needs {d.Threshold})";
+        return $"{d.Dimension}: {what}";
+    }));
+
     public static ReviewDecision Decide(ReviewPolicy policy, IReadOnlyList<DimensionResult> dims, ReviewSubject subject, string sampleKey)
     {
         var failed = dims.Where(d => d.Error is null && !d.Skipped && !d.Passed).ToList();

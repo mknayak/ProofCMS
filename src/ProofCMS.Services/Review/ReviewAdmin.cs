@@ -137,8 +137,9 @@ public sealed class DryRunReviewConfig(CmsContext ctx)
             var v = vid is null ? null : await s.Versions.GetAsync(vid, ct);
             if (v is null) continue;
             var run = latestByItem.FirstOrDefault(r => r.ItemId == item.Id);
+            var schemaKey = item.SchemaId is null ? null : (await s.Schemas.GetAsync(item.SchemaId, ct))?.Key;
             pages.Add(cfg.Kind == ReviewConfigKind.Rules
-                ? RulesPage(item, v, run, activePolicy, ReviewPolicy.FromSettings(new JsonObject { ["review"] = Json.ParseObject(cfg.Body) }.ToJsonString(), true, ctx.Options.ReviewGuardrails))
+                ? RulesPage(item, v, run, schemaKey, activePolicy, ReviewPolicy.FromSettings(new JsonObject { ["review"] = Json.ParseObject(cfg.Body) }.ToJsonString(), true, ctx.Options.ReviewGuardrails))
                 : StandardsPage(item, v, StandardsBody.Parse(active?.Body), StandardsBody.Parse(cfg.Body)));
         }
         int Prompt(string? body) => cfg.Kind == ReviewConfigKind.Rules ? 0 : StandardsBody.Parse(body).PromptTokens;
@@ -157,21 +158,29 @@ public sealed class DryRunReviewConfig(CmsContext ctx)
         return new WriteResult<DryRunResult>(summary, opts.DryRun, result);
     }
 
-    private static DryRunPage RulesPage(Item item, ItemVersion v, ReviewRun? run, ReviewPolicy active, ReviewPolicy draft)
+    private static DryRunPage RulesPage(Item item, ItemVersion v, ReviewRun? run, string? schemaKey, ReviewPolicy active, ReviewPolicy draft)
     {
         if (run is null) return new(item.Id, item.Path, item.Name, "not reviewed yet", "not reviewed yet", false, "No recorded review to compare.");
         var dims = ReviewAdminText.Dimensions(run);
         var meta = PageMeta.Parse(v.Meta);
-        var subject = new ReviewSubject(item.Kind, item.LiveVersionId is not null, meta.Url ?? Paths.TreePathToUrl(item.Path), meta.Url ?? Paths.TreePathToUrl(item.Path), null);
-        ReviewDecision Under(ReviewPolicy p) => ReviewDecider.Decide(p, dims.Select(d => d with
+        var url = meta.Url ?? Paths.TreePathToUrl(item.Path);
+        var subject = new ReviewSubject(item.Kind, item.LiveVersionId is not null, url, url, schemaKey);
+        var wfSubject = new WorkflowSubject(schemaKey, url, WorkflowSubject.TagsOf(Json.ParseObject(v.Fields)));
+        ReviewDecision Under(ReviewPolicy p)
         {
-            Threshold = d.Score is null ? d.Threshold : p.ThresholdFor(d.Dimension),
-            Skipped = d.Skipped || !p.IsOn(d.Dimension),
-        }).ToList(), subject, run.Id);
+            var route = p.Workflow?.Classify(wfSubject);
+            var cp = route is null ? p : p.ForClass(route.Class);
+            return ReviewDecider.Decide(cp, dims.Select(d => d with
+            {
+                Threshold = d.Score is null ? d.Threshold : cp.ThresholdFor(d.Dimension),
+                Skipped = d.Skipped || !cp.IsOn(d.Dimension) || (route is { Class.AiReview: false } && d.Dimension != ReviewDimension.UI),
+            }).ToList(), subject, run.Id, route);
+        }
+        string Label(ReviewDecision x) => Shape.Enum(x.Outcome) + (x.ClassId is null ? "" : $" ({x.ClassId}{(x.Outcome == ReviewOutcome.AwaitingApproval && x.RequiredApprovals > 1 ? $", {x.RequiredApprovals} approvals" : "")})");
         var a = Under(active);
         var d = Under(draft);
-        var changed = a.Outcome != d.Outcome;
-        return new(item.Id, item.Path, item.Name, Shape.Enum(a.Outcome), Shape.Enum(d.Outcome), changed, changed ? d.Reason : "Same result.");
+        var changed = a.Outcome != d.Outcome || a.ClassId != d.ClassId || a.RequiredApprovals != d.RequiredApprovals;
+        return new(item.Id, item.Path, item.Name, Label(a), Label(d), changed, changed ? d.Reason : "Same result.");
     }
 
     private static DryRunPage StandardsPage(Item item, ItemVersion v, StandardsBody active, StandardsBody draft)
@@ -555,6 +564,9 @@ internal static class ReviewAdminText
         foreach (var k in new[] { "intent", "brand", "policy" })
             if (int.TryParse(t?[k]?.ToString(), out var v) && v < g.MinThreshold)
                 throw CmsException.Invalid($"The {k} threshold of {v} is too low to trust an auto-approval.", $"This deployment allows {g.MinThreshold}–100; 85–95 is typical.");
+        if (WorkflowRules.Validate(body["workflow"], g) is { Count: > 0 } wf)
+            throw CmsException.Invalid($"The workflow has {wf.Count} problem{(wf.Count == 1 ? "" : "s")}: {wf[0]}",
+                "Fix each one and propose again. Classes match on schemas, paths or tags; publish is people or auto.", wf);
         if (int.TryParse(body["token_budget"]?.ToString(), out var b) && b > g.MaxTokenBudget)
             throw CmsException.Invalid($"A budget of {b:N0} tokens per review is over this deployment's limit of {g.MaxTokenBudget:N0}.", "Lower it, or ask whoever deploys ProofCMS to raise ProofCMS:Review:Guardrails:MaxTokenBudget.");
     }

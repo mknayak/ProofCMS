@@ -154,6 +154,25 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
   "spot_check_rate": 0.05, "brand_guide": "Plain, direct, no hype…", "policy_sources": ["/data/policy/pricing-sheet"] }
 ```
 
+**Review paths per class of content (workflow).** Rules can add a `workflow`, so review effort matches the risk of the content:
+
+```json
+"workflow": {
+  "classes": [
+    { "id": "policy-legal", "name": "Policy and legal", "match": { "paths": ["/legal"], "tags": ["policy"] }, "publish": "people", "approvals": 2 },
+    { "id": "blog", "name": "Blog posts", "match": { "schemas": ["BlogPost"] }, "publish": "auto", "bar": 70 },
+    { "id": "marketing", "name": "Marketing pages", "match": { "paths": ["/products"] }, "publish": "auto", "bar": 80 }
+  ],
+  "otherwise": { "publish": "people", "approvals": 1 }
+}
+```
+
+- **Classified by rules, never by AI.** Classes are checked in order and the first match wins. A class matches on the page type (`schemas`), the section (`paths`) or the page's `tags` field. A page whose live version is in a stricter class keeps it, so an edit can't move a page onto an easier path.
+- **Paths.** `people` waits for `approvals` (1–3) people, with AI review as advice unless `ai_review` is false. `auto` lets the AI Agent publish when every check passes and every AI score meets the class's `bar` (which replaces the site's thresholds for that class, never below the deployment's minimum).
+- **AI can only add review.** A failed check or a score under the bar goes to a person (`on_fail: "return"` sends it back to the author instead). Auto publish needs AI review on, the manual-approval list still applies, and with no AI model connected every page that would publish on its own goes to a person.
+- **Trail.** `review_record` shows which class decided (`scope.workflow`: class, what matched, bar, outcome, approvals needed); auto publishes say which rule published them in History, and rollback restores the previous version.
+- Without a `workflow`, review works exactly as above.
+
 Authors capture the brief with `create_page`/`create_item` (`brief`) or `set_brief`; submitting needs at least `purpose` and `key_points`. Studio shows the verdict and every sub-check in the canvas's **AI review** tab, the brief in **Brief**, **Fix with AI** on returned drafts, and the Approver queue with *why it's here* and the spot checks.
 
 ### Components: schemas that nest other components
