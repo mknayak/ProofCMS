@@ -168,7 +168,7 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
 ```
 
 - **Classified by rules, never by AI.** Classes are checked in order and the first match wins. A class matches on the page type (`schemas`), the section (`paths`) or the page's `tags` field. A page whose live version is in a stricter class keeps it, so an edit can't move a page onto an easier path.
-- **Paths.** `people` waits for `approvals` (1–3) people, with AI review as advice unless `ai_review` is false. `auto` lets the AI Agent publish when every check passes and every AI score meets the class's `bar` (which replaces the site's thresholds for that class, never below the deployment's minimum).
+- **Paths.** `people` waits for `approvals` (1–3) different people (not the author; each Approver counts once, and only the last approval can publish; a rejection, a withdrawal or a new review starts the count again), with AI review as advice unless `ai_review` is false. `auto` lets the AI Agent publish when every check passes and every AI score meets the class's `bar` (which replaces the site's thresholds for that class, never below the deployment's minimum).
 - **AI can only add review.** A failed check or a score under the bar goes to a person (`on_fail: "return"` sends it back to the author instead). Auto publish needs AI review on, the manual-approval list still applies, and with no AI model connected every page that would publish on its own goes to a person.
 - **Trail.** `review_record` shows which class decided (`scope.workflow`: class, what matched, bar, outcome, approvals needed); auto publishes say which rule published them in History, and rollback restores the previous version.
 - Without a `workflow`, review works exactly as above.

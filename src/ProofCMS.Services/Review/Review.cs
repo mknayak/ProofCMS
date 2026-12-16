@@ -10,7 +10,8 @@ using ProofCMS.Workflow;
 namespace ProofCMS.Services.Review;
 
 public sealed record QueueEntry(ItemSummary Item, VersionSummary Version, string SubmittedBy, double AgeHours, string Risk, int UsedOnLivePages,
-    int? CheckErrors, int? CheckWarnings, string? WhyHere = null, ReviewView? AgentReview = null);
+    int? CheckErrors, int? CheckWarnings, string? WhyHere = null, ReviewView? AgentReview = null,
+    int Approvals = 0, int RequiredApprovals = 1, IReadOnlyList<string>? ApprovedBy = null, bool ApprovedByYou = false);
 
 /// <summary>
 /// approval_queue: pending submissions by site, age and risk (risk grows with reach: live pages affected).
@@ -36,9 +37,15 @@ public sealed class ApprovalQueue(CmsContext ctx)
             var review = await s.Reviews.GetLatestAsync(v.Id, ct);
             var why = review is { Outcome: ReviewOutcome.AwaitingApproval } ? review.Reason
                 : review is null && v.State == VersionState.PendingApproval ? "Submitted for approval (agent review is off for this site)" : null;
+            var (required, _) = await WorkflowRouting.RequiredApprovalsAsync(ctx, s, item, v, ct);
+            var signed = v.State == VersionState.PendingApproval ? WorkflowRouting.ApprovalsSoFar(await s.Versions.ListEventsAsync(v.Id, ct)) : [];
+            if (signed.Count > 0)
+                why = $"{(why is null ? "" : why + ". ")}{signed.Count} of {required} approvals so far; it needs {required - signed.Count} more from someone who hasn't approved it";
             list.Add(new QueueEntry(await Shape.ItemAsync(s, item, ct, latest: v), Shape.Version(v), v.SubmittedBy ?? v.CreatedBy,
                 Math.Round((ctx.Clock.UtcNow - v.UpdatedAt).TotalHours, 1), risk, usedOn, run?.Errors, run?.Warnings,
-                why, review is null ? null : ReviewView.From(review, v)));
+                why, review is null ? null : ReviewView.From(review, v),
+                v.State == VersionState.Approved ? required : signed.Count, required, signed.Select(e => e.ActorUserId).ToList(),
+                signed.Any(e => e.ActorUserId == caller.UserId)));
         }
         return list.OrderByDescending(e => e.Risk == "high").ThenByDescending(e => e.AgeHours).ToList();
     }
@@ -89,9 +96,17 @@ public sealed class AddComment(CmsContext ctx)
 }
 
 public sealed record ApproveInput(string Version, string? Comment = null, bool PublishNow = false, DateTimeOffset? PublishAt = null);
-public sealed record ApproveResult(VersionSummary Version, PublishOutcome? Publish);
+public sealed record ApproveResult(VersionSummary Version, PublishOutcome? Publish, int Approvals = 1, int RequiredApprovals = 1)
+{
+    /// <summary>True once enough different people have approved; until then the version stays in the approval queue.</summary>
+    public bool FullyApproved => Approvals >= RequiredApprovals;
+}
 
-/// <summary>approve: separation of duties, strict checks (no references to unpublished content), optional schedule or immediate publish.</summary>
+/// <summary>
+/// approve: separation of duties, strict checks (no references to unpublished content), optional schedule or immediate publish.
+/// When the version's workflow class needs more than one approval, each different Approver adds one; the version is approved
+/// (and can publish) only with the last.
+/// </summary>
 public sealed class Approve(CmsContext ctx)
 {
     public async Task<WriteResult<ApproveResult>> ExecuteAsync(CallerContext caller, ApproveInput input, WriteOptions opts, CancellationToken ct = default)
@@ -99,6 +114,7 @@ public sealed class Approve(CmsContext ctx)
         string summary;
         ItemVersion version;
         Item item;
+        (int Count, int Required) approvals;
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
             (item, version) = await Load.TargetAsync(s, caller, input.Version, Permission.Approve, i => i.LatestVersionId, ct);
@@ -107,12 +123,40 @@ public sealed class Approve(CmsContext ctx)
             if (await s.Reviews.GetLatestAsync(version.Id, ct) is { Status: ReviewStatus.Completed } reviewed && reviewed.ReviewHash != ReviewHash.For(version))
                 throw CmsException.Conflict($"v{version.VersionNo} changed after the AI review, so neither applies to what is there now.",
                     "Reject it so the author submits again; the review re-runs on the new content.");
-            if (!opts.DryRun && (input.PublishNow || input.PublishAt is not null)) ctx.RequireStepUp(caller, "approve and publish");
+            // Two-person (or more) approval: the workflow class sets how many different people must approve.
+            var (required, route) = await WorkflowRouting.RequiredApprovalsAsync(ctx, s, item, version, ct);
+            var before = version.State == VersionState.PendingApproval
+                ? WorkflowRouting.ApprovalsSoFar(await s.Versions.ListEventsAsync(version.Id, ct))
+                : [];
+            if (before.Any(e => e.ActorUserId == caller.UserId))
+                throw CmsException.Conflict($"You've already approved v{version.VersionNo}; it needs {required - before.Count} more approval(s) from other people.",
+                    "Ask another Approver on this site to review it.");
+            var count = before.Count + 1;
+            var partial = version.State == VersionState.PendingApproval && count < required;
+            var className = route?.Class.Name ?? "This page";
+            if (!opts.DryRun && !partial && (input.PublishNow || input.PublishAt is not null)) ctx.RequireStepUp(caller, "approve and publish");
             var findings = await DraftChecks.RunAsync(ctx, s, caller, item, version, strict: true, ct);
             var blocking = findings.Where(f => f.Severity == Severity.Error).ToList();
             if (blocking.Count > 0)
                 throw CmsException.Invalid($"{blocking.Count} blocking problem(s); not approved.",
                     "Reject with these reasons, or publish the referenced items first.", blocking.Select(b => $"{b.Path}: {b.Message}").ToList());
+            if (partial)
+            {
+                var note = $"Approval {count} of {required}" + (string.IsNullOrWhiteSpace(input.Comment) ? "" : $": {input.Comment!.Trim()}");
+                var co = VersionWorkflow.Apply(version, WorkflowAction.CoApprove, caller.UserId, caller.Agent, note, ctx.Clock.UtcNow);
+                await DraftChecks.RecordAsync(ctx, s, version, "approve", findings, ct);
+                await s.Versions.UpdateAsync(version, ct);
+                await s.Versions.AddEventAsync(co, ct);
+                if (!string.IsNullOrWhiteSpace(input.Comment))
+                    await s.Comments.AddAsync(new Comment { VersionId = version.Id, AuthorId = caller.UserId, Body = input.Comment!, CreatedAt = ctx.Clock.UtcNow, ResolvedAt = ctx.Clock.UtcNow }, ct);
+                summary = $"Approval {count} of {required} for v{version.VersionNo} of {item.Path}. {className} needs {required} different people's approval, " +
+                          $"so it waits for {required - count} more Approver{(required - count == 1 ? "" : "s")}" +
+                          (input.PublishNow || input.PublishAt is not null ? "; publishing waits for the last approval." : ".");
+                await Audit.WriteAsync(s, ctx, caller, "approve", summary, item.SiteId, item.Id, version.Id, ct: ct);
+                if (opts.DryRun) return new WriteResult<ApproveResult>(summary, true, new ApproveResult(Shape.Version(version), null, count, required));
+                await s.CommitAsync(ct);
+                return new WriteResult<ApproveResult>(summary, false, new ApproveResult(Shape.Version(version), null, count, required));
+            }
             var evt = VersionWorkflow.Apply(version, WorkflowAction.Approve, caller.UserId, caller.Agent, input.Comment, ctx.Clock.UtcNow);
             version.ApprovedBy = caller.UserId;
             await DraftChecks.RecordAsync(ctx, s, version, "approve", findings, ct);
@@ -121,12 +165,13 @@ public sealed class Approve(CmsContext ctx)
             await s.Versions.AddEventAsync(evt, ct);
             if (!string.IsNullOrWhiteSpace(input.Comment))
                 await s.Comments.AddAsync(new Comment { VersionId = version.Id, AuthorId = caller.UserId, Body = input.Comment!, CreatedAt = ctx.Clock.UtcNow, ResolvedAt = ctx.Clock.UtcNow }, ct);
-            summary = $"Approved v{version.VersionNo} of {item.Path}" +
+            summary = $"Approved v{version.VersionNo} of {item.Path}" + (required > 1 ? $" (approval {count} of {required})" : "") +
                       (version.PublishAt is { } at && !input.PublishNow ? $"; scheduled to publish at {at:u}." : ".");
             await Audit.WriteAsync(s, ctx, caller, "approve", summary, item.SiteId, item.Id, version.Id, ct: ct);
             await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, item.SiteId, WebhookEvents.VersionApproved, VersionEvent(item, version), ct);
-            if (opts.DryRun) return new WriteResult<ApproveResult>(summary, true, new ApproveResult(Shape.Version(version), null));
+            if (opts.DryRun) return new WriteResult<ApproveResult>(summary, true, new ApproveResult(Shape.Version(version), null, count, required));
             await s.CommitAsync(ct);
+            approvals = (count, required);
         }
         PublishOutcome? outcome = null;
         if (input.PublishNow)
@@ -134,7 +179,7 @@ public sealed class Approve(CmsContext ctx)
             outcome = (await new Publish(ctx).ExecuteAsync(caller, new PublishInput([version.Id]), opts, ct)).Data;
             summary += " " + outcome.Summary;
         }
-        return new WriteResult<ApproveResult>(summary, false, new ApproveResult(Shape.Version(version), outcome));
+        return new WriteResult<ApproveResult>(summary, false, new ApproveResult(Shape.Version(version), outcome, approvals.Count, approvals.Required));
     }
 }
 
