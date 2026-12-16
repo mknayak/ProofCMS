@@ -51,17 +51,23 @@ public static class HostComposition
             DefaultMinorEditWords: GI("DefaultMinorEditWords", 30), DefaultTokenBudget: GI("DefaultTokenBudget", 15_000),
             DefaultSpotCheckRate: double.TryParse(g["DefaultSpotCheckRate"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sr) ? sr : 0.05,
             DefaultSharedUsageLimit: GI("DefaultSharedUsageLimit", 10));
-        // The organisation's key for review scoring (not a Studio user's key). Without one, review fails closed: drafts go to an Approver.
+        // The model that scores agent review: one connector (an IChatClient) for any provider. Claude stays the default.
+        // The key is the organisation's (not a Studio user's). Without a usable provider, review fails closed: drafts go to an Approver.
         // An empty value (e.g. compose passing an unset variable) means "not set", so the next source is tried.
         static string? Set(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-        var reviewKey = Set(section["Review:AnthropicApiKey"]) ?? Set(config["PROOFCMS_REVIEW_API_KEY"]) ?? Set(config["STUDIO_ANTHROPIC_API_KEY"]);
-        var anthropic = new ProofCMS.AI.AnthropicOptions
+        var provider = Set(section["Review:Provider"]) ?? Set(config["PROOFCMS_REVIEW_PROVIDER"]) ?? ProofCMS.AI.ReviewProviders.Anthropic;
+        var isAnthropic = string.Equals(provider, ProofCMS.AI.ReviewProviders.Anthropic, StringComparison.OrdinalIgnoreCase);
+        var reviewKey = Set(section["Review:ApiKey"]) ?? Set(config["PROOFCMS_REVIEW_API_KEY"])
+            ?? (isAnthropic ? Set(section["Review:AnthropicApiKey"]) ?? Set(config["STUDIO_ANTHROPIC_API_KEY"]) : null);
+        var reviewModel = new ProofCMS.AI.ReviewModelOptions
         {
+            Provider = provider,
             ApiKey = reviewKey ?? "",
-            Model = section["Review:Model"] ?? config["PROOFCMS_REVIEW_MODEL"] ?? "claude-sonnet-5-5",
+            Model = Set(section["Review:Model"]) ?? Set(config["PROOFCMS_REVIEW_MODEL"]) ?? "",
             // Small model for brand and terminology judgement; empty = the main model for everything.
-            SmallModel = section["Review:SmallModel"] ?? config["PROOFCMS_REVIEW_SMALL_MODEL"] ?? "",
-            BaseUrl = section["Review:AnthropicBaseUrl"] ?? "https://api.anthropic.com",
+            SmallModel = Set(section["Review:SmallModel"]) ?? Set(config["PROOFCMS_REVIEW_SMALL_MODEL"]) ?? "",
+            BaseUrl = Set(section["Review:BaseUrl"]) ?? Set(config["PROOFCMS_REVIEW_BASE_URL"]) ?? (isAnthropic ? Set(section["Review:AnthropicBaseUrl"]) : null) ?? "",
+            JsonMode = string.Equals(section["Review:JsonMode"], "true", StringComparison.OrdinalIgnoreCase),
         };
         var publishing = new PublishingOptions
         {
@@ -113,8 +119,9 @@ public static class HostComposition
             var ctx = ActivatorUtilities.CreateInstance<CmsContext>(sp);
             ctx.Secrets = sp.GetRequiredService<ISecretProtector>();
             ctx.Media = sp.GetRequiredService<MediaLibrary>();
-            if (!string.IsNullOrWhiteSpace(anthropic.ApiKey))
-                ctx.ReviewModel = new ProofCMS.AI.AnthropicReviewModel(new HttpClient { Timeout = TimeSpan.FromSeconds(120) }, anthropic);
+            // A host can register its own Microsoft.Extensions.AI IChatClient and set Review:Provider to custom.
+            ctx.ReviewModel = ProofCMS.AI.ReviewModelFactory.Create(reviewModel, new HttpClient { Timeout = TimeSpan.FromSeconds(120) },
+                sp.GetService<Microsoft.Extensions.AI.IChatClient>());
             return ctx;
         });
         services.AddSingleton<Authenticator>();
