@@ -22,7 +22,7 @@ public sealed class ApproverTools(IHttpContextAccessor http, IStore store, CmsCo
 {
     private const string DryRun = "Validate and show what would happen without changing anything.";
 
-    [McpServerTool(Name = "approval_queue", ReadOnly = true), Description("Pending (and approved-but-unpublished) submissions by site, age and risk. With AI review on, these are only what the agents could not auto-approve; why_here says why (e.g. new URL, legal content, scorer unavailable) and agent_review has their findings.")]
+    [McpServerTool(Name = "approval_queue", ReadOnly = true), Description("Pending (and approved-but-unpublished) submissions by site, age and risk. With AI review on, these are only what the agents could not auto-approve; why_here says why (e.g. new URL, legal content, scorer unavailable) and agent_review has their findings. approvals / required_approvals show progress when the workflow class needs more than one person; approved_by_you means this caller has already approved it.")]
     public Task<string> ApprovalQueue(string? site = null) => Read(c => new ApprovalQueue(ctx).ExecuteAsync(c, site));
 
     [McpServerTool(Name = "review_submission", ReadOnly = true), Description("What changed against the live version, check results (strict), live pages affected, comments and a preview link. Summarise this for the approver.")]
@@ -33,7 +33,7 @@ public sealed class ApproverTools(IHttpContextAccessor http, IStore store, CmsCo
     public Task<string> Comment(string version_id, string body, string? field_path = null, bool dry_run = false, string? idempotency_key = null) =>
         Write("comment", dry_run, idempotency_key, (c, o) => new AddComment(ctx).ExecuteAsync(c, new CommentInput(version_id, body, field_path), o));
 
-    [McpServerTool(Name = "approve"), Description("Approves a version. Optionally publish immediately (publish_now) or schedule (publish_at, ISO 8601). Only call this when the human approver has explicitly said to approve.")]
+    [McpServerTool(Name = "approve"), Description("Approves a version. Optionally publish immediately (publish_now) or schedule (publish_at, ISO 8601). When the page's workflow class needs more than one approval (e.g. policy and legal pages need 2), each different Approver adds one: the version stays in the queue until the last, and only the last can publish or schedule. The result's approvals and required_approvals say where it stands. Only call this when the human approver has explicitly said to approve.")]
     public Task<string> Approve([Description("Version id or item id.")] string version_id, string? comment = null, bool publish_now = false, DateTimeOffset? publish_at = null,
         [Description(DryRun)] bool dry_run = false, string? idempotency_key = null) =>
         Write("approve", dry_run, idempotency_key, (c, o) => new Approve(ctx).ExecuteAsync(c, new ApproveInput(version_id, comment, publish_now, publish_at), o));

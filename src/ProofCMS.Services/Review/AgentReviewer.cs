@@ -174,14 +174,9 @@ public sealed class AgentReviewer(CmsContext ctx)
 
         // Workflow class: from the page type, section and tags (never an AI judgement). The live version's class applies when
         // it is stricter, so an edit can't move a page onto an easier path. The class's bar replaces the site's thresholds.
-        WorkflowRoute? route = null;
-        if (policy.Workflow is { } workflow)
+        var route = await WorkflowRouting.ClassifyAsync(s, policy, item, v, ct);
+        if (route is not null)
         {
-            var liveV = item.LiveVersionId is { } lv && lv != v.Id ? await s.Versions.GetAsync(lv, ct) : null;
-            var draftSubject = new WorkflowSubject(schemaKey, PageMeta.Parse(v.Meta).Url ?? Paths.TreePathToUrl(item.Path), WorkflowSubject.TagsOf(fields));
-            var liveSubject = liveV is null ? null
-                : new WorkflowSubject(schemaKey, PageMeta.Parse(liveV.Meta).Url ?? Paths.TreePathToUrl(item.Path), WorkflowSubject.TagsOf(Json.ParseObject(liveV.Fields)));
-            route = workflow.Classify(draftSubject, liveSubject);
             policy = policy.ForClass(route.Class);
             log.Json["workflow"] = route.ToJson();
         }

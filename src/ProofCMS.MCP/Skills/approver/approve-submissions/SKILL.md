@@ -14,6 +14,8 @@ With AI review on, the queue holds only what the agents could not auto-approve. 
 3. Wait for the person's decision. Never approve, reject or publish on your own judgement.
    - Questions or small fixes: `comment` (on a JSON field path or the whole version).
    - Approve: `approve` with `version_id`; `publish_now: true` or `publish_at` (ISO 8601) if they say so.
+     If the page's class needs more than one approval, tell them where it stands (`approvals` of `required_approvals`):
+     their approval counts, but the page waits for another Approver and only the last approval publishes.
    - Reject: `reject` with a clear `reason` and optional `field_comments` such as `{ "$.zones.main[0].inline.body": "too long" }`.
 4. Approved but not yet live: `publish` with the targets (batch within one site). `publish_status` shows the job.
 

@@ -13,6 +13,8 @@ public enum WorkflowAction
     RouteToApprover,
     /// <summary>Passed and needs no sign-off: InReview → Approved (the AI Agent approves).</summary>
     AutoApprove,
+    /// <summary>One of several approvals a workflow class requires: PendingApproval → PendingApproval. The last one is <see cref="Approve"/>.</summary>
+    CoApprove,
 }
 
 /// <summary>
@@ -30,6 +32,7 @@ public static class VersionWorkflow
         [(VersionState.PendingApproval, WorkflowAction.Withdraw)] = VersionState.Draft,
         [(VersionState.PendingApproval, WorkflowAction.Reject)] = VersionState.Draft,
         [(VersionState.PendingApproval, WorkflowAction.Approve)] = VersionState.Approved,
+        [(VersionState.PendingApproval, WorkflowAction.CoApprove)] = VersionState.PendingApproval,
         [(VersionState.Approved, WorkflowAction.Reject)] = VersionState.Draft,
         [(VersionState.Approved, WorkflowAction.Publish)] = VersionState.Published,
         [(VersionState.Published, WorkflowAction.Unpublish)] = VersionState.Archived,
@@ -68,6 +71,10 @@ public static class VersionWorkflow
             ActorUserId = actorUserId, Agent = agent, Comment = comment, At = now,
         };
     }
+
+    /// <summary>An approval that counts toward a workflow class's required number but doesn't approve the version yet.</summary>
+    public static bool IsPartialApproval(VersionEvent e) =>
+        e.FromState == VersionState.PendingApproval && e.ToState == VersionState.PendingApproval;
 
     /// <summary>Drafts are edited in place; anything else is immutable content.</summary>
     public static bool IsEditable(VersionState state) => state == VersionState.Draft;
