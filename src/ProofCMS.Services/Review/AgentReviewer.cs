@@ -63,7 +63,7 @@ public sealed class AgentReviewer(CmsContext ctx)
 
     private sealed record Prepared(ReviewRun Run, ReviewPolicy Policy, ReviewMaterial Material, DimensionResult Ui,
         IReadOnlyList<ReviewCheck> BrandRules, IReadOnlyList<ReviewCheck> PolicyRules, string? ForceApproverReason,
-        ChangeSet Change, ReviewPlan Plan, ScopeLog Log, int UsedOnPages);
+        ChangeSet Change, ReviewPlan Plan, ScopeLog Log, int UsedOnPages, WorkflowRoute? Route);
 
     /// <summary>What one review checked and why, and what it cost. Stored as review_run.scope.</summary>
     private sealed class ScopeLog
@@ -172,6 +172,20 @@ public sealed class AgentReviewer(CmsContext ctx)
         var fields = Json.ParseObject(v.Fields);
         var log = new ScopeLog();
 
+        // Workflow class: from the page type, section and tags (never an AI judgement). The live version's class applies when
+        // it is stricter, so an edit can't move a page onto an easier path. The class's bar replaces the site's thresholds.
+        WorkflowRoute? route = null;
+        if (policy.Workflow is { } workflow)
+        {
+            var liveV = item.LiveVersionId is { } lv && lv != v.Id ? await s.Versions.GetAsync(lv, ct) : null;
+            var draftSubject = new WorkflowSubject(schemaKey, PageMeta.Parse(v.Meta).Url ?? Paths.TreePathToUrl(item.Path), WorkflowSubject.TagsOf(fields));
+            var liveSubject = liveV is null ? null
+                : new WorkflowSubject(schemaKey, PageMeta.Parse(liveV.Meta).Url ?? Paths.TreePathToUrl(item.Path), WorkflowSubject.TagsOf(Json.ParseObject(liveV.Fields)));
+            route = workflow.Classify(draftSubject, liveSubject);
+            policy = policy.ForClass(route.Class);
+            log.Json["workflow"] = route.ToJson();
+        }
+
         var ui = UiDimension(findings);
         var brandRules = new List<ReviewCheck>();
         var banned = findings.Where(f => f.Check == "policy").ToList();
@@ -223,6 +237,16 @@ public sealed class AgentReviewer(CmsContext ctx)
             change = new ChangeSet(false, [new(ChangeClass.NewPage, "page", "classification failed: " + ex.Message)], 0, 0, ["*"], [], []);
         }
         var plan = ChangeClassifier.Plan(change, policy);
+        if (route is { Class.AiReview: false } off)
+        {
+            // AI review is off for this class: code checks still run, then people decide.
+            var why = $"AI review is off for {off.Class.Name}";
+            plan = plan with
+            {
+                Intent = ReviewScopeKind.None, Brand = ReviewScopeKind.None, Policy = ReviewScopeKind.None,
+                Skipped = [.. plan.Skipped, ("Intent", why), ("Brand", why), ("Policy", why)],
+            };
+        }
 
         // Code before AI: key facts settle claims they cover; passages are retrieved for the rest.
         var (factResults, uncovered) = StandardsChecks.KeyFacts(std, plan.ClaimSentences, now);
@@ -300,7 +324,7 @@ public sealed class AgentReviewer(CmsContext ctx)
         log.Json["budget"] = policy.TokenBudget;
         foreach (var sk in plan.Skipped) log.Skipped.Add(sk);
 
-        return new Prepared(run, policy, material, ui, brandRules, policyRules, forceApprover, change, plan, log, usedOn);
+        return new Prepared(run, policy, material, ui, brandRules, policyRules, forceApprover, change, plan, log, usedOn, route);
     }
 
     private static bool UsedAi(ReviewRun r)
@@ -479,8 +503,20 @@ public sealed class AgentReviewer(CmsContext ctx)
             var subject = new ReviewSubject(item.Kind, item.LiveVersionId is not null, meta.Url ?? Paths.TreePathToUrl(item.Path),
                 live is null ? null : PageMeta.Parse(live.Meta).Url ?? Paths.TreePathToUrl(item.Path), schemaKey, p.UsedOnPages, p.Policy.SharedUsageLimit);
             var decision = p.ForceApproverReason is not null
-                ? new ReviewDecision(ReviewOutcome.AwaitingApproval, WorkflowAction.RouteToApprover, p.ForceApproverReason, false)
-                : ReviewDecider.Decide(p.Policy, dims, subject, v.Id + run.ReviewHash);
+                ? new ReviewDecision(ReviewOutcome.AwaitingApproval, WorkflowAction.RouteToApprover, p.ForceApproverReason, false,
+                    p.Route?.Class.Id, p.Route?.Class.Approvals ?? 1)
+                : ReviewDecider.Decide(p.Policy, dims, subject, v.Id + run.ReviewHash, p.Route, ReviewModels.IsConnected(ctx.ReviewModel));
+            if (p.Route is not null)
+            {
+                // The record says which rule decided, so History and the Approver can show why a page published or waited.
+                var scope = Json.ParseObject(run.Scope);
+                if (scope["workflow"] is JsonObject wf)
+                {
+                    wf["outcome"] = Shape.Enum(decision.Outcome);
+                    wf["required_approvals"] = decision.Outcome == ReviewOutcome.AwaitingApproval ? decision.RequiredApprovals : null;
+                    run.Scope = scope.ToJsonString();
+                }
+            }
 
             var agent = AgentCaller(item.SiteId);
             var evt = VersionWorkflow.Apply(v, decision.Action, agent.UserId, agent.Agent, decision.Reason, now);
@@ -512,14 +548,20 @@ public sealed class AgentReviewer(CmsContext ctx)
                     {
                         await s.Versions.UpdateAsync(v, ct);
                         await s.Versions.AddEventAsync(evt, ct);
-                        await PublishFlow.MakeLiveAsync(ctx, s, agent, item, v, WorkflowAction.Publish, "auto-approved by the AI Agent", ct);
+                        await PublishFlow.MakeLiveAsync(ctx, s, agent, item, v, WorkflowAction.Publish,
+                            p.Route is null ? "auto-approved by the AI Agent" : $"auto-approved by the AI Agent under the {p.Route.Class.Name} rule", ct);
                         publishNow = true;
                         eventSaved = true;
                     }
                     else summary += $" Scheduled to publish at {v.PublishAt:u}.";
                     break;
                 default:
-                    summary = $"v{v.VersionNo} of {item.Path} passed AI review and waits for an Approver: {decision.Reason}.";
+                    if (p.Route is not null)
+                        await s.Comments.AddAsync(new Comment { VersionId = v.Id, AuthorId = agent.UserId,
+                            Body = $"Sent to {(decision.RequiredApprovals == 1 ? "an Approver" : $"{decision.RequiredApprovals} Approvers")} by the workflow: {decision.Reason}.", CreatedAt = now }, ct);
+                    summary = p.Route is null
+                        ? $"v{v.VersionNo} of {item.Path} passed AI review and waits for an Approver: {decision.Reason}."
+                        : $"v{v.VersionNo} of {item.Path} waits for {(decision.RequiredApprovals == 1 ? "an Approver" : $"{decision.RequiredApprovals} Approvers")}: {decision.Reason}.";
                     break;
             }
             if (!eventSaved)
