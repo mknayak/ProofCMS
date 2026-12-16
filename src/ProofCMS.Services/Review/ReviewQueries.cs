@@ -194,9 +194,10 @@ public sealed class RerunReview(CmsContext ctx)
         if (!unscored)
             throw CmsException.Conflict("This version was scored; it is waiting for an Approver because of the manual-approval list or its result.",
                 "An Approver decides it with approve or reject. To change it, withdraw_submission and edit.");
-        if (ctx.ReviewModel is UnavailableReviewModel)
-            throw CmsException.Conflict("No AI review key is configured on the ProofCMS server, so a re-run would fail the same way.",
-                "Set PROOFCMS_REVIEW_API_KEY (or STUDIO_ANTHROPIC_API_KEY) in ProofCMS's .env and restart the mcp and worker containers.");
+        if (ctx.ReviewModel is UnavailableReviewModel none)
+            throw CmsException.Conflict($"No AI review model is configured on the ProofCMS server ({none.Reason}), so a re-run would fail the same way.",
+                "Set PROOFCMS_REVIEW_API_KEY (or STUDIO_ANTHROPIC_API_KEY) in ProofCMS's .env, plus PROOFCMS_REVIEW_PROVIDER and PROOFCMS_REVIEW_MODEL " +
+                "for a provider other than Claude, and restart the mcp and worker containers.");
         var evt = VersionWorkflow.Apply(version, WorkflowAction.StartReview, caller.UserId, caller.Agent, "AI review re-run", ctx.Clock.UtcNow);
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);
