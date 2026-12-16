@@ -281,7 +281,7 @@ a skill names is on its endpoint.
 **Prompt templates** (built-in and per site, `manage_prompt_templates`) are MCP prompts as well: built-in ones by key
 (e.g. `create-page`), a site's own as `<site>.<key>`, with their `{placeholders}` as arguments. Using one counts the use.
 
-Tools by role (shared reading tools such as `whoami`, `search_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
+Tools by role (shared reading tools such as `whoami`, `search_content`, `list_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
 `get_activity` are on every endpoint; `find_similar`, `check_draft` and `diff_versions` where they help):
 
 - **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, update, move, remove, promote, detach), `open_block_editor`, `open_item_editor`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`

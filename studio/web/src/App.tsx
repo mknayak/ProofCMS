@@ -3,6 +3,7 @@ import {
   api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ReviewView, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
+import { ContentHome } from "./ContentHome";
 import { EditPanel } from "./schema-form/EditPanel";
 
 export function App() {
@@ -71,7 +72,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const canApprove = roles.includes("approver") || roles.includes("admin");
   const isSiteAdmin = roles.includes("admin");
   const [mode, setMode] = useState<"author" | "approver" | "admin">("author");
-  const [pane, setPane] = useState<Pane>("chat");
+  // With no AI key there's no chat: the editor, review and approval all work without a model.
+  const aiReady = me.aiReady !== false;
+  const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
+  // Authors land on their home (My work and All content); opening a page shows it in the workspace.
+  const [home, setHome] = useState(true);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [work, setWork] = useState<any>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -129,6 +134,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   }, [site]);
 
   const open = useCallback((item: string, opts?: { point?: boolean; label?: string }) => {
+    setHome(false);
     setOpenItem(item);
     setTaskChanges(null);
     void loadItem(item);
@@ -273,7 +279,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     }
   };
 
-  const point = (p: Pointer) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); setPane("chat"); };
+  const point = (p: Pointer) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); if (aiReady) setPane("chat"); };
   const newChat = () => { void closeTask(); setChat([]); setSaved(null); setPointers((p) => p.filter((x) => x.key.startsWith("item:"))); };
   const startFresh = () => {
     const item = chatItemRef.current;
@@ -286,9 +292,10 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     <div className={`studio ${mode}`}>
       <header className="top">
         <span className="brand">ProofCMS <b>Studio</b></span>
-        <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); }}>
+        <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setHome(true); }}>
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
+        {mode === "author" && !home && <button className="btn ghost" onClick={() => { setHome(true); refreshWork(); setTreeTick((n) => n + 1); }}>‹ All pages</button>}
         <span className="sp" />
         {canApprove && (
           <div className="seg" role="group" aria-label="View">
@@ -304,17 +311,20 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         <button className="btn ghost hide-sm" onClick={onSignOut}>Sign out</button>
       </header>
 
-      {mode === "author" ? (
+      {mode === "author" && home ? (
+        <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} onOpen={(id, name) => open(id, { label: name })}
+          onChat={() => { setHome(false); setPane("chat"); }} />
+      ) : mode === "author" ? (
         <>
           <nav className="mtabs">
-            {(["nav", "chat", "canvas"] as Pane[]).map((p) => (
+            {((aiReady ? ["nav", "chat", "canvas"] : ["nav", "canvas"]) as Pane[]).map((p) => (
               <button key={p} className={pane === p ? "on" : ""} onClick={() => setPane(p)}>{{ nav: "Navigator", chat: "Chat", canvas: "Canvas" }[p]}</button>
             ))}
           </nav>
-          <div className={`panes ${navCollapsed ? "nav-collapsed" : ""}`}>
+          <div className={`panes ${navCollapsed ? "nav-collapsed" : ""} ${aiReady ? "" : "no-ai"}`}>
             <Navigator site={site} work={work} tick={treeTick} openItem={openItem} openPath={detail?.item.path ?? null} visible={pane === "nav"}
               collapsed={navCollapsed} onCollapse={setNavCollapsed} onOpen={(id, name) => open(id, { label: name })} />
-            <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
+            {aiReady && <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
               <div className="ph">
                 <div className="grow"><h2>Chat</h2><div className="meta">{chatAbout ? `About ${chatAbout} · opening another page starts a new chat` : "General · it follows the first page it opens"}</div></div>
                 {usageSt && <button className={`chip usage-chip ${usageSt.blocked ? "blocked" : usageSt.warn ? "warn" : ""}`} title={`${usageSt.used.toLocaleString()} of ${usageSt.allowance.toLocaleString()} tokens this month`}
@@ -323,7 +333,6 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                 {(taskId || chat.length > 0) && <button className="chip" onClick={newChat}>New chat</button>}
               </div>
               {usageSt?.blocked && <div className="error banner">You've used this month's AI allowance. It resets on {usageSt.resetsOn}, or an Admin can raise it in Settings.</div>}
-              {me.aiReady === false && <div className="error banner">Studio has no AI key yet. A global Admin adds it in Settings → AI key and allowances.</div>}
               {chat.length === 0 && saved
                 ? <SavedChatView chat={saved} onContinue={() => setChat([...savedItems(saved), { kind: "info", text: "Continue below: the AI gets a short summary of this chat, not all of it." }])} onFresh={startFresh} />
                 : chat.length === 0
@@ -332,17 +341,17 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               {error && <div className="error banner">{error}</div>}
               <Composer busy={busy} hasTask={!!taskId} pointers={pointers} onSend={send}
                 onDrop={(key) => setPointers((p) => p.filter((x) => x.key !== key))} />
-            </section>
+            </section>}
             <Canvas visible={pane === "canvas"} detail={detail} error={detailError} openItem={openItem} roles={roles} taskChanges={taskChanges}
               pointers={pointers} onPoint={point} onAct={act} onReload={() => openItem && loadItem(openItem)}
-              onAsk={(text) => { setPane("chat"); void send(text); }} onSettled={afterChange} onOpen={(id) => open(id)} />
+              onAsk={aiReady ? (text) => { setPane("chat"); void send(text); } : undefined} onSettled={afterChange} onOpen={(id) => open(id)} />
           </div>
         </>
       ) : mode === "admin" ? (
         <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => { setMode("author"); open(id, { label: name }); }} />
       ) : (
         <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} onAct={act}
-          onAskAi={(item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` })} />
+          onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
 
       {notice && (
@@ -461,7 +470,7 @@ function Navigator({ site, work, tick, openItem, openPath, visible, collapsed, o
             {rootError && <p className="note error">{rootError}</p>}
             {view === "pages" && roots.web && <Branch site={site} node={roots.web} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
             {view === "content" && roots.data && <Branch site={site} node={roots.data} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
-            {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet. Ask in chat to create one.</p>}
+            {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet.</p>}
           </>
         )}
       </div>
@@ -684,7 +693,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   visible: boolean; detail: ItemDetail | null; error: string; openItem: string | null; roles: string[];
   taskChanges: { summary?: string; diff: DiffEntry[] } | null; pointers: Pointer[];
   onPoint: (p: Pointer) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
-  onAsk: (text: string) => void; onSettled: () => void; onOpen?: (item: string) => void;
+  onAsk?: (text: string) => void; onSettled: () => void; onOpen?: (item: string) => void;
 }) {
   const [tab, setTab] = useState<CanvasTab>("preview");
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
@@ -783,15 +792,16 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       </div>
       {item && (
         <div className="acts">
-          {isAuthor && (state === "draft" || state === "rejected") && review?.briefMissing?.length ? (
+          {isAuthor && (state === "draft" || state === "rejected") && review?.briefMissing?.length ? (onAsk ? (
             <button className="btn pri" onClick={() => onAsk(`Help me write the brief for ${item.url ?? item.name}: ask me only what you can't tell from the page, then save it with set_brief.`)}>
               Write the brief
             </button>
+          ) : <span className="small muted">Add the brief ({review.briefMissing.join(", ")}) before it goes for review.</span>
           ) : isAuthor && (state === "draft" || state === "rejected") && (
             <ConfirmButton primary label="Submit for AI review" confirm={`Submit v${latest?.versionNo}? AI agents check it first.`}
               onYes={async () => { const ok = await onAct("submit", { item: item.id }, "Submitted. AI agents are reviewing it now."); if (ok) setTab("review"); return ok; }} />
           )}
-          {isAuthor && state === "returned" && (
+          {isAuthor && state === "returned" && onAsk && (
             <button className="btn pri" onClick={() => onAsk(`The AI Agent returned ${item.url ?? item.name} v${latest?.versionNo}. Read get_review, fix every failed check (ask me if a fix needs my input, e.g. a missing source), then submit it again.`)}>
               Fix with AI
             </button>
@@ -958,7 +968,7 @@ function ConfirmButton({ label, confirm, onYes, primary, danger }: { label: stri
 // ------------------------------------------------------------------------------------------------------------------
 
 function Approver({ site, queue, spots, onAct, onAskAi }: {
-  site: string; queue: any[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onAskAi: (item: string) => void;
+  site: string; queue: any[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onAskAi?: (item: string) => void;
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [review, setReview] = useState<any>(null);
@@ -1048,7 +1058,7 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
                       ? <ConfirmButton label="Request changes" confirm="Send it back with your note?" onYes={() => onAct("reject", { version: current.version.id, reason: note }, "Sent back to the author.")} />
                       : <button className="btn ghost" disabled title="Write a note first">Request changes</button>}
                     {review.previewUrl && <a className="btn ghost" href={review.previewUrl} target="_blank" rel="noreferrer">Open preview ↗</a>}
-                    <button className="btn ghost" onClick={() => onAskAi(current.item.id)}>Ask AI about it</button>
+                    {onAskAi && <button className="btn ghost" onClick={() => onAskAi(current.item.id)}>Ask AI about it</button>}
                   </div>
                 </>
               )}

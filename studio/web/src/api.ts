@@ -62,3 +62,17 @@ export type ItemDetail = {
 };
 /** Something the author pointed at; sent with the next chat message so the AI knows what "this" is. */
 export type Pointer = { key: string; label: string; brief: string };
+
+/** All content (list_content): one row per page with where it stands. */
+export type ContentStatus = "live" | "edits" | "draft" | "pending" | "changes";
+export type ContentRow = {
+  itemId: string; title: string; url?: string | null; path: string; schema?: string | null; schemaName?: string | null;
+  status: ContentStatus; statusLabel: string; latestVersionId?: string | null; liveVersionId?: string | null;
+  editedBy?: string | null; editedByName?: string | null; editedAt?: string | null; section: string;
+};
+export type ContentSection = { key: string; name: string; url: string; count: number };
+export type ContentFacet = { value: string; label: string; count: number };
+export type ContentList = {
+  total: number; matched: number; skip: number; take: number; rows: ContentRow[];
+  sections: ContentSection[]; schemas: ContentFacet[]; editors: ContentFacet[]; statuses: ContentFacet[];
+};
