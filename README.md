@@ -30,6 +30,38 @@ Studio (chat UI for authors and approvers): see [studio/README.md](studio/README
 
 To run everything in containers instead, see [Run in Docker](#run-in-docker).
 
+## Publish for IIS
+
+On Windows, with the .NET 10 SDK and Node.js 20.19 or later installed, run:
+
+```powershell
+.\scripts\publish-iis.ps1 -OutputDirectory C:\deploy\proofcms
+```
+
+The script publishes the MCP host and Worker for `win-x64` and builds Studio with its production Node dependencies into separate `mcp`, `worker`, and `studio` folders. Use `-Runtime win-arm64` with an ARM64 Node installation for ARM64; the installed Node architecture must match the target. Existing application folders are never overwritten; use a new output directory for each build. A failed build can leave partial output there.
+
+This only prepares files: configure the MCP folder as an IIS site with the .NET 10 Hosting Bundle, run Studio as a separate Node process behind an IIS reverse proxy, and run the Worker as a separate background process. Start Studio from its published folder with `node dist/server/index.js`. Configure PostgreSQL, public HTTPS URLs, a unique preview signing key and Studio's `STUDIO_SECRET` before production use; see [configuration](#configuration) and [Studio configuration](studio/README.md#configuration-env). Set absolute, persistent paths for `ProofCMS:PublishRoot`, `ProofCMS:MediaRoot`, `ProofCMS:DataProtectionKeysPath`, and Studio's `STUDIO_DATA` outside the deployment folders. Share the first three paths between MCP and Worker and preserve them across deployments. Configure the optional embeddings model path separately. The script does not copy existing secrets or data, configure IIS or start processes.
+
+To configure IIS after publishing, install the .NET 10 Hosting Bundle, IIS URL Rewrite and Application Request Routing (ARR), and enable ARR's **server-wide** proxy setting in IIS Manager. Then run from an elevated Windows PowerShell session:
+
+```powershell
+.\scripts\configure-iis.ps1 -OutputDirectory C:\deploy\proofcms -WhatIf
+.\scripts\configure-iis.ps1 -OutputDirectory C:\deploy\proofcms
+```
+
+The script creates separate `ProofCMS-MCP` and `ProofCMS-Studio` sites and application pools, and a `studio-iis-proxy` directory containing only the Studio reverse-proxy rule. It refuses to modify existing sites, pools, proxy files or occupied IIS ports; a failure during creation may leave partial configuration that must be removed manually before retrying. By default MCP listens on `127.0.0.1:5080`, Studio IIS on `127.0.0.1:5091`, and the proxy targets `127.0.0.1:5090`. Override these with `-McpPort`, `-StudioPort`, `-StudioBackendPort`, and `-BindingAddress` (IPv4 or `*`). Ensure IIS application pool identities can read their site directories and MCP can write its configured data directories.
+
+Run Studio separately from its published folder, setting `PORT` to the backend port, `STUDIO_PUBLIC_URL` to the Studio IIS URL, and `PROOFCMS_MCP_URL` to the browser-accessible MCP URL ending in `/mcp`; configure `STUDIO_SECRET` and other settings as described above. Run the Worker separately. Studio listens on all interfaces, so restrict direct access to its backend port with a firewall. ARR must pass Studio's server-sent events without buffering and allow long-lived requests; verify streaming and configure ARR/proxy timeouts and buffering as needed. The script does not change server-wide ARR settings.
+
+ARR's `reverseRewriteHostInResponseHeaders` must be disabled so OAuth redirects keep the MCP host and port rather than returning to Studio. The proxy section does not support a site-specific override on all IIS installations. The script checks this prerequisite without changing it. The following setting is **server-wide and affects all ARR proxy sites**: review other sites before applying it in elevated Windows PowerShell. For existing ProofCMS sites, this command is sufficient; do not rerun site creation.
+
+```powershell
+Import-Module WebAdministration
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
+```
+
+The generated bindings are **HTTP only** and default to loopback for local testing. Do not expose them to untrusted networks. Before production, configure and validate HTTPS and secure proxy handling. Both apps derive cookie security from the request scheme; Studio currently does not trust forwarded scheme headers, so even HTTPS terminated at IIS leaves its cookies without the Secure flag. MCP has the same issue if TLS is terminated upstream of IIS. Address and verify this before exposing either app.
+
 Connect an MCP client. Clients that support MCP OAuth (VS Code, Claude Code, Claude Desktop, MCP Inspector) discover the sign-in
 from `/.well-known/oauth-protected-resource/mcp`, register themselves and open the ProofCMS sign-in page; no key to paste:
 
