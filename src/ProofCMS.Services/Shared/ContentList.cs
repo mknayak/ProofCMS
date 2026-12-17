@@ -73,7 +73,7 @@ public sealed class ListContent(CmsContext ctx)
             if (item.SchemaId is { } sid && !schemas.ContainsKey(sid))
                 schemas[sid] = await s.Schemas.GetAsync(sid, ct) is { } sc ? (sc.Key, sc.Name) : (sid, sid);
             var editor = latest?.CreatedBy;
-            if (editor is not null && !users.ContainsKey(editor)) users[editor] = await NameAsync(s, editor, ct);
+            if (editor is not null && !users.ContainsKey(editor)) users[editor] = await People.NameAsync(s, editor, ct);
             var schema = item.SchemaId is null ? ((string, string)?)null : schemas[item.SchemaId];
             var status = await StatusAsync(s, item, latest, ct);
             var title = latest is null ? item.Name : PageMeta.Parse(latest.Meta).Title is { Length: > 0 } t ? t : item.Name;
@@ -123,13 +123,6 @@ public sealed class ListContent(CmsContext ctx)
     {
         var x = section.Trim();
         return x is "/" or "top" ? "" : "/" + x.Trim('/').Split('/')[0].ToLowerInvariant();
-    }
-
-    private static async Task<string> NameAsync(IStoreSession s, string userId, CancellationToken ct)
-    {
-        if (userId == ReviewActors.AiAgentUserId) return ReviewActors.AiAgentName;
-        var u = await s.Identity.GetUserAsync(userId, ct);
-        return u is null ? userId : u.Name is { Length: > 0 } n ? n : u.Email;
     }
 
     private static async Task<string> StatusAsync(IStoreSession s, Item item, ItemVersion? latest, CancellationToken ct)

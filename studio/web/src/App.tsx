@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ReviewView, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
+  api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
 import { ContentHome } from "./ContentHome";
 import { EditPanel } from "./schema-form/EditPanel";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
+import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -354,6 +355,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => { setMode("author"); open(id, { label: name }); }} />
       ) : (
         <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} onAct={act}
+          onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
           onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
 
@@ -972,19 +974,18 @@ function ConfirmButton({ label, confirm, onYes, primary, danger }: { label: stri
 // Approver: a review screen, not a conversation.
 // ------------------------------------------------------------------------------------------------------------------
 
-function Approver({ site, queue, spots, onAct, onAskAi }: {
-  site: string; queue: any[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onAskAi?: (item: string) => void;
+function Approver({ site, queue, spots, onAct, onDone, onAskAi }: {
+  site: string; queue: QueueEntry[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>;
+  onDone: (message: string) => void; onAskAi?: (item: string) => void;
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [review, setReview] = useState<any>(null);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");
   const current = queue.find((q) => q.item.id === sel) ?? queue[0];
 
   useEffect(() => {
     setReview(null);
     setErr("");
-    setNote("");
     if (!current) return;
     api(`/api/review?site=${encodeURIComponent(site)}&item=${encodeURIComponent(current.version.id)}`).then(setReview).catch((e) => setErr((e as Error).message));
   }, [current?.version.id, site]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1008,7 +1009,7 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
           {queue.map((q) => (
             <button key={q.version.id} className={`node ${current?.version.id === q.version.id ? "on" : ""}`} onClick={() => setSel(q.item.id)}>
               <span>{q.item.name}<span className="r">{q.item.url ?? q.item.path} · v{q.version.versionNo} · {Math.round(q.ageHours)}h</span>
-                {q.whyHere && <span className="r why-r">{shortWhy(q.whyHere)}</span>}</span>
+                <span className="r why-r">{q.className ? `${q.className} · ` : ""}{q.requiredApprovals > 1 ? `${q.approvals} of ${q.requiredApprovals} approvals` : q.whyHere ? shortWhy(q.whyHere) : ""}</span></span>
               <span className={`badge risk-${q.risk}`}>{q.risk}</span>
             </button>
           ))}
@@ -1020,11 +1021,11 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
           {!current ? <div className="empty">All caught up.</div> : (
             <div className="rev">
               <h3>{current.item.name}</h3>
-              <div className="meta">{current.item.url ?? current.item.path} · v{current.version.versionNo} · submitted by {current.submittedBy}
+              <div className="meta">{current.item.url ?? current.item.path} · v{current.version.versionNo} · sent by {current.submittedByName ?? current.submittedBy} {Math.round(current.ageHours)}h ago
                 {current.usedOnLivePages ? ` · used on ${current.usedOnLivePages} live page(s)` : ""}</div>
-              {current.version.submitNote && <p className="quote">“{current.version.submitNote}”</p>}
-              {current.whyHere && <div className="why"><b>Why it's here:</b> {current.whyHere}.</div>}
-              {current.agentReview && <DimensionSummary review={current.agentReview} />}
+              {current.version.submitNote && <p className="quote">Their note: “{current.version.submitNote}”</p>}
+              <WhyHere q={current} />
+              {current.agentReview ? <><h4>AI scores</h4><ScoreBars review={current.agentReview} /></> : <p className="small muted">No AI scores for this one.</p>}
               {err && <p className="error">{err}</p>}
               {!review && !err && <p className="muted">Loading the submission…</p>}
               {review && (
@@ -1055,16 +1056,11 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
                       <ul className="plain">{review.comments.map((c: any, i: number) => <li key={c.id ?? i}>{c.body} <span className="muted">{c.author ?? c.createdBy ?? ""}</span></li>)}</ul>
                     </>
                   )}
-                  <textarea className="note-in" placeholder="Note to the author (required to request changes)" aria-label="Note to the author" value={note} onChange={(e) => setNote(e.target.value)} />
                   <div className="acts flat">
-                    <ConfirmButton primary label={`Approve and publish v${current.version.versionNo}`} confirm={`Approve and publish v${current.version.versionNo} now? The approval applies to this exact version.`}
-                      onYes={() => onAct("approve", { version: current.version.id, comment: note, publishNow: true }, "Approved and published.")} />
-                    {note.trim()
-                      ? <ConfirmButton label="Request changes" confirm="Send it back with your note?" onYes={() => onAct("reject", { version: current.version.id, reason: note }, "Sent back to the author.")} />
-                      : <button className="btn ghost" disabled title="Write a note first">Request changes</button>}
                     {review.previewUrl && <a className="btn ghost" href={review.previewUrl} target="_blank" rel="noreferrer">Open preview ↗</a>}
                     {onAskAi && <button className="btn ghost" onClick={() => onAskAi(current.item.id)}>Ask AI about it</button>}
                   </div>
+                  <Decision key={current.version.id} site={site} q={current} onDone={onDone} />
                 </>
               )}
             </div>
@@ -1171,20 +1167,6 @@ function Dimension({ d }: { d: DimensionView }) {
         </div>
       ))}
     </section>
-  );
-}
-
-function DimensionSummary({ review }: { review: ReviewView }) {
-  return (
-    <div className="scores">
-      {review.dimensions.map((d) => (
-        <div key={d.dimension} className={`sc ${!d.passed && !d.error ? "low" : ""}`}>
-          <small>{DIM_NAMES[d.dimension]?.[0] ?? d.dimension}</small>
-          <b>{d.error ? "–" : d.score ?? `${d.checks.filter((c) => c.passed).length}/${d.checks.length}`}</b>
-          <small>{d.error ? "scorer unavailable" : d.passed ? (d.threshold != null ? `passed · threshold ${d.threshold}` : "rules pass") : "failed"}</small>
-        </div>
-      ))}
-    </div>
   );
 }
 
