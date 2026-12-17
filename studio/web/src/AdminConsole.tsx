@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { WorkflowEditor } from "./WorkflowEditor";
+import { problems as workflowProblems, workflowOf, type Workflow } from "./workflowRules";
 
 /**
  * Admin console for agent review (a third mode beside Author and Approver, for site Admins).
@@ -52,7 +54,7 @@ export function AdminConsole({ site, meId, onOpenPage }: { site: string; meId: s
   return (
     <div className="admin-console">
       <nav className="ctabs" role="tablist">
-        {([["reviews", "Reviews"], ["rules", "Rules"], ["standards", "Standards"], ["insights", "Insights"]] as Array<[Tab, string]>).map(([t, l]) => (
+        {([["reviews", "Reviews"], ["rules", "Workflow rules"], ["standards", "Standards"], ["insights", "Insights"]] as Array<[Tab, string]>).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setOpenRun(null); }}>{l}</button>
         ))}
       </nav>
@@ -268,7 +270,7 @@ function Configs({ site, kind, meId, editor }: { site: string; kind: "rules" | "
     <>
       <p className="small muted">Changes go through the same path as content: propose a draft, dry-run it against recent pages, then a <b>different Admin</b> approves it.
         Earlier reviews keep the version they used; rolling back is one action.</p>
-      {(editor ?? ((a, p) => <RulesEditor current={a} onPropose={p} busy={busy} />))(current, propose)}
+      {(editor ?? ((a, p) => <RulesEditor site={site} current={a} onPropose={p} busy={busy} />))(current, propose)}
       <h3>Versions</h3>
       {configs.length === 0 ? <p className="small muted">No versions yet{kind === "rules" ? "; reviews use the site's settings until the first version is activated" : ""}.</p> : (
         <div className="ac-versions">
@@ -276,7 +278,7 @@ function Configs({ site, kind, meId, editor }: { site: string; kind: "rules" | "
             <div key={c.id} className={`ac-version ${c.status}`}>
               <div className="ac-row">
                 <b>v{c.version}</b><span className={`pill ${c.status === "active" ? "ok" : c.status === "draft" ? "warn" : "mute"}`}>{c.status}</span>
-                <span className="small muted">proposed by {c.proposedBy === meId ? "you" : c.proposedBy} · {when(c.proposedAt)}{c.approvedBy ? ` · approved by ${c.approvedBy === meId ? "you" : c.approvedBy}` : ""}</span>
+                <span className="small muted">proposed by {c.proposedBy === meId ? "you" : c.proposedByName ?? c.proposedBy} · {when(c.proposedAt)}{c.approvedBy ? ` · approved by ${c.approvedBy === meId ? "you" : c.approvedByName ?? c.approvedBy}` : ""}</span>
                 <span className="sp" />
                 {c.status === "draft" && <>
                   <button className="btn ghost" disabled={busy} onClick={async () => { const r = await run(() => write("dry_run_review_config", site, { config_id: c.id })); if (r?.data) setDry({ ...dry, [c.id]: r.data }); }}>Dry run</button>
@@ -289,7 +291,9 @@ function Configs({ site, kind, meId, editor }: { site: string; kind: "rules" | "
                   <button className="btn ghost danger" disabled={busy} onClick={() => run(() => write("rollback_review_config", site, { kind }))}>Roll back</button>}
               </div>
               {c.note && <p className="small">{c.note}</p>}
-              {c.status === "draft" && <p className="small muted">{c.proposedBy === meId ? "Waiting for another Admin. " : ""}{c.nextStep}</p>}
+              {c.status === "draft" && <p className="small muted">{c.proposedBy === meId ? "Waiting for another Admin. " : ""}{c.dryRunId
+                ? "A different Admin approves it to make it active, and confirms it's them with a passkey."
+                : "Run a dry run to see which recent pages would take a different path."}</p>}
               {c.rejectedReason && <p className="small muted">Rejected: {c.rejectedReason}</p>}
               <ConfigSummary kind={kind} body={c.body} />
               {dry[c.id] && <DryRunView d={dry[c.id]} />}
@@ -305,7 +309,8 @@ function Configs({ site, kind, meId, editor }: { site: string; kind: "rules" | "
 function ConfigSummary({ kind, body }: { kind: string; body: any }) {
   if (kind === "rules") {
     const t = body.thresholds ?? {};
-    return <p className="small muted">Thresholds intent {t.intent} · brand {t.brand} · policy {t.policy} · minor edit ≤ {body.minor_edit_words} words · budget {fmt(body.token_budget)} tokens · spot checks {pct(body.spot_check_rate)}
+    const wf = body.workflow ? workflowOf(body) : null;
+    return <p className="small muted">{wf ? `${wf.classes.length} workflow rule${wf.classes.length === 1 ? "" : "s"}${wf.classes.length ? ` (${wf.classes.map((c) => c.name).join(", ")})` : ""} · ` : "No workflow rules · "}Thresholds intent {t.intent} · brand {t.brand} · policy {t.policy} · minor edit ≤ {body.minor_edit_words} words · budget {fmt(body.token_budget)} tokens · spot checks {pct(body.spot_check_rate)}
       {body.enabled === false ? " · review off" : ""}</p>;
   }
   return <p className="small muted">{(body.rules ?? []).length} rules · {(body.preferred_terms ?? []).length} preferred and {(body.banned_terms ?? []).length} banned terms · {(body.names ?? []).length} names · {(body.domains ?? []).length} domains · {(body.key_facts ?? []).length} key facts · {(body.passages ?? []).length} passages · about {fmt(body.prompt_tokens)} prompt tokens</p>;
@@ -324,7 +329,7 @@ function DryRunView({ d }: { d: any }) {
 
 const lines = (v: string) => v.split(/\n|,/).map((x) => x.trim()).filter(Boolean);
 
-function RulesEditor({ current, onPropose, busy }: { current: any; onPropose: (body: any, note: string) => Promise<void>; busy: boolean }) {
+function RulesEditor({ site, current, onPropose, busy }: { site: string; current: any; onPropose: (body: any, note: string) => Promise<void>; busy: boolean }) {
   const [p, setP] = useState<any>(current);
   const [note, setNote] = useState("");
   useEffect(() => setP(current), [current]);
@@ -338,6 +343,8 @@ function RulesEditor({ current, onPropose, busy }: { current: any; onPropose: (b
   });
   const dims = p.dimensions ?? {};
   const changed = JSON.stringify(p) !== JSON.stringify(current);
+  const workflow = workflowOf(p);
+  const wfIssues = workflowProblems(workflow);
   const dimRow = (key: string, name: string, q: string, threshold?: string, required?: boolean) => (
     <div className="dimrow" key={key}>
       <label className="check"><input type="checkbox" checked={required || dims[key] !== false} disabled={required} onChange={(e) => set(["dimensions", key], e.target.checked)} /> <b>{name}</b></label>
@@ -348,7 +355,9 @@ function RulesEditor({ current, onPropose, busy }: { current: any; onPropose: (b
   );
   return (
     <details className="ac-card" open>
-      <summary><b>Current rules</b> <span className="small muted">edit and propose a new version</span></summary>
+      <summary><b>Current rules</b> <span className="small muted">edit, then propose a new version for a second Admin to approve</span></summary>
+      <WorkflowEditor site={site} value={workflow} onChange={(w: Workflow) => set(["workflow"], w)} />
+      <h4>AI review</h4>
       <label className="check big"><input type="checkbox" checked={!!p.enabled} onChange={(e) => set(["enabled"], e.target.checked)} /> <b>AI agents review drafts on this site</b></label>
       <h4>Dimensions</h4>
       {dimRow("intent", "Intent", "Does it do what the brief asked?", "intent", true)}
@@ -372,7 +381,8 @@ function RulesEditor({ current, onPropose, busy }: { current: any; onPropose: (b
       <label>Content types (schema keys)<input value={(p.manual_approval?.schemas ?? []).join(", ")} onChange={(e) => set(["manual_approval", "schemas"], lines(e.target.value))} placeholder="LegalPage" /></label>
       <label>URL sections<input value={(p.manual_approval?.paths ?? []).join(", ")} onChange={(e) => set(["manual_approval", "paths"], lines(e.target.value))} placeholder="/legal, /pricing" /></label>
       <label>Why this change<input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Pricing pages need a person until the key facts are complete" /></label>
-      <div className="ac-row"><button className="btn pri" disabled={busy || !changed} onClick={() => onPropose(p, note)}>Propose as a new version</button>
+      <div className="ac-row"><button className="btn pri" disabled={busy || !changed || wfIssues.length > 0} title={wfIssues.length ? "Fix the workflow rules first." : ""}
+          onClick={() => onPropose(p, note)}>Propose as a new version</button>
         {changed && <button className="btn ghost" onClick={() => setP(current)}>Discard edits</button>}</div>
     </details>
   );

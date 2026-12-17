@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ProofCMS.Core;
 using ProofCMS.Identity;
 using ProofCMS.Repository;
+using ProofCMS.Services.Shared;
 using ProofCMS.Workflow;
 
 namespace ProofCMS.Services.Review;
@@ -12,7 +13,7 @@ namespace ProofCMS.Services.Review;
 public sealed record ReviewConfigView(
     string Id, string Kind, int Version, string Status, JsonObject Body, string? Note, string ProposedBy, DateTimeOffset ProposedAt,
     string? ApprovedBy, DateTimeOffset? ApprovedAt, DateTimeOffset? ActivatedAt, DateTimeOffset? RetiredAt, string? DryRunId, string? RejectedReason,
-    string NextStep)
+    string NextStep, string? ProposedByName = null, string? ApprovedByName = null)
 {
     public static ReviewConfigView From(ReviewConfig c) => new(c.Id, Shape.Enum(c.Kind), c.Version, Shape.Enum(c.Status), Json.ParseObject(c.Body), c.Note,
         c.ProposedBy, c.ProposedAt, c.ApprovedBy, c.ApprovedAt, c.ActivatedAt, c.RetiredAt, c.DryRunId, c.RejectedReason, c.Status switch
@@ -38,7 +39,14 @@ public sealed class ListReviewConfigs(CmsContext ctx)
         var effective = new JsonObject { ["rules"] = ctx.ReviewPolicyFor(st).ToJson() };
         foreach (var kk in new[] { ReviewConfigKind.Brand, ReviewConfigKind.Policy })
             if (await s.ReviewConfigs.GetActiveAsync(st.Id, kk, ct) is { } a) effective[Shape.Enum(kk)] = new JsonObject { ["version"] = a.Version, ["id"] = a.Id };
-        return new ReviewConfigList(st.Key, list.Select(ReviewConfigView.From).ToList(), effective);
+        var views = new List<ReviewConfigView>();
+        foreach (var c in list)
+            views.Add(ReviewConfigView.From(c) with
+            {
+                ProposedByName = await People.NameAsync(s, c.ProposedBy, ct),
+                ApprovedByName = c.ApprovedBy is null ? null : await People.NameAsync(s, c.ApprovedBy, ct),
+            });
+        return new ReviewConfigList(st.Key, views, effective);
     }
 }
 
@@ -266,6 +274,38 @@ public sealed class RollbackReviewConfig(CmsContext ctx)
         await Audit.WriteAsync(s, ctx, caller, "rollback_review_config", summary, st.Id, flagged: true, ct: ct);
         if (!opts.DryRun) await s.CommitAsync(ct);
         return new WriteResult<ReviewConfigView>(summary, opts.DryRun, ReviewConfigView.From(previous));
+    }
+}
+
+public sealed record TryPathInput(string Site, string Item, JsonObject? Workflow = null);
+public sealed record TryPathResult(ItemSummary Item, string? PageType, string Url, IReadOnlyList<string> Tags, ReviewPathView Path, IReadOnlyList<string> Problems);
+
+/// <summary>
+/// try_review_path (Admin): the path a page would take under a workflow being edited (or the active one), before it's proposed.
+/// Uses the page's latest version, and its live version when that is stricter, exactly as submitting would. Reads only.
+/// </summary>
+public sealed class TryWorkflowPath(CmsContext ctx)
+{
+    public async Task<TryPathResult> ExecuteAsync(CallerContext caller, TryPathInput input, CancellationToken ct = default)
+    {
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var st = await Load.SiteAsync(s, caller, input.Site, Permission.ManageSites, ct);
+        var item = await Load.ItemAsync(s, caller, input.Item, Permission.ManageSites, ct, st.Key);
+        if (item.SiteId != st.Id) throw CmsException.NotFound("Item", input.Item, "Pick a page on this site.");
+        var vid = item.LatestVersionId ?? item.LiveVersionId ?? throw CmsException.Conflict("This page has no versions yet.");
+        var v = await s.Versions.GetAsync(vid, ct) ?? throw CmsException.NotFound("Version", vid);
+        var policy = ctx.ReviewPolicyFor(st);
+        var problems = new List<string>();
+        if (input.Workflow is not null)
+        {
+            problems.AddRange(WorkflowRules.Validate(input.Workflow, ctx.Options.ReviewGuardrails));
+            policy = policy with { Workflow = WorkflowRules.Parse(input.Workflow, ctx.Options.ReviewGuardrails) };
+        }
+        var route = await WorkflowRouting.ClassifyAsync(s, policy, item, v, ct);
+        var schemaKey = item.SchemaId is null ? null : (await s.Schemas.GetAsync(item.SchemaId, ct))?.Key;
+        var url = PageMeta.Parse(v.Meta).Url ?? Paths.TreePathToUrl(item.Path);
+        return new TryPathResult(await Shape.ItemAsync(s, item, ct, st, v), schemaKey, url,
+            WorkflowSubject.TagsOf(Json.ParseObject(v.Fields)), ReviewPathView.For(policy, route), problems);
     }
 }
 
