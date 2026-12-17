@@ -11,7 +11,8 @@ namespace ProofCMS.Services.Review;
 
 public sealed record QueueEntry(ItemSummary Item, VersionSummary Version, string SubmittedBy, double AgeHours, string Risk, int UsedOnLivePages,
     int? CheckErrors, int? CheckWarnings, string? WhyHere = null, ReviewView? AgentReview = null,
-    int Approvals = 0, int RequiredApprovals = 1, IReadOnlyList<string>? ApprovedBy = null, bool ApprovedByYou = false);
+    int Approvals = 0, int RequiredApprovals = 1, IReadOnlyList<string>? ApprovedBy = null, bool ApprovedByYou = false,
+    string? SubmittedByName = null, IReadOnlyList<string>? ApprovedByNames = null, string? ClassName = null, bool SubmittedByYou = false);
 
 /// <summary>
 /// approval_queue: pending submissions by site, age and risk (risk grows with reach: live pages affected).
@@ -37,15 +38,19 @@ public sealed class ApprovalQueue(CmsContext ctx)
             var review = await s.Reviews.GetLatestAsync(v.Id, ct);
             var why = review is { Outcome: ReviewOutcome.AwaitingApproval } ? review.Reason
                 : review is null && v.State == VersionState.PendingApproval ? "Submitted for approval (agent review is off for this site)" : null;
-            var (required, _) = await WorkflowRouting.RequiredApprovalsAsync(ctx, s, item, v, ct);
+            var (required, route) = await WorkflowRouting.RequiredApprovalsAsync(ctx, s, item, v, ct);
             var signed = v.State == VersionState.PendingApproval ? WorkflowRouting.ApprovalsSoFar(await s.Versions.ListEventsAsync(v.Id, ct)) : [];
             if (signed.Count > 0)
                 why = $"{(why is null ? "" : why + ". ")}{signed.Count} of {required} approvals so far; it needs {required - signed.Count} more from someone who hasn't approved it";
-            list.Add(new QueueEntry(await Shape.ItemAsync(s, item, ct, latest: v), Shape.Version(v), v.SubmittedBy ?? v.CreatedBy,
+            var submitter = v.SubmittedBy ?? v.CreatedBy;
+            var approverNames = new List<string>();
+            foreach (var e in signed) approverNames.Add(await Shared.People.NameAsync(s, e.ActorUserId, ct));
+            list.Add(new QueueEntry(await Shape.ItemAsync(s, item, ct, latest: v), Shape.Version(v), submitter,
                 Math.Round((ctx.Clock.UtcNow - v.UpdatedAt).TotalHours, 1), risk, usedOn, run?.Errors, run?.Warnings,
                 why, review is null ? null : ReviewView.From(review, v),
                 v.State == VersionState.Approved ? required : signed.Count, required, signed.Select(e => e.ActorUserId).ToList(),
-                signed.Any(e => e.ActorUserId == caller.UserId)));
+                signed.Any(e => e.ActorUserId == caller.UserId),
+                await Shared.People.NameAsync(s, submitter, ct), approverNames, route?.Class.Name, submitter == caller.UserId));
         }
         return list.OrderByDescending(e => e.Risk == "high").ThenByDescending(e => e.AgeHours).ToList();
     }

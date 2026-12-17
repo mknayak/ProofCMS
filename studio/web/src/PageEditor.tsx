@@ -4,24 +4,12 @@
  * tokens. Each change goes to the draft only; nothing reaches visitors until the page is approved.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Brief, type ContentList, type ItemDetail, type ReviewPathView } from "./api";
+import { api, runAction as act, type ActResult, type Brief, type ContentList, type ItemDetail, type ReviewPathView } from "./api";
 import { addressFor, slugify } from "./pageAddress";
 import { BlockEditor, loadSchema, SaveBar, studioSearch } from "./schema-form/EditPanel";
 import { SchemaForm } from "./schema-form/SchemaForm";
 import { blockProblems } from "./schema-form/problems";
 import { prune, validate, type JObj, type Problem } from "./schema-form/validate";
-
-type ActResult = { ok: true; result: any } | { ok: false; error: string; problems: Problem[]; stepUp?: string };
-
-/** One editor action. Unlike the canvas buttons, it hands back field problems so a form can mark them. */
-async function act(site: string, action: string, body: Record<string, unknown>): Promise<ActResult> {
-  const r = await fetch("/api/actions", {
-    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ site, action, ...body }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (r.ok) return { ok: true, result: j.result };
-  return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
-}
 
 type Status = { busy?: boolean; msg?: string; err?: string; stepUp?: string };
 const failed = (r: Extract<ActResult, { ok: false }>): Status => ({ err: r.error, stepUp: r.stepUp });

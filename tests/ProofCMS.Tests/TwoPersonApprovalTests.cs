@@ -93,6 +93,21 @@ public class TwoPersonApprovalTests
     }
 
     [Fact]
+    public async Task The_queue_names_the_rule_the_sender_and_who_has_approved()
+    {
+        var (cms, author, second) = await SetupAsync(TwoPeople, aiReview: true);
+        await ApproveAsync(cms, cms.Approver);
+
+        var q = Assert.Single(await new ApprovalQueue(cms.Ctx).ExecuteAsync(second, "demo"));
+        Assert.Equal("Policy and legal", q.ClassName);
+        Assert.Contains("writer", q.SubmittedByName);
+        Assert.False(q.SubmittedByYou);
+        var name = Assert.Single(q.ApprovedByNames!);
+        Assert.NotEqual(Assert.Single(q.ApprovedBy!), name);
+        Assert.False(string.IsNullOrWhiteSpace(name));
+    }
+
+    [Fact]
     public async Task The_author_cannot_be_one_of_the_approvers()
     {
         var (cms, author, _) = await SetupAsync(TwoPeople, aiReview: true);

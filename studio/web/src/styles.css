@@ -408,3 +408,18 @@ a { color: inherit; }
   .peditor-form { border-right: 0; }
   .peditor-preview { position: static; height: 520px; border-top: 1px solid var(--line); }
 }
+
+/* Approver: why it needs you, AI scores as bars against the bar they had to reach, and the decision. */
+.why { display: grid; gap: 4px; justify-items: start; }
+.why p { margin: 0; }
+.sbars { display: grid; gap: 6px; margin: 6px 0 14px; }
+.sbar { display: grid; grid-template-columns: 170px minmax(80px, 1fr) 44px minmax(120px, 1.2fr); align-items: center; gap: 10px; font-size: 13px; }
+.sbar-track { position: relative; height: 8px; border-radius: 4px; background: var(--soft); }
+.sbar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ok); }
+.sbar.low .sbar-fill { background: var(--err); } .sbar.err .sbar-track { background: repeating-linear-gradient(90deg, var(--soft) 0 6px, var(--line) 6px 8px); }
+.sbar-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.sbar-n { text-align: right; } .sbar.low .sbar-n { color: var(--err); }
+.decide { display: grid; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.decide h4 { margin: 0; }
+.decide .note-in { margin-top: 0; }
+@media (max-width: 700px) { .sbar { grid-template-columns: 1fr 44px; } .sbar-track { grid-column: 1 / -1; grid-row: 2; } .sbar-note { grid-column: 1 / -1; } }

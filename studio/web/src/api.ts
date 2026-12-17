@@ -35,6 +35,18 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
   return json as T;
 }
 
+export type ActResult = { ok: true; result: any } | { ok: false; error: string; problems: Array<{ path: string; message: string }>; stepUp?: string };
+
+/** One /api/actions call that hands back the tool's result, or its error with field problems and a step-up link, so a screen can show them. */
+export async function runAction(site: string, action: string, body: Record<string, unknown>): Promise<ActResult> {
+  const r = await fetch("/api/actions", {
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ site, action, ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return { ok: true, result: j.result };
+  return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
+}
+
 /** Shapes returned by ProofCMS tools that the navigator and canvas read. */
 export type ItemSummary = {
   id: string; site: string; kind: string; path: string; url?: string | null; name: string; schema?: string | null;
