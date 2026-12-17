@@ -262,6 +262,11 @@ First-party packages live in [`packages/`](packages/README.md) and ship inside P
 `manage_packages` (Developer) lists, installs, upgrades and uninstalls them, each in one transaction, with `dry_run` to see the
 plan first and an audit entry for every change.
 
+A new site starts ready to build: `manage_site` `action=create` installs the starter package (or the built-in packages named in
+`packages`; `[]` for none) and puts the person who created it in the site's Authors, Developers and Admins groups. The Approvers
+group starts empty, because nobody approves their own change: add someone there before the first publish. Other packages can be
+installed on top later; an install is refused only when it would add a schema, prompt or theme name the site already has.
+
 - **starter** (1.1.0) holds the starter schemas (Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList,
   LandingPage).
   The demo site gets it through the package at bootstrap; any site can install it with `manage_packages action=install name=starter`.

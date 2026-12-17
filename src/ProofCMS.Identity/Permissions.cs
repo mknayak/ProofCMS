@@ -88,6 +88,21 @@ public sealed class CallerContext
         return set;
     }
 
+    /// <summary>This caller with extra roles on one site, for a step that just added them to that site's groups (site creation).</summary>
+    public CallerContext WithSiteRoles(string siteId, IEnumerable<Role> roles)
+    {
+        var map = SiteRoles.ToDictionary(k => k.Key, v => v.Value);
+        var set = new HashSet<Role>(map.GetValueOrDefault(siteId) ?? new HashSet<Role>());
+        set.UnionWith(roles);
+        map[siteId] = set;
+        return new CallerContext
+        {
+            UserId = UserId, Email = Email, Name = Name, Agent = Agent, GlobalRoles = GlobalRoles, SiteRoles = map,
+            RestrictedToSiteId = RestrictedToSiteId, AuthMethod = AuthMethod, StepUpAt = StepUpAt, SessionId = SessionId,
+            StepUpExempt = StepUpExempt, IsServiceKey = IsServiceKey,
+        };
+    }
+
     public bool Has(string siteId, Permission p) => RolesFor(siteId).Any(r => RolePermissions.Grants(r, p));
     public bool HasGlobal(Permission p) => RestrictedToSiteId is null && GlobalRoles.Any(r => RolePermissions.Grants(r, p));
 

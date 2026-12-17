@@ -64,7 +64,7 @@ public class PackageTests
     public async Task Install_on_a_new_site_and_dry_run_changes_nothing()
     {
         var cms = await CreateAsync();
-        await new ManageSite(cms.Ctx).CreateAsync(cms.Admin, new SiteInput("shop", "Shop", ["shop.local"], ["en"], "en"), WriteOptions.Default);
+        await new ManageSite(cms.Ctx).CreateAsync(cms.Admin, new SiteInput("shop", "Shop", ["shop.local"], ["en"], "en", Packages: []), WriteOptions.Default);
         var groups = await new ManageGroups(cms.Ctx).ListAsync(cms.Admin, "shop");
         await new ManageGroups(cms.Ctx).UpdateAsync(cms.Admin, groups.Single(g => g.Roles.Contains(Role.Developer)).Id, ["admin@demo.local"], null, null, WriteOptions.Default);
         var dev = await cms.CallerAsync("admin@demo.local");
@@ -109,7 +109,7 @@ public class PackageTests
     public async Task Starter_1_1_adds_the_list_block_as_a_minor_upgrade()
     {
         var cms = await CreateAsync();
-        await new ManageSite(cms.Ctx).CreateAsync(cms.Admin, new SiteInput("shop", "Shop", ["shop.local"], ["en"], "en"), WriteOptions.Default);
+        await new ManageSite(cms.Ctx).CreateAsync(cms.Admin, new SiteInput("shop", "Shop", ["shop.local"], ["en"], "en", Packages: []), WriteOptions.Default);
         var groups = await new ManageGroups(cms.Ctx).ListAsync(cms.Admin, "shop");
         await new ManageGroups(cms.Ctx).UpdateAsync(cms.Admin, groups.Single(g => g.Roles.Contains(Role.Developer)).Id, ["admin@demo.local"], null, null, WriteOptions.Default);
         var dev = await cms.CallerAsync("admin@demo.local");

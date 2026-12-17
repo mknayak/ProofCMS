@@ -4,7 +4,9 @@ description: Create or configure a site, its sections, people, groups, API keys,
 ---
 # Site setup
 
-1. Site: `manage_site` with `action=create` adds /web, /data and default Authors, Approvers, Developers and Admins groups.
+1. Site: `manage_site` with `action=create` adds /web, /data and default Authors, Approvers, Developers and Admins groups,
+   puts you in Authors, Developers and Admins, and installs the starter package (LandingPage and its components), so the
+   home page can be made straight away. `packages: []` creates a bare site. Approvers starts empty: add someone before publishing.
    `action=update` merges `settings` such as `{ layout: { nav, footer }, theme: { accent }, policy: { banned_terms } }`.
    Redirects for old addresses (a site you're moving from, a retired section) go in `settings.redirects`:
    `{ "/old-post": "/blog/new-post", "/tools/planner": { "to": "https://planner.example.com", "status": 302 } }`.
