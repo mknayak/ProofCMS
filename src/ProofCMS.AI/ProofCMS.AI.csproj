@@ -5,4 +5,7 @@
     <ProjectReference Include="../ProofCMS.Workflow/ProofCMS.Workflow.csproj" />
     <ProjectReference Include="../ProofCMS.Services/ProofCMS.Services.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+  </ItemGroup>
 </Project>

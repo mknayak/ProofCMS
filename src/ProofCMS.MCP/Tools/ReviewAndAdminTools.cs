@@ -22,7 +22,7 @@ public sealed class ApproverTools(IHttpContextAccessor http, IStore store, CmsCo
 {
     private const string DryRun = "Validate and show what would happen without changing anything.";
 
-    [McpServerTool(Name = "approval_queue", ReadOnly = true), Description("Pending (and approved-but-unpublished) submissions by site, age and risk. With AI review on, these are only what the agents could not auto-approve; why_here says why (e.g. new URL, legal content, scorer unavailable) and agent_review has their findings.")]
+    [McpServerTool(Name = "approval_queue", ReadOnly = true), Description("Pending (and approved-but-unpublished) submissions by site, age and risk. With AI review on, these are only what the agents could not auto-approve; why_here says why (e.g. new URL, legal content, scorer unavailable) and agent_review has their findings. approvals / required_approvals show progress when the workflow class needs more than one person; approved_by_you means this caller has already approved it.")]
     public Task<string> ApprovalQueue(string? site = null) => Read(c => new ApprovalQueue(ctx).ExecuteAsync(c, site));
 
     [McpServerTool(Name = "review_submission", ReadOnly = true), Description("What changed against the live version, check results (strict), live pages affected, comments and a preview link. Summarise this for the approver.")]
@@ -33,7 +33,7 @@ public sealed class ApproverTools(IHttpContextAccessor http, IStore store, CmsCo
     public Task<string> Comment(string version_id, string body, string? field_path = null, bool dry_run = false, string? idempotency_key = null) =>
         Write("comment", dry_run, idempotency_key, (c, o) => new AddComment(ctx).ExecuteAsync(c, new CommentInput(version_id, body, field_path), o));
 
-    [McpServerTool(Name = "approve"), Description("Approves a version. Optionally publish immediately (publish_now) or schedule (publish_at, ISO 8601). Only call this when the human approver has explicitly said to approve.")]
+    [McpServerTool(Name = "approve"), Description("Approves a version. Optionally publish immediately (publish_now) or schedule (publish_at, ISO 8601). When the page's workflow class needs more than one approval (e.g. policy and legal pages need 2), each different Approver adds one: the version stays in the queue until the last, and only the last can publish or schedule. The result's approvals and required_approvals say where it stands. Only call this when the human approver has explicitly said to approve.")]
     public Task<string> Approve([Description("Version id or item id.")] string version_id, string? comment = null, bool publish_now = false, DateTimeOffset? publish_at = null,
         [Description(DryRun)] bool dry_run = false, string? idempotency_key = null) =>
         Write("approve", dry_run, idempotency_key, (c, o) => new Approve(ctx).ExecuteAsync(c, new ApproveInput(version_id, comment, publish_now, publish_at), o));
@@ -127,17 +127,18 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
     public Task<string> SetReviewPolicy(string site, [Description("Merge patch for the review settings.")] JsonElement patch, bool dry_run = false, string? idempotency_key = null) =>
         Write("set_review_policy", dry_run, idempotency_key, (c, o) => new SetReviewPolicy(ctx).ExecuteAsync(c, new SetReviewPolicyInput(site, Obj(patch)!), o));
 
-    [McpServerTool(Name = "review_config"), Description("The site's agent review rules and brand/policy standards, versioned; a change goes draft → dry run → a different Admin's approval. action: list (site, kind?: every version, newest first, and what applies now) | export (site: the active rules and standards as one JSON document, for git or another site) | propose (site, kind, body or patch, note?: a new draft; see below) | dry_run (config_id, items?, sample?: runs the draft beside the active one on recent pages with recorded scores and code checks, no AI tokens; required before approval) | approve (config_id: activates a dry-run draft; a different Admin than the proposer, needs step-up; earlier reviews keep the version they used) | reject (config_id, reason?) | rollback (site, kind: restores the previously active version; needs step-up). kind is rules, brand or policy. propose kind=rules: body is the full rules JSON, or patch merges into the current rules (thresholds, manual_approval, minor_edit_words, token_budget, shared_usage_limit, allowed_link_domains, product_names, dimensions, spot_check_rate). kind=brand|policy: sources [{ name, kind: guide|terms|policy, text } or { ref: \"/data/...\" }] are prepared by code into numbered rules, preferred_terms [{use, not}], banned_terms, key_facts [{fact, value, unit, valid_until, source, match}] and ~300-word passages; you can also write rules, terms, names, domains and key_facts directly. To import an export, propose each part as body.")]
+    [McpServerTool(Name = "review_config"), Description("The site's agent review rules and brand/policy standards, versioned; a change goes draft → dry run → a different Admin's approval. action: list (site, kind?: every version, newest first, and what applies now) | export (site: the active rules and standards as one JSON document, for git or another site) | propose (site, kind, body or patch, note?: a new draft; see below) | dry_run (config_id, items?, sample?: runs the draft beside the active one on recent pages with recorded scores and code checks, no AI tokens; required before approval) | approve (config_id: activates a dry-run draft; a different Admin than the proposer, needs step-up; earlier reviews keep the version they used) | reject (config_id, reason?) | rollback (site, kind: restores the previously active version; needs step-up) | try (site, item, body?: the path that page would take under the workflow in body, or the active one; reads only, for checking a rule before proposing it). kind is rules, brand or policy. propose kind=rules: body is the full rules JSON, or patch merges into the current rules (thresholds, manual_approval, minor_edit_words, token_budget, shared_usage_limit, allowed_link_domains, product_names, dimensions, spot_check_rate, workflow). workflow sets review paths per class of content: { classes: [{ id, name, match: { schemas, paths, tags }, ai_review, publish: people|auto, bar, approvals (1-3), on_fail: person|return }], otherwise: { publish, approvals, bar } }; classes are checked in order and the first match wins; they match on page type, section or the page's tags only, never on an AI judgement; auto publish needs ai_review on, and without a connected model it goes to a person. kind=brand|policy: sources [{ name, kind: guide|terms|policy, text } or { ref: \"/data/...\" }] are prepared by code into numbered rules, preferred_terms [{use, not}], banned_terms, key_facts [{fact, value, unit, valid_until, source, match}] and ~300-word passages; you can also write rules, terms, names, domains and key_facts directly. To import an export, propose each part as body.")]
     public Task<string> ReviewConfig(
-        [Description("list, export, propose, dry_run, approve, reject or rollback.")] string action,
+        [Description("list, export, propose, dry_run, approve, reject, rollback or try.")] string action,
         [Description("Site key (list, export, propose, rollback).")] string? site = null,
         [Description("rules, brand or policy (propose, rollback; optional filter for list).")] string? kind = null,
         [Description("Draft id (dry_run, approve, reject).")] string? config_id = null,
-        [Description("Full JSON for the new version (propose).")] JsonElement? body = null,
+        [Description("Full JSON for the new version (propose), or the workflow to try (try).")] JsonElement? body = null,
         [Description("Merge patch onto the active version (propose).")] JsonElement? patch = null,
         [Description("Why (propose: note; reject: reason).")] string? note = null,
         [Description("Item ids or paths to include in the dry run.")] string[]? items = null,
         [Description("Recent pages to sample in the dry run (default 20).")] int sample = 20,
+        [Description("Page id, tree path or URL (try).")] string? item = null,
         bool dry_run = false, string? idempotency_key = null)
     {
         string Need(string? value, string param) => string.IsNullOrWhiteSpace(value)
@@ -154,9 +155,10 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
                 new ConfigDecisionInput(Need(config_id, "config_id")), o)),
             "reject" => Write("review_config.reject", dry_run, idempotency_key, (c, o) => new RejectReviewConfig(ctx).ExecuteAsync(c,
                 new ConfigDecisionInput(Need(config_id, "config_id"), note), o)),
+            "try" => Read(c => new TryWorkflowPath(ctx).ExecuteAsync(c, new TryPathInput(Need(site, "site"), Need(item, "item"), Obj(body)))),
             "rollback" => Write("review_config.rollback", dry_run, idempotency_key, (c, o) => new RollbackReviewConfig(ctx).ExecuteAsync(c,
                 Need(site, "site"), Need(kind, "kind"), o)),
-            _ => throw new McpException($"Unknown action '{action}'. Use list, export, propose, dry_run, approve, reject or rollback."),
+            _ => throw new McpException($"Unknown action '{action}'. Use list, export, propose, dry_run, approve, reject, rollback or try."),
         };
     }
 

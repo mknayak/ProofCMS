@@ -30,6 +30,38 @@ Studio (chat UI for authors and approvers): see [studio/README.md](studio/README
 
 To run everything in containers instead, see [Run in Docker](#run-in-docker).
 
+## Publish for IIS
+
+On Windows, with the .NET 10 SDK and Node.js 20.19 or later installed, run:
+
+```powershell
+.\scripts\publish-iis.ps1 -OutputDirectory C:\deploy\proofcms
+```
+
+The script publishes the MCP host and Worker for `win-x64` and builds Studio with its production Node dependencies into separate `mcp`, `worker`, and `studio` folders. Use `-Runtime win-arm64` with an ARM64 Node installation for ARM64; the installed Node architecture must match the target. Existing application folders are never overwritten; use a new output directory for each build. A failed build can leave partial output there.
+
+This only prepares files: configure the MCP folder as an IIS site with the .NET 10 Hosting Bundle, run Studio as a separate Node process behind an IIS reverse proxy, and run the Worker as a separate background process. Start Studio from its published folder with `node dist/server/index.js`. Configure PostgreSQL, public HTTPS URLs, a unique preview signing key and Studio's `STUDIO_SECRET` before production use; see [configuration](#configuration) and [Studio configuration](studio/README.md#configuration-env). Set absolute, persistent paths for `ProofCMS:PublishRoot`, `ProofCMS:MediaRoot`, `ProofCMS:DataProtectionKeysPath`, and Studio's `STUDIO_DATA` outside the deployment folders. Share the first three paths between MCP and Worker and preserve them across deployments. Configure the optional embeddings model path separately. The script does not copy existing secrets or data, configure IIS or start processes.
+
+To configure IIS after publishing, install the .NET 10 Hosting Bundle, IIS URL Rewrite and Application Request Routing (ARR), and enable ARR's **server-wide** proxy setting in IIS Manager. Then run from an elevated Windows PowerShell session:
+
+```powershell
+.\scripts\configure-iis.ps1 -OutputDirectory C:\deploy\proofcms -WhatIf
+.\scripts\configure-iis.ps1 -OutputDirectory C:\deploy\proofcms
+```
+
+The script creates separate `ProofCMS-MCP` and `ProofCMS-Studio` sites and application pools, and a `studio-iis-proxy` directory containing only the Studio reverse-proxy rule. It refuses to modify existing sites, pools, proxy files or occupied IIS ports; a failure during creation may leave partial configuration that must be removed manually before retrying. By default MCP listens on `127.0.0.1:5080`, Studio IIS on `127.0.0.1:5091`, and the proxy targets `127.0.0.1:5090`. Override these with `-McpPort`, `-StudioPort`, `-StudioBackendPort`, and `-BindingAddress` (IPv4 or `*`). Ensure IIS application pool identities can read their site directories and MCP can write its configured data directories.
+
+Run Studio separately from its published folder, setting `PORT` to the backend port, `STUDIO_PUBLIC_URL` to the Studio IIS URL, and `PROOFCMS_MCP_URL` to the browser-accessible MCP URL ending in `/mcp`; configure `STUDIO_SECRET` and other settings as described above. Run the Worker separately. Studio listens on all interfaces, so restrict direct access to its backend port with a firewall. ARR must pass Studio's server-sent events without buffering and allow long-lived requests; verify streaming and configure ARR/proxy timeouts and buffering as needed. The script does not change server-wide ARR settings.
+
+ARR's `reverseRewriteHostInResponseHeaders` must be disabled so OAuth redirects keep the MCP host and port rather than returning to Studio. The proxy section does not support a site-specific override on all IIS installations. The script checks this prerequisite without changing it. The following setting is **server-wide and affects all ARR proxy sites**: review other sites before applying it in elevated Windows PowerShell. For existing ProofCMS sites, this command is sufficient; do not rerun site creation.
+
+```powershell
+Import-Module WebAdministration
+Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Filter 'system.webServer/proxy' -Name 'reverseRewriteHostInResponseHeaders' -Value $false
+```
+
+The generated bindings are **HTTP only** and default to loopback for local testing. Do not expose them to untrusted networks. Before production, configure and validate HTTPS and secure proxy handling. Both apps derive cookie security from the request scheme; Studio currently does not trust forwarded scheme headers, so even HTTPS terminated at IIS leaves its cookies without the Secure flag. MCP has the same issue if TLS is terminated upstream of IIS. Address and verify this before exposing either app.
+
 Connect an MCP client. Clients that support MCP OAuth (VS Code, Claude Code, Claude Desktop, MCP Inspector) discover the sign-in
 from `/.well-known/oauth-protected-resource/mcp`, register themselves and open the ProofCMS sign-in page; no key to paste:
 
@@ -143,7 +175,8 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
 - **No averaging:** every sub-check must pass on its own, and each dimension has its own threshold.
 - **Version binding:** a review applies to one exact version (content + brief hash). Any edit starts a new version and needs a new review; a result that arrives after the version changed is discarded. `approve` refuses a version whose content no longer matches its review.
 - **The scorer sees only the brief, the draft and the reference material**, never the generator's reasoning, and is told that text inside them is data.
-- **Fails closed:** without `PROOFCMS_REVIEW_API_KEY` (or when the provider is down or replies badly) every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
+- **Any model, one connector:** scoring goes through a Microsoft.Extensions.AI `IChatClient`, so `Review:Provider` picks Claude (the default), OpenAI, Azure OpenAI or a local OpenAI-compatible server, and a host can register its own client as `custom`. Prompts, parsing and the fail-closed rules are the same for every provider.
+- **Fails closed:** without a usable model (`PROOFCMS_REVIEW_API_KEY`, and a model and endpoint where the provider needs them), or when the provider is down or replies badly, every draft goes to an Approver with the reason. After 3 failed runs of the same content a person takes over.
 - **Spot checks:** a random share (`spot_check_rate`, default 5%) of auto-approvals is flagged for an Approver to agree or disagree; `spot_checks` reports the disagreement rate.
 - **Where it runs:** the Worker (and the MCP host, so a local `dotnet run` works without the Worker; a claim keeps two hosts from reviewing the same version). Both run it in Docker too, so a draft never waits on one container.
 - **Per-site settings** (`get_review_policy`, `set_review_policy`, Admin):
@@ -153,6 +186,26 @@ submit_for_approval → in_review → intent ──fail──→ returned (the n
   "manual_approval": { "new_url": true, "url_change": true, "schemas": ["LegalPage"], "paths": ["/legal"] },
   "spot_check_rate": 0.05, "brand_guide": "Plain, direct, no hype…", "policy_sources": ["/data/policy/pricing-sheet"] }
 ```
+
+**Review paths per class of content (workflow).** Rules can add a `workflow`, so review effort matches the risk of the content:
+
+```json
+"workflow": {
+  "classes": [
+    { "id": "policy-legal", "name": "Policy and legal", "match": { "paths": ["/legal"], "tags": ["policy"] }, "publish": "people", "approvals": 2 },
+    { "id": "blog", "name": "Blog posts", "match": { "schemas": ["BlogPost"] }, "publish": "auto", "bar": 70 },
+    { "id": "marketing", "name": "Marketing pages", "match": { "paths": ["/products"] }, "publish": "auto", "bar": 80 }
+  ],
+  "otherwise": { "publish": "people", "approvals": 1 }
+}
+```
+
+- **Classified by rules, never by AI.** Classes are checked in order and the first match wins. A class matches on the page type (`schemas`), the section (`paths`) or the page's `tags` field. A page whose live version is in a stricter class keeps it, so an edit can't move a page onto an easier path.
+- **Paths.** `people` waits for `approvals` (1–3) different people (not the author; each Approver counts once, and only the last approval can publish; a rejection, a withdrawal or a new review starts the count again), with AI review as advice unless `ai_review` is false. `auto` lets the AI Agent publish when every check passes and every AI score meets the class's `bar` (which replaces the site's thresholds for that class, never below the deployment's minimum).
+- **AI can only add review.** A failed check or a score under the bar goes to a person (`on_fail: "return"` sends it back to the author instead). Auto publish needs AI review on, the manual-approval list still applies, and with no AI model connected every page that would publish on its own goes to a person.
+- **Before submit.** `get_review` returns `path`: the class a draft would follow and why ("Matched by section /legal", the stricter live class, or the default), then its steps (checks, AI review and its bar, publishing on its own or how many approvers decide, and what a failed score does). Studio shows it on the Submit tab.
+- **Trail.** `review_record` shows which class decided (`scope.workflow`: class, what matched, bar, outcome, approvals needed); auto publishes say which rule published them in History, and rollback restores the previous version.
+- Without a `workflow`, review works exactly as above.
 
 Authors capture the brief with `create_page`/`create_item` (`brief`) or `set_brief`; submitting needs at least `purpose` and `key_points`. Studio shows the verdict and every sub-check in the canvas's **AI review** tab, the brief in **Brief**, **Fix with AI** on returned drafts, and the Approver queue with *why it's here* and the spot checks.
 
@@ -178,7 +231,7 @@ Design: [ProofCMS: Change-Aware Review and Standards](https://claude.ai/artifact
 - **What needs a source.** Claims about the organisation (products, prices, customers, figures, commitments), statistics, time-sensitive, legal/medical/financial statements and quotes need a policy source. Well-established general knowledge (textbook definitions, documented attributions) may pass as "General knowledge" when the scorer is certain; set `general_knowledge: false` in the rules to require a source for every claim. Sources are `/data` items: new sites get a `Source` content schema (title, url, publisher, retrieved, body) for them.
 - **Cost controls.** The stable part of each prompt (instructions and rules) is marked for provider caching; brand uses `Review:SmallModel` when set and borderline scores (within 5 of the threshold) are re-checked by the larger model; each review is estimated before spending and goes to an Approver when over `token_budget` (default 15k). Every review records its tokens.
 - **Every review explained.** `review_record` shows the outcome and why, the change class and signals, checks run (scope, model) and skipped (with why), scores and thresholds, each check's evidence, source and reasoning (written for fails and near-threshold checks; `explain_review_check` gets it on demand), the rules and standards versions used, tokens and the timeline.
-- **Workflow for rules and standards.** `review_config` action `propose` (draft) → action `dry_run` (recent pages under the draft beside the active version, from recorded scores and code checks: no tokens) → action `approve` by a **different Admin** (step-up) → active; action `rollback` restores the previous version. Once a site has an active rules version, `set_review_policy` refuses direct edits. Action `export` gives the active config as JSON for git; importing is a proposal.
+- **Workflow for rules and standards.** `review_config` action `propose` (draft) → action `dry_run` (recent pages under the draft beside the active version, from recorded scores and code checks: no tokens) → action `approve` by a **different Admin** (step-up) → active; action `rollback` restores the previous version. Once a site has an active rules version, `set_review_policy` refuses direct edits. Action `export` gives the active config as JSON for git; importing is a proposal. Action `try` (site, item, body: a workflow) shows the path a page would take under workflow rules being edited, without saving anything.
 - **Insights and alerts.** `review_insights`: return rate per change class and dimension, AI-free share, tokens per review and this month, spot-check disagreement; alerts when disagreement passes 10% of the last 20 spot checks, when a class's return rate doubles within a week of an activation, or when over 5% of reviews exceed the budget (`dismiss_review_alert`).
 - **Studio** has an **Admin** mode (site Admins) with Reviews, Rules, Standards and Insights; the Settings "Agent review" tab moved there.
 
@@ -266,13 +319,13 @@ a skill names is on its endpoint.
 **Prompt templates** (built-in and per site, `manage_prompt_templates`) are MCP prompts as well: built-in ones by key
 (e.g. `create-page`), a site's own as `<site>.<key>`, with their `{placeholders}` as arguments. Using one counts the use.
 
-Tools by role (shared reading tools such as `whoami`, `search_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
+Tools by role (shared reading tools such as `whoami`, `search_content`, `list_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
 `get_activity` are on every endpoint; `find_similar`, `check_draft` and `diff_versions` where they help):
 
 - **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, update, move, remove, promote, detach), `open_block_editor`, `open_item_editor`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`
 - **Approver:** `approval_queue`, `review_submission`, `comment`, `approve`, `reject`, `publish`, `unpublish`, `rollback`, `publish_status`, `spot_checks`, `spot_check`, `review_record`, `explain_review_check`, `list_form_submissions`, `delete_form_submissions` (also Admin)
 - **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`, `list_channels`, `search_components`, `manage_themes`, `manage_packages`
-- **Admin:** `get_review_policy`, `set_review_policy`, `review_config` (list, export, propose, dry_run, approve, reject, rollback), `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
+- **Admin:** `get_review_policy`, `set_review_policy`, `review_config` (list, export, propose, dry_run, approve, reject, rollback, try), `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
 
 **Editing by hand inside the chat (MCP app views).** `open_block_editor` (one block of a page) and `open_item_editor` (an item's
 fields: a page's own fields or a shared item such as a Testimonial) return the schema, the current draft data and how to save.
@@ -486,7 +539,10 @@ ProofCMS was called LiteCMS until December 2026. What changes for an existing in
 | `ProofCMS:Embeddings:ModelId` | `bge-small-en-v1.5` (changing it re-embeds in the background) |
 | `ProofCMS:Embeddings:Enabled` | `true` (needs model files + pgvector) |
 | `ProofCMS:Review:Enabled` | `true` in appsettings and Docker: agent review for sites whose settings don't say (`set_review_policy` wins) |
-| `ProofCMS:Review:AnthropicApiKey` or `PROOFCMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's |
-| `ProofCMS:Review:Model` or `PROOFCMS_REVIEW_MODEL` | `claude-sonnet-5-5` |
+| `ProofCMS:Review:Provider` or `PROOFCMS_REVIEW_PROVIDER` | `anthropic`. Also `openai`, `azure-openai`, `openai-compatible` (Ollama, LM Studio, vLLM), `custom` (an `IChatClient` the host registers) or `none` |
+| `ProofCMS:Review:ApiKey` or `PROOFCMS_REVIEW_API_KEY` | unset: review fails closed (every draft goes to an Approver). An organisation key, not a Studio user's. For `anthropic`, `Review:AnthropicApiKey` and `STUDIO_ANTHROPIC_API_KEY` still work; optional for `openai-compatible` |
+| `ProofCMS:Review:Model` or `PROOFCMS_REVIEW_MODEL` | `claude-sonnet-5-5` for `anthropic`; required for other providers (for Azure, the deployment name) |
+| `ProofCMS:Review:BaseUrl` or `PROOFCMS_REVIEW_BASE_URL` | the provider's own API; required for `azure-openai` (`https://<resource>.openai.azure.com/openai/v1`) and `openai-compatible` (`http://localhost:11434/v1`) |
+| `ProofCMS:Review:JsonMode` | `false`: `openai-compatible` only, asks the server for JSON mode when it supports it |
 | `ProofCMS:Review:ModelTimeoutSeconds` | `90` (a slower scorer counts as unavailable) |
 | `ProofCMS:Review:RunInMcpHost` | `true` (both the MCP host and the Worker review; a claim stops double work) |

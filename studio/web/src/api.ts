@@ -35,6 +35,18 @@ export async function api<T = any>(path: string, init?: { method?: string; body?
   return json as T;
 }
 
+export type ActResult = { ok: true; result: any } | { ok: false; error: string; problems: Array<{ path: string; message: string }>; stepUp?: string };
+
+/** One /api/actions call that hands back the tool's result, or its error with field problems and a step-up link, so a screen can show them. */
+export async function runAction(site: string, action: string, body: Record<string, unknown>): Promise<ActResult> {
+  const r = await fetch("/api/actions", {
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ site, action, ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return { ok: true, result: j.result };
+  return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
+}
+
 /** Shapes returned by ProofCMS tools that the navigator and canvas read. */
 export type ItemSummary = {
   id: string; site: string; kind: string; path: string; url?: string | null; name: string; schema?: string | null;
@@ -51,14 +63,35 @@ export type ReviewView = {
   model?: string | null; startedAt: string; finishedAt?: string | null; reviewHash: string; current: boolean; spotCheck: boolean; spotCheckVerdict?: string | null;
 };
 export type Brief = { audience?: string; purpose?: string; key_points?: string[]; call_to_action?: string; length_and_format?: string; sources?: string[]; embargo_until?: string; expires_at?: string };
-export type ReviewStatus = { state: string; stateLabel: string; brief: Brief; briefMissing: string[]; reviewEnabled: boolean; latest?: ReviewView | null; history: ReviewView[]; nextStep: string };
+/** The path a submit takes (get_review's path): which workflow class matched, why, and each step. */
+export type ReviewPathView = {
+  class?: string | null; name: string; reason: string; fromLive: boolean; aiReview: boolean; publish: "people" | "auto" | string;
+  approvals: number; bar?: number | null; onFail: string; steps: Array<{ label: string; detail: string }>;
+};
+export type ReviewStatus = { state: string; stateLabel: string; brief: Brief; briefMissing: string[]; reviewEnabled: boolean; latest?: ReviewView | null; history: ReviewView[]; nextStep: string; path?: ReviewPathView | null };
 export type Finding = { check: string; severity: string; message: string; path?: string | null };
 export type Checks = { errors: number; warnings: number; findings: Finding[] };
 export type DiffEntry = { path: string; op: string; before?: unknown; after?: unknown };
 export type Preview = { versionId: string; url: string; jsonUrl: string; expiresAt: string; channels?: Array<{ channel: string; name: string; url: string; builtIn?: boolean }> };
 export type ItemDetail = {
   item: ItemSummary; latest?: VersionSummary | null; live?: VersionSummary | null; versions: VersionSummary[];
-  fields?: Record<string, any> | null; meta?: Record<string, any> | null; preview?: Preview | null; checks?: Checks | null; review?: ReviewStatus | null;
+  fields?: Record<string, any> | null; meta?: Record<string, any> | null; preview?: Preview | null;
+  /** The schema outline; for pages, zones: { name: { allow: [component keys], max } }. */
+  schema?: { zones?: Record<string, { allow?: string[]; max?: number | null }> } & Record<string, any> | null; checks?: Checks | null; review?: ReviewStatus | null;
 };
 /** Something the author pointed at; sent with the next chat message so the AI knows what "this" is. */
 export type Pointer = { key: string; label: string; brief: string };
+
+/** All content (list_content): one row per page with where it stands. */
+export type ContentStatus = "live" | "edits" | "draft" | "pending" | "changes";
+export type ContentRow = {
+  itemId: string; title: string; url?: string | null; path: string; schema?: string | null; schemaName?: string | null;
+  status: ContentStatus; statusLabel: string; latestVersionId?: string | null; liveVersionId?: string | null;
+  editedBy?: string | null; editedByName?: string | null; editedAt?: string | null; section: string;
+};
+export type ContentSection = { key: string; name: string; url: string; count: number };
+export type ContentFacet = { value: string; label: string; count: number };
+export type ContentList = {
+  total: number; matched: number; skip: number; take: number; rows: ContentRow[];
+  sections: ContentSection[]; schemas: ContentFacet[]; editors: ContentFacet[]; statuses: ContentFacet[];
+};

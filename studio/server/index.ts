@@ -221,11 +221,12 @@ const REVIEW_READS: Record<string, "admin" | "approver"> = {
 const REVIEW_WRITES: Record<string, "admin" | "approver"> = {
   propose_review_config: "admin", dry_run_review_config: "admin", approve_review_config: "admin", reject_review_config: "admin",
   rollback_review_config: "admin", dismiss_review_alert: "admin", explain_review_check: "approver", spot_check: "approver",
+  try_review_path: "admin",
 };
 /** The console's review-config operations are actions of ProofCMS's single review_config tool. */
 const REVIEW_CONFIG_ACTIONS: Record<string, string> = {
   review_configs: "list", export_review_config: "export", propose_review_config: "propose", dry_run_review_config: "dry_run",
-  approve_review_config: "approve", reject_review_config: "reject", rollback_review_config: "rollback",
+  approve_review_config: "approve", reject_review_config: "reject", rollback_review_config: "rollback", try_review_path: "try",
 };
 /** Maps a console operation to the ProofCMS tool call. */
 const reviewCall = (op: string, args: Record<string, unknown>): [string, Record<string, unknown>] => {
@@ -258,7 +259,8 @@ app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
   if (!level) return res.status(404).json({ error: `Unknown review tool "${tool}".` });
   if (!mayReview(S(res), site, level)) return res.status(403).json({ error: "You don't have permission for that on this site." });
   const args: Record<string, unknown> = { ...(req.body?.args ?? {}), idempotency_key: newId("rv") };
-  if (["propose_review_config", "rollback_review_config", "dismiss_review_alert"].includes(tool)) args.site = site;
+  if (["propose_review_config", "rollback_review_config", "dismiss_review_alert", "try_review_path"].includes(tool)) args.site = site;
+  if (tool === "try_review_path") delete args.idempotency_key; // reads only
   try {
     res.json(await once(S(res), ...reviewCall(tool, args)));
   } catch (e) {
@@ -353,6 +355,31 @@ app.get("/api/search", need, wrap(async (req, res) => {
   res.json(await once(S(res), "search_content", { query: q, site: String(req.query.site ?? ""), kind, schema, take: 20 }));
 }));
 
+/**
+ * All content: every page on the site with where it stands (list_content). Search, filters, sort and paging run in ProofCMS,
+ * so the list stays quick on big sites. No model is involved, so this works without an AI key.
+ */
+app.get("/api/content", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  const num = (k: string, d: number, max: number) => Math.min(Math.max(Math.floor(Number(req.query[k])) || d, 0), max);
+  res.json(await once(S(res), "list_content", {
+    site: String(req.query.site ?? ""), query: str("q"), schema: str("schema"), status: str("status"), edited_by: str("edited_by"),
+    section: str("section"), sort: str("sort") ?? "edited", skip: num("skip", 0, 100_000), take: num("take", 50, 200) || 50,
+  }));
+}));
+
+/** The page types an author can create (page schemas). */
+app.get("/api/page-types", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "list_schemas", { site: String(req.query.site ?? ""), kind: "page" }));
+}));
+
+/** The block types a page type's zone allows, for the editor's block picker. */
+app.get("/api/components", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "search_components", {
+    site: String(req.query.site ?? ""), page_schema: String(req.query.page_schema ?? "") || undefined, zone: String(req.query.zone ?? "") || undefined,
+  }));
+}));
+
 /** A schema's JSON (current version, nested components resolved) for the generated editor. */
 app.get("/api/schema", need, wrap(async (req, res) => {
   res.json(await once(S(res), "get_schema", { site: String(req.query.site ?? ""), key: String(req.query.key ?? ""), include_json: true }));
@@ -379,12 +406,18 @@ app.post("/api/edit", need, wrap(async (req, res) => {
     res.json({ tool, result });
   } catch (e) {
     if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl(), tool });
-    if (e instanceof ProofCmsError) return res.status(400).json({ error: e.message.split("\n")[0], problems: problemsOf(e.message), tool });
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message), tool });
     throw e;
   }
 }));
 
 /** "- $.zones.main[0].inline.title: is required." lines of a ProofCMS error, as { path, message }. */
+/** A tool error for people: "InvalidArgument: The URL is taken.\nFix: Free alternatives: …" becomes "The URL is taken. Free alternatives: …" (field problems go separately). */
+function errorText(message: string): string {
+  return message.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("- "))
+    .map((l, i) => (i === 0 ? l.replace(/^[A-Z][A-Za-z]+: /, "") : l.replace(/^Fix: /, ""))).join(" ");
+}
+
 function problemsOf(message: string): Array<{ path: string; message: string }> {
   return message.split("\n").map((l) => /^- (\$[^:]*): (.*)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ path: m[1], message: m[2] }));
 }
@@ -428,7 +461,17 @@ const ACTIONS: Record<string, (b: any, site: string) => [string, Record<string, 
   reject: (b) => ["reject", { version_id: b.version, reason: String(b.reason ?? "").trim() || "Changes requested." }],
   comment: (b) => ["comment", { version_id: b.version, body: String(b.body ?? ""), field_path: b.fieldPath || undefined }],
   spot_check: (b) => ["spot_check", { review_id: b.review, verdict: b.verdict === "disagree" ? "disagree" : "agree", note: b.note || undefined }],
+  // The page editor. Each changes only the draft (nothing reaches visitors until it's approved), so the editor saves without asking.
+  create_page: (b, site) => ["create_page", { site, url: String(b.url ?? ""), title: String(b.title ?? ""), description: String(b.description ?? ""), schema: String(b.schema ?? "") }],
+  add_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "add", zone: String(b.zone ?? ""), type: String(b.type ?? ""), inline: b.inline ?? {}, position: num(b.position) }],
+  move_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "move", block_id: String(b.blockId ?? ""), position: num(b.position) }],
+  remove_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "remove", block_id: String(b.blockId ?? "") }],
+  set_details: (b, site) => ["set_seo", { item: b.item, site, title: str(b.title), description: str(b.description) }],
+  move_page: (b, site) => ["move_page", { item: b.item, site, new_url: String(b.url ?? "") }],
+  set_brief: (b, site) => ["set_brief", { item: b.item, site, brief: b.brief && typeof b.brief === "object" ? b.brief : {} }],
 };
+function num(v: unknown): number | undefined { return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined; }
+function str(v: unknown): string | undefined { return typeof v === "string" ? v : undefined; }
 
 app.post("/api/actions", need, wrap(async (req, res) => {
   const action = String(req.body?.action ?? "");
@@ -441,6 +484,8 @@ app.post("/api/actions", need, wrap(async (req, res) => {
     res.json({ tool, result });
   } catch (e) {
     if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl(), tool });
+    // ProofCMS said no (validation, a conflict, a permission): show its message, with any field problems for forms.
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message), tool });
     throw e;
   }
 }));

@@ -31,9 +31,17 @@ x-dotnet-env: &dotnet-env
   ProofCMS__Smtp__From: ${SMTP_FROM:-proofcms@localhost}
   # Agent review: AI agents score submitted drafts; passing ones auto-approve. Without a key, drafts go to an Approver.
   ProofCMS__Review__Enabled: ${PROOFCMS_REVIEW_ENABLED:-${LITECMS_REVIEW_ENABLED:-true}}
-  # Review key: PROOFCMS_REVIEW_API_KEY (or the pre-rename LITECMS_REVIEW_API_KEY), or Studio's application key when that is the only one set (both from this folder's .env).
-  ProofCMS__Review__AnthropicApiKey: ${PROOFCMS_REVIEW_API_KEY:-${LITECMS_REVIEW_API_KEY:-${STUDIO_ANTHROPIC_API_KEY:-}}}
-  ProofCMS__Review__Model: ${PROOFCMS_REVIEW_MODEL:-${LITECMS_REVIEW_MODEL:-claude-sonnet-5-5}}
+  # Review model: anthropic (default), openai, azure-openai or openai-compatible (Ollama, LM Studio, vLLM), or none.
+  ProofCMS__Review__Provider: ${PROOFCMS_REVIEW_PROVIDER:-anthropic}
+  # Review key: PROOFCMS_REVIEW_API_KEY (or the pre-rename LITECMS_REVIEW_API_KEY). For Claude only, Studio's application key
+  # is used when that is the only one set (both from this folder's .env).
+  ProofCMS__Review__ApiKey: ${PROOFCMS_REVIEW_API_KEY:-${LITECMS_REVIEW_API_KEY:-}}
+  ProofCMS__Review__AnthropicApiKey: ${STUDIO_ANTHROPIC_API_KEY:-}
+  # Empty: claude-sonnet-5-5 for anthropic; every other provider needs its model or deployment name.
+  ProofCMS__Review__Model: ${PROOFCMS_REVIEW_MODEL:-${LITECMS_REVIEW_MODEL:-}}
+  ProofCMS__Review__SmallModel: ${PROOFCMS_REVIEW_SMALL_MODEL:-}
+  # Endpoint: required for azure-openai (https://<resource>.openai.azure.com/openai/v1) and openai-compatible (e.g. http://host.docker.internal:11434/v1).
+  ProofCMS__Review__BaseUrl: ${PROOFCMS_REVIEW_BASE_URL:-}
 
 services:
   postgres:

@@ -25,7 +25,59 @@ public sealed record ReviewView(
 
 public sealed record ReviewStatusResult(
     ItemSummary Item, VersionSummary Version, string State, string StateLabel, ContentBrief Brief, IReadOnlyList<string> BriefMissing,
-    bool ReviewEnabled, ReviewView? Latest, IReadOnlyList<ReviewView> History, string NextStep);
+    bool ReviewEnabled, ReviewView? Latest, IReadOnlyList<ReviewView> History, string NextStep, ReviewPathView? Path = null);
+
+/// <summary>One step of a review path, as an author reads it before submitting.</summary>
+public sealed record ReviewPathStep(string Label, string Detail);
+
+/// <summary>
+/// The path a version takes when it's submitted: which workflow class it falls in and why, whether AI review runs, and who publishes.
+/// Worked out from the page type, address and tags with the site's rules as they are now (the same classification submit uses).
+/// </summary>
+public sealed record ReviewPathView(
+    string? Class, string Name, string Reason, bool FromLive, bool AiReview, string Publish, int Approvals, int? Bar, string OnFail,
+    IReadOnlyList<ReviewPathStep> Steps)
+{
+    public static ReviewPathView For(ReviewPolicy policy, WorkflowRoute? route)
+    {
+        var c = route?.Class;
+        var ai = policy.Enabled && (c?.AiReview ?? true);
+        // Without AI scores nothing can pass a bar, so an auto class goes to people.
+        var auto = ai && (c is null || c.Publish == PublishPath.Auto);
+        var approvals = Math.Clamp(c?.Approvals ?? 1, 1, WorkflowRules.MaxApprovals);
+        // With no class, what happens on a failed score depends on what failed (fixable checks come back, the rest go to a person).
+        var onFail = c is null ? "depends" : c.OnFail == ProofCMS.Workflow.OnFail.Return ? "return" : "person";
+        var bar = c?.Bar;
+        var reason = route is null
+            ? policy.Workflow is null ? "This site has no workflow rules, so the site's default path applies." : "No workflow rule matches this page."
+            : route.FromLive ? $"The live version is in {c!.Name}, which is stricter, so this edit stays on that path."
+            : route.MatchedBy == "no class matched" ? "No workflow rule matches this page, so the rules' default applies."
+            : $"Matched by {route.MatchedBy}.";
+
+        var steps = new List<ReviewPathStep>
+        {
+            new("Checks", "Schema, links, SEO, accessibility and brand rules run first. Errors stop the submit."),
+        };
+        if (ai)
+            steps.Add(new("AI review", bar is int b
+                ? $"AI agents score intent, brand and policy. Each needs {b} or more."
+                : $"AI agents score intent, brand and policy against the site's thresholds ({policy.IntentThreshold}, {policy.BrandThreshold} and {policy.PolicyThreshold})."));
+        if (auto)
+            steps.Add(new("Publishes on its own", "When every score passes it goes live with no approver. " + onFail switch
+            {
+                "return" => "Otherwise it comes back to you with the reasons.",
+                "person" => "Otherwise it goes to an approver.",
+                _ => "Otherwise it comes back to you or goes to an approver, depending on what failed.",
+            }));
+        else
+            steps.Add(new(approvals == 1 ? "An approver decides" : $"{approvals} approvers decide",
+                approvals == 1 ? "One approver approves or sends it back with a note. You can't approve your own page."
+                    : $"{approvals} different approvers must each approve. You can't approve your own page."));
+
+        return new ReviewPathView(c?.Id, c?.Name ?? "Site default", reason, route?.FromLive ?? false, ai, auto ? "auto" : "people",
+            auto ? 0 : approvals, bar, onFail, steps);
+    }
+}
 
 /// <summary>get_review: where a version stands in agent review, with every sub-check, its evidence and source.</summary>
 public sealed class GetReview(CmsContext ctx)
@@ -50,9 +102,11 @@ public sealed class GetReview(CmsContext ctx)
             VersionState.Published => "Live.",
             _ => "Archived.",
         };
+        var policy = ctx.ReviewPolicyFor(st);
+        var path = ReviewPathView.For(policy, await WorkflowRouting.ClassifyAsync(s, policy, item, version, ct));
         return new ReviewStatusResult(await Shape.ItemAsync(s, item, ct, st, version), Shape.Version(version), Shape.State(version.State),
             Shape.StateLabel(version.State), brief, enabled ? brief.MissingForReview() : [], enabled,
-            latest is null ? null : ReviewView.From(latest, version), runs.Skip(1).Take(5).Select(r => ReviewView.From(r, version)).ToList(), next);
+            latest is null ? null : ReviewView.From(latest, version), runs.Skip(1).Take(5).Select(r => ReviewView.From(r, version)).ToList(), next, path);
     }
 
     /// <summary>Says plainly when nothing is picking the review up, instead of "check again" forever.</summary>
@@ -194,9 +248,10 @@ public sealed class RerunReview(CmsContext ctx)
         if (!unscored)
             throw CmsException.Conflict("This version was scored; it is waiting for an Approver because of the manual-approval list or its result.",
                 "An Approver decides it with approve or reject. To change it, withdraw_submission and edit.");
-        if (ctx.ReviewModel is UnavailableReviewModel)
-            throw CmsException.Conflict("No AI review key is configured on the ProofCMS server, so a re-run would fail the same way.",
-                "Set PROOFCMS_REVIEW_API_KEY (or STUDIO_ANTHROPIC_API_KEY) in ProofCMS's .env and restart the mcp and worker containers.");
+        if (ctx.ReviewModel is UnavailableReviewModel none)
+            throw CmsException.Conflict($"No AI review model is configured on the ProofCMS server ({none.Reason}), so a re-run would fail the same way.",
+                "Set PROOFCMS_REVIEW_API_KEY (or STUDIO_ANTHROPIC_API_KEY) in ProofCMS's .env, plus PROOFCMS_REVIEW_PROVIDER and PROOFCMS_REVIEW_MODEL " +
+                "for a provider other than Claude, and restart the mcp and worker containers.");
         var evt = VersionWorkflow.Apply(version, WorkflowAction.StartReview, caller.UserId, caller.Agent, "AI review re-run", ctx.Clock.UtcNow);
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);

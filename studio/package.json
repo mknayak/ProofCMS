@@ -9,7 +9,7 @@
     "build": "tsc -p server && vite build --config web/vite.config.ts",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p server --noEmit && tsc -p web --noEmit",
-    "test": "node --import tsx --test web/src/schema-form/*.test.ts web/mcp-app/*.test.ts",
+    "test": "node --import tsx --test web/src/*.test.ts web/src/schema-form/*.test.ts web/mcp-app/*.test.ts",
     "build:mcp-app": "vite build --config web/vite.mcp-app.config.ts && node scripts/inline-mcp-app.mjs"
   },
   "dependencies": {

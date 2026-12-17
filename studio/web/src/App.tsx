@@ -1,9 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ReviewView, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
+  api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
+import { ContentHome } from "./ContentHome";
 import { EditPanel } from "./schema-form/EditPanel";
+import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
+import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -70,8 +73,14 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const roles = useMemo(() => [...new Set([...me.globalRoles, ...(sites.find((s) => s.site === site)?.roles ?? [])])], [me, site, sites]);
   const canApprove = roles.includes("approver") || roles.includes("admin");
   const isSiteAdmin = roles.includes("admin");
+  const canCreate = roles.includes("author") || roles.includes("admin");
   const [mode, setMode] = useState<"author" | "approver" | "admin">("author");
-  const [pane, setPane] = useState<Pane>("chat");
+  // With no AI key there's no chat: the editor, review and approval all work without a model.
+  const aiReady = me.aiReady !== false;
+  const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
+  // Authors land on their home (My work and All content); opening a page shows it in the workspace.
+  const [home, setHome] = useState(true);
+  const [showNew, setShowNew] = useState(false);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [work, setWork] = useState<any>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -129,6 +138,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   }, [site]);
 
   const open = useCallback((item: string, opts?: { point?: boolean; label?: string }) => {
+    setHome(false);
     setOpenItem(item);
     setTaskChanges(null);
     void loadItem(item);
@@ -273,7 +283,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     }
   };
 
-  const point = (p: Pointer) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); setPane("chat"); };
+  const point = (p: Pointer) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); if (aiReady) setPane("chat"); };
   const newChat = () => { void closeTask(); setChat([]); setSaved(null); setPointers((p) => p.filter((x) => x.key.startsWith("item:"))); };
   const startFresh = () => {
     const item = chatItemRef.current;
@@ -286,9 +296,10 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     <div className={`studio ${mode}`}>
       <header className="top">
         <span className="brand">ProofCMS <b>Studio</b></span>
-        <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); }}>
+        <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setHome(true); }}>
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
+        {mode === "author" && !home && <button className="btn ghost" onClick={() => { setHome(true); refreshWork(); setTreeTick((n) => n + 1); }}>‹ All pages</button>}
         <span className="sp" />
         {canApprove && (
           <div className="seg" role="group" aria-label="View">
@@ -304,17 +315,20 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         <button className="btn ghost hide-sm" onClick={onSignOut}>Sign out</button>
       </header>
 
-      {mode === "author" ? (
+      {mode === "author" && home ? (
+        <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} onOpen={(id, name) => open(id, { label: name })}
+          onChat={() => { setHome(false); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />
+      ) : mode === "author" ? (
         <>
           <nav className="mtabs">
-            {(["nav", "chat", "canvas"] as Pane[]).map((p) => (
+            {((aiReady ? ["nav", "chat", "canvas"] : ["nav", "canvas"]) as Pane[]).map((p) => (
               <button key={p} className={pane === p ? "on" : ""} onClick={() => setPane(p)}>{{ nav: "Navigator", chat: "Chat", canvas: "Canvas" }[p]}</button>
             ))}
           </nav>
-          <div className={`panes ${navCollapsed ? "nav-collapsed" : ""}`}>
+          <div className={`panes ${navCollapsed ? "nav-collapsed" : ""} ${aiReady ? "" : "no-ai"}`}>
             <Navigator site={site} work={work} tick={treeTick} openItem={openItem} openPath={detail?.item.path ?? null} visible={pane === "nav"}
               collapsed={navCollapsed} onCollapse={setNavCollapsed} onOpen={(id, name) => open(id, { label: name })} />
-            <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
+            {aiReady && <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
               <div className="ph">
                 <div className="grow"><h2>Chat</h2><div className="meta">{chatAbout ? `About ${chatAbout} · opening another page starts a new chat` : "General · it follows the first page it opens"}</div></div>
                 {usageSt && <button className={`chip usage-chip ${usageSt.blocked ? "blocked" : usageSt.warn ? "warn" : ""}`} title={`${usageSt.used.toLocaleString()} of ${usageSt.allowance.toLocaleString()} tokens this month`}
@@ -323,7 +337,6 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                 {(taskId || chat.length > 0) && <button className="chip" onClick={newChat}>New chat</button>}
               </div>
               {usageSt?.blocked && <div className="error banner">You've used this month's AI allowance. It resets on {usageSt.resetsOn}, or an Admin can raise it in Settings.</div>}
-              {me.aiReady === false && <div className="error banner">Studio has no AI key yet. A global Admin adds it in Settings → AI key and allowances.</div>}
               {chat.length === 0 && saved
                 ? <SavedChatView chat={saved} onContinue={() => setChat([...savedItems(saved), { kind: "info", text: "Continue below: the AI gets a short summary of this chat, not all of it." }])} onFresh={startFresh} />
                 : chat.length === 0
@@ -332,17 +345,18 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               {error && <div className="error banner">{error}</div>}
               <Composer busy={busy} hasTask={!!taskId} pointers={pointers} onSend={send}
                 onDrop={(key) => setPointers((p) => p.filter((x) => x.key !== key))} />
-            </section>
+            </section>}
             <Canvas visible={pane === "canvas"} detail={detail} error={detailError} openItem={openItem} roles={roles} taskChanges={taskChanges}
               pointers={pointers} onPoint={point} onAct={act} onReload={() => openItem && loadItem(openItem)}
-              onAsk={(text) => { setPane("chat"); void send(text); }} onSettled={afterChange} onOpen={(id) => open(id)} />
+              onAsk={aiReady ? (text) => { setPane("chat"); void send(text); } : undefined} onSettled={afterChange} onChanged={afterChange} onOpen={(id) => open(id)} />
           </div>
         </>
       ) : mode === "admin" ? (
         <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => { setMode("author"); open(id, { label: name }); }} />
       ) : (
         <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} onAct={act}
-          onAskAi={(item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` })} />
+          onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
+          onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
 
       {notice && (
@@ -352,6 +366,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           <button className="x" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
         </div>
       )}
+      {showNew && <NewPageDialog site={site} onClose={() => setShowNew(false)}
+        onCreated={(id, title) => { setShowNew(false); afterChange(); open(id, { label: title }); setPane("canvas"); }} />}
       {showSettings && <Settings site={site} email={me.user.email} onSignOut={onSignOut} onClose={() => setShowSettings(false)} />}
       {placeholderPrompt && (
         <PlaceholderForm prompt={placeholderPrompt} onCancel={() => setPlaceholderPrompt(null)}
@@ -461,7 +477,7 @@ function Navigator({ site, work, tick, openItem, openPath, visible, collapsed, o
             {rootError && <p className="note error">{rootError}</p>}
             {view === "pages" && roots.web && <Branch site={site} node={roots.web} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
             {view === "content" && roots.data && <Branch site={site} node={roots.data} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
-            {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet. Ask in chat to create one.</p>}
+            {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet.</p>}
           </>
         )}
       </div>
@@ -678,15 +694,16 @@ function Composer({ busy, hasTask, pointers, onSend, onDrop }: {
 // Canvas: proof. Preview (pickable), blocks, changes, checks, JSON, history, and one-click actions.
 // ------------------------------------------------------------------------------------------------------------------
 
-type CanvasTab = "preview" | "edit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
+type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
 
-function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled, onOpen }: {
+function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled, onChanged, onOpen }: {
   visible: boolean; detail: ItemDetail | null; error: string; openItem: string | null; roles: string[];
   taskChanges: { summary?: string; diff: DiffEntry[] } | null; pointers: Pointer[];
   onPoint: (p: Pointer) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
-  onAsk: (text: string) => void; onSettled: () => void; onOpen?: (item: string) => void;
+  onAsk?: (text: string) => void; onSettled: () => void; onChanged: () => void; onOpen?: (item: string) => void;
 }) {
-  const [tab, setTab] = useState<CanvasTab>("preview");
+  // Authors land on the editor; everyone else on the preview.
+  const [tab, setTab] = useState<CanvasTab>(() => (roles.includes("author") || roles.includes("admin") ? "edit" : "preview"));
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
   const item = detail?.item;
   const latest = detail?.latest;
@@ -727,6 +744,10 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const isApprover = roles.includes("approver") || roles.includes("admin");
   const state = latest?.state ?? "";
   const selectedBlock = pointers.find((p) => p.key.startsWith("block:"))?.key.slice(6);
+  const canSubmit = isAuthor && (state === "draft" || state === "rejected");
+  const tabs: CanvasTab[] = ["preview", "edit", ...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "changes", "checks", "json", "history"];
+  const shown = tab === "submit" && !canSubmit ? "review" : tab;
+  const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
 
   return (
     <section className={`pane canvas ${visible ? "show" : ""}`}>
@@ -738,9 +759,9 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {item && <Badge state={state} live={!!live} />}
       </div>
       <nav className="ctabs" role="tablist">
-        {(["preview", "edit", "review", "brief", "blocks", "changes", "checks", "json", "history"] as CanvasTab[]).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-            {{ preview: "Preview", edit: "Edit", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
+        {tabs.map((t) => (
+          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => setTab(t)}>
+            {{ preview: "Preview", edit: "Edit", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
             {t === "review" && reviewDot(review, latest?.id)}
             {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
             {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
@@ -751,19 +772,22 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       <div className="scrolly canvas-body">
         {error && <p className="pad error">{error} <button className="btn ghost" onClick={onReload}>Retry</button></p>}
         {!detail && !error && <p className="pad muted">Loading…</p>}
-        {detail && tab === "preview" && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />}
-        {detail && tab === "edit" && <EditPanel detail={detail} canEdit={isAuthor} onReload={onReload} onOpen={onOpen} />}
-        {detail && tab === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
-        {detail && tab === "changes" && (
+        {detail && shown === "preview" && preview}
+        {detail && shown === "edit" && (item?.kind === "page"
+          ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} onChanged={onChanged} onOpen={onOpen} />
+          : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen} />)}
+        {detail && shown === "submit" && <SubmitPanel detail={detail} onAct={onAct} onTab={setTab} onAsk={onAsk} onChanged={onChanged} />}
+        {detail && shown === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
+        {detail && shown === "changes" && (
           !live ? <p className="pad muted">Not live yet, so everything is new. The JSON tab shows the full draft.</p>
           : latest?.id === live.id && !taskChanges ? <p className="pad muted">The latest version is the live one. Nothing pending.</p>
           : <Changes data={changes ? { summary: taskChanges?.summary ?? `v${live.versionNo} (live) → v${latest?.versionNo}`, diff: changes } : null} />
         )}
-        {detail && tab === "review" && <ReviewPanel status={review} latestNo={latest?.versionNo} />}
-        {detail && tab === "brief" && <BriefView status={review} />}
-        {detail && tab === "checks" && <ChecksView data={checks ?? null} />}
-        {detail && tab === "json" && <CopyBlock text={JSON.stringify({ fields: detail.fields, meta: detail.meta }, null, 2)} />}
-        {detail && tab === "history" && (
+        {detail && shown === "review" && <ReviewPanel status={review} latestNo={latest?.versionNo} />}
+        {detail && shown === "brief" && <BriefView status={review} />}
+        {detail && shown === "checks" && <ChecksView data={checks ?? null} />}
+        {detail && shown === "json" && <CopyBlock text={JSON.stringify({ fields: detail.fields, meta: detail.meta }, null, 2)} />}
+        {detail && shown === "history" && (
           <ul className="hist">
             {detail.versions.map((v) => {
               const isLive = v.id === live?.id;
@@ -783,15 +807,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       </div>
       {item && (
         <div className="acts">
-          {isAuthor && (state === "draft" || state === "rejected") && review?.briefMissing?.length ? (
-            <button className="btn pri" onClick={() => onAsk(`Help me write the brief for ${item.url ?? item.name}: ask me only what you can't tell from the page, then save it with set_brief.`)}>
-              Write the brief
-            </button>
-          ) : isAuthor && (state === "draft" || state === "rejected") && (
-            <ConfirmButton primary label="Submit for AI review" confirm={`Submit v${latest?.versionNo}? AI agents check it first.`}
-              onYes={async () => { const ok = await onAct("submit", { item: item.id }, "Submitted. AI agents are reviewing it now."); if (ok) setTab("review"); return ok; }} />
-          )}
-          {isAuthor && state === "returned" && (
+          {canSubmit && shown !== "submit" && <button className="btn pri" onClick={() => setTab("submit")}>Review and submit</button>}
+          {isAuthor && state === "returned" && onAsk && (
             <button className="btn pri" onClick={() => onAsk(`The AI Agent returned ${item.url ?? item.name} v${latest?.versionNo}. Read get_review, fix every failed check (ask me if a fix needs my input, e.g. a missing source), then submit it again.`)}>
               Fix with AI
             </button>
@@ -957,19 +974,18 @@ function ConfirmButton({ label, confirm, onYes, primary, danger }: { label: stri
 // Approver: a review screen, not a conversation.
 // ------------------------------------------------------------------------------------------------------------------
 
-function Approver({ site, queue, spots, onAct, onAskAi }: {
-  site: string; queue: any[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onAskAi: (item: string) => void;
+function Approver({ site, queue, spots, onAct, onDone, onAskAi }: {
+  site: string; queue: QueueEntry[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>;
+  onDone: (message: string) => void; onAskAi?: (item: string) => void;
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [review, setReview] = useState<any>(null);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");
   const current = queue.find((q) => q.item.id === sel) ?? queue[0];
 
   useEffect(() => {
     setReview(null);
     setErr("");
-    setNote("");
     if (!current) return;
     api(`/api/review?site=${encodeURIComponent(site)}&item=${encodeURIComponent(current.version.id)}`).then(setReview).catch((e) => setErr((e as Error).message));
   }, [current?.version.id, site]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -993,7 +1009,7 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
           {queue.map((q) => (
             <button key={q.version.id} className={`node ${current?.version.id === q.version.id ? "on" : ""}`} onClick={() => setSel(q.item.id)}>
               <span>{q.item.name}<span className="r">{q.item.url ?? q.item.path} · v{q.version.versionNo} · {Math.round(q.ageHours)}h</span>
-                {q.whyHere && <span className="r why-r">{shortWhy(q.whyHere)}</span>}</span>
+                <span className="r why-r">{q.className ? `${q.className} · ` : ""}{q.requiredApprovals > 1 ? `${q.approvals} of ${q.requiredApprovals} approvals` : q.whyHere ? shortWhy(q.whyHere) : ""}</span></span>
               <span className={`badge risk-${q.risk}`}>{q.risk}</span>
             </button>
           ))}
@@ -1005,11 +1021,11 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
           {!current ? <div className="empty">All caught up.</div> : (
             <div className="rev">
               <h3>{current.item.name}</h3>
-              <div className="meta">{current.item.url ?? current.item.path} · v{current.version.versionNo} · submitted by {current.submittedBy}
+              <div className="meta">{current.item.url ?? current.item.path} · v{current.version.versionNo} · sent by {current.submittedByName ?? current.submittedBy} {Math.round(current.ageHours)}h ago
                 {current.usedOnLivePages ? ` · used on ${current.usedOnLivePages} live page(s)` : ""}</div>
-              {current.version.submitNote && <p className="quote">“{current.version.submitNote}”</p>}
-              {current.whyHere && <div className="why"><b>Why it's here:</b> {current.whyHere}.</div>}
-              {current.agentReview && <DimensionSummary review={current.agentReview} />}
+              {current.version.submitNote && <p className="quote">Their note: “{current.version.submitNote}”</p>}
+              <WhyHere q={current} />
+              {current.agentReview ? <><h4>AI scores</h4><ScoreBars review={current.agentReview} /></> : <p className="small muted">No AI scores for this one.</p>}
               {err && <p className="error">{err}</p>}
               {!review && !err && <p className="muted">Loading the submission…</p>}
               {review && (
@@ -1040,16 +1056,11 @@ function Approver({ site, queue, spots, onAct, onAskAi }: {
                       <ul className="plain">{review.comments.map((c: any, i: number) => <li key={c.id ?? i}>{c.body} <span className="muted">{c.author ?? c.createdBy ?? ""}</span></li>)}</ul>
                     </>
                   )}
-                  <textarea className="note-in" placeholder="Note to the author (required to request changes)" aria-label="Note to the author" value={note} onChange={(e) => setNote(e.target.value)} />
                   <div className="acts flat">
-                    <ConfirmButton primary label={`Approve and publish v${current.version.versionNo}`} confirm={`Approve and publish v${current.version.versionNo} now? The approval applies to this exact version.`}
-                      onYes={() => onAct("approve", { version: current.version.id, comment: note, publishNow: true }, "Approved and published.")} />
-                    {note.trim()
-                      ? <ConfirmButton label="Request changes" confirm="Send it back with your note?" onYes={() => onAct("reject", { version: current.version.id, reason: note }, "Sent back to the author.")} />
-                      : <button className="btn ghost" disabled title="Write a note first">Request changes</button>}
                     {review.previewUrl && <a className="btn ghost" href={review.previewUrl} target="_blank" rel="noreferrer">Open preview ↗</a>}
-                    <button className="btn ghost" onClick={() => onAskAi(current.item.id)}>Ask AI about it</button>
+                    {onAskAi && <button className="btn ghost" onClick={() => onAskAi(current.item.id)}>Ask AI about it</button>}
                   </div>
+                  <Decision key={current.version.id} site={site} q={current} onDone={onDone} />
                 </>
               )}
             </div>
@@ -1156,20 +1167,6 @@ function Dimension({ d }: { d: DimensionView }) {
         </div>
       ))}
     </section>
-  );
-}
-
-function DimensionSummary({ review }: { review: ReviewView }) {
-  return (
-    <div className="scores">
-      {review.dimensions.map((d) => (
-        <div key={d.dimension} className={`sc ${!d.passed && !d.error ? "low" : ""}`}>
-          <small>{DIM_NAMES[d.dimension]?.[0] ?? d.dimension}</small>
-          <b>{d.error ? "–" : d.score ?? `${d.checks.filter((c) => c.passed).length}/${d.checks.length}`}</b>
-          <small>{d.error ? "scorer unavailable" : d.passed ? (d.threshold != null ? `passed · threshold ${d.threshold}` : "rules pass") : "failed"}</small>
-        </div>
-      ))}
-    </div>
   );
 }
 
