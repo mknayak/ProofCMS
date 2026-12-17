@@ -11,7 +11,7 @@ import { blockProblems } from "./problems";
 import { deepEqual, prune, validate, type JObj, type Problem } from "./validate";
 
 /** Studio's picker search: search_content through Studio's server. */
-const studioSearch: SearchFn = async (q, { site, kind, schema }) => {
+export const studioSearch: SearchFn = async (q, { site, kind, schema }) => {
   const params = new URLSearchParams({ q, site, ...(kind ? { kind } : {}), ...(schema ? { schema } : {}) });
   const r = await fetch(`/api/search?${params}`, { credentials: "same-origin" });
   const j = await r.json().catch(() => ({}));
@@ -19,10 +19,10 @@ const studioSearch: SearchFn = async (q, { site, kind, schema }) => {
   return Array.isArray(j) ? j : j?.hits ?? j?.results ?? [];
 };
 
-type SchemaInfo = { key: string; name: string; kind: string; version?: number | null; json?: JObj | null };
+export type SchemaInfo = { key: string; name: string; kind: string; version?: number | null; json?: JObj | null };
 const schemaCache = new Map<string, Promise<SchemaInfo>>();
 
-function loadSchema(site: string, key: string): Promise<SchemaInfo> {
+export function loadSchema(site: string, key: string): Promise<SchemaInfo> {
   const k = `${site}/${key}`;
   let p = schemaCache.get(k);
   if (!p) {
@@ -108,7 +108,7 @@ function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDet
   );
 }
 
-function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen }: {
+export function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen }: {
   site: string; itemId: string; zone: string; index: number; block: JObj; readOnly: boolean; onReload: () => void; onOpen?: (item: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -189,7 +189,7 @@ function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onO
   );
 }
 
-function SaveBar({ dirty, status, onSave, onReset }: {
+export function SaveBar({ dirty, status, onSave, onReset }: {
   dirty: boolean; status: { busy?: boolean; msg?: string; err?: string; stepUp?: string }; onSave: () => void; onReset: () => void;
 }) {
   return (

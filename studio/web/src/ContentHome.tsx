@@ -21,8 +21,8 @@ const CHIP: Record<string, string> = { live: "live", edits: "livedraft", draft: 
 
 type WorkRow = { id: string; title: string; url?: string | null; path: string; schema?: string | null; status: string; label: string; meta: string; note?: string };
 
-export function ContentHome({ site, work, tick, aiReady, onOpen, onChat }: {
-  site: string; work: any; tick: number; aiReady: boolean; onOpen: (id: string, name: string) => void; onChat: () => void;
+export function ContentHome({ site, work, tick, aiReady, onOpen, onChat, onNew }: {
+  site: string; work: any; tick: number; aiReady: boolean; onOpen: (id: string, name: string) => void; onChat: () => void; onNew?: () => void;
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (readStore("studio.home") as HomeTab) || "mine");
   const [overview, setOverview] = useState<ContentList | null>(null);
@@ -50,6 +50,7 @@ export function ContentHome({ site, work, tick, aiReady, onOpen, onChat }: {
         </div>
         <span className="sp" />
         {aiReady && <button className="btn ghost" onClick={onChat}>Chat with AI</button>}
+        {onNew && <button className="btn pri" onClick={onNew}>New page</button>}
       </div>
       {tab === "mine"
         ? <MyWork groups={groups} others={others} onOpen={onOpen} onAll={() => setTab("all")} />

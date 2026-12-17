@@ -51,14 +51,21 @@ export type ReviewView = {
   model?: string | null; startedAt: string; finishedAt?: string | null; reviewHash: string; current: boolean; spotCheck: boolean; spotCheckVerdict?: string | null;
 };
 export type Brief = { audience?: string; purpose?: string; key_points?: string[]; call_to_action?: string; length_and_format?: string; sources?: string[]; embargo_until?: string; expires_at?: string };
-export type ReviewStatus = { state: string; stateLabel: string; brief: Brief; briefMissing: string[]; reviewEnabled: boolean; latest?: ReviewView | null; history: ReviewView[]; nextStep: string };
+/** The path a submit takes (get_review's path): which workflow class matched, why, and each step. */
+export type ReviewPathView = {
+  class?: string | null; name: string; reason: string; fromLive: boolean; aiReview: boolean; publish: "people" | "auto" | string;
+  approvals: number; bar?: number | null; onFail: string; steps: Array<{ label: string; detail: string }>;
+};
+export type ReviewStatus = { state: string; stateLabel: string; brief: Brief; briefMissing: string[]; reviewEnabled: boolean; latest?: ReviewView | null; history: ReviewView[]; nextStep: string; path?: ReviewPathView | null };
 export type Finding = { check: string; severity: string; message: string; path?: string | null };
 export type Checks = { errors: number; warnings: number; findings: Finding[] };
 export type DiffEntry = { path: string; op: string; before?: unknown; after?: unknown };
 export type Preview = { versionId: string; url: string; jsonUrl: string; expiresAt: string; channels?: Array<{ channel: string; name: string; url: string; builtIn?: boolean }> };
 export type ItemDetail = {
   item: ItemSummary; latest?: VersionSummary | null; live?: VersionSummary | null; versions: VersionSummary[];
-  fields?: Record<string, any> | null; meta?: Record<string, any> | null; preview?: Preview | null; checks?: Checks | null; review?: ReviewStatus | null;
+  fields?: Record<string, any> | null; meta?: Record<string, any> | null; preview?: Preview | null;
+  /** The schema outline; for pages, zones: { name: { allow: [component keys], max } }. */
+  schema?: { zones?: Record<string, { allow?: string[]; max?: number | null }> } & Record<string, any> | null; checks?: Checks | null; review?: ReviewStatus | null;
 };
 /** Something the author pointed at; sent with the next chat message so the AI knows what "this" is. */
 export type Pointer = { key: string; label: string; brief: string };
