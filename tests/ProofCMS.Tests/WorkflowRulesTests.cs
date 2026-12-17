@@ -239,4 +239,44 @@ public class WorkflowRulesTests
         await Assert.ThrowsAsync<CmsException>(() => new ProposeReviewConfig(cms.Ctx).ExecuteAsync(cms.Admin,
             new ProposeReviewConfigInput("demo", "rules", Patch: bad), WriteOptions.Default));
     }
+
+    [Fact]
+    public async Task An_Admin_can_try_a_page_against_an_edited_workflow_before_proposing_it()
+    {
+        var cms = await CreateAsync();
+        var edited = J("""
+            { "classes": [ { "id": "landing", "name": "Landing pages", "match": { "schemas": ["LandingPage"] }, "publish": "people", "approvals": 2 } ],
+              "otherwise": { "publish": "people", "approvals": 1 } }
+            """);
+        var tried = await new TryWorkflowPath(cms.Ctx).ExecuteAsync(cms.Admin, new TryPathInput("demo", "/", edited));
+        Assert.Equal("landing", tried.Path.Class);
+        Assert.Equal(2, tried.Path.Approvals);
+        Assert.Equal("LandingPage", tried.PageType);
+        Assert.Equal("/", tried.Url);
+        Assert.Empty(tried.Problems);
+
+        // Without an edit it shows the active rules: this site has no workflow yet, so the site default applies.
+        Assert.Null((await new TryWorkflowPath(cms.Ctx).ExecuteAsync(cms.Admin, new TryPathInput("demo", "/"))).Path.Class);
+
+        // A rule that can't be proposed is still tried leniently, with its problems listed.
+        var bad = J("""{ "classes": [ { "id": "landing", "match": { "schemas": ["LandingPage"] }, "publish": "auto", "ai_review": false } ] }""");
+        var b = await new TryWorkflowPath(cms.Ctx).ExecuteAsync(cms.Admin, new TryPathInput("demo", "/", bad));
+        Assert.Contains(b.Problems, p => p.Contains("AI review off"));
+        Assert.Equal("people", b.Path.Publish);
+
+        var author = await cms.NewAuthorAsync("writer@demo.local");
+        await Assert.ThrowsAnyAsync<Exception>(() => new TryWorkflowPath(cms.Ctx).ExecuteAsync(author, new TryPathInput("demo", "/", edited)));
+    }
+
+    [Fact]
+    public async Task The_versions_list_names_who_proposed_each_version()
+    {
+        var cms = await CreateAsync();
+        await new ProposeReviewConfig(cms.Ctx).ExecuteAsync(cms.Admin,
+            new ProposeReviewConfigInput("demo", "rules", Patch: J("""{ "workflow": { "classes": [] } }""")), WriteOptions.Default);
+        var v = Assert.Single((await new ListReviewConfigs(cms.Ctx).ExecuteAsync(cms.Admin, "demo", "rules")).Configs);
+        Assert.False(string.IsNullOrEmpty(v.ProposedByName));
+        Assert.NotEqual(v.ProposedBy, v.ProposedByName);
+        Assert.Null(v.ApprovedByName);
+    }
 }

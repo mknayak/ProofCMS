@@ -423,3 +423,14 @@ a { color: inherit; }
 .decide h4 { margin: 0; }
 .decide .note-in { margin-top: 0; }
 @media (max-width: 700px) { .sbar { grid-template-columns: 1fr 44px; } .sbar-track { grid-column: 1 / -1; grid-row: 2; } .sbar-note { grid-column: 1 / -1; } }
+
+/* Workflow rules (Admin console) */
+.btn.sm { min-height: 30px; padding: 3px 10px; font-size: 13px; }
+.wf { display: grid; gap: 10px; }
+.wf-rule { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 8px; }
+.wf-name { flex: 1 1 200px; font-weight: 600; }
+.wf-fields { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.wf-seg { display: grid; gap: 4px; }
+.wf-try { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
+.wf-try select { max-width: 100%; }
+.wf .error ul { margin: 4px 0 0; padding-left: 20px; }

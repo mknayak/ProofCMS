@@ -221,11 +221,12 @@ const REVIEW_READS: Record<string, "admin" | "approver"> = {
 const REVIEW_WRITES: Record<string, "admin" | "approver"> = {
   propose_review_config: "admin", dry_run_review_config: "admin", approve_review_config: "admin", reject_review_config: "admin",
   rollback_review_config: "admin", dismiss_review_alert: "admin", explain_review_check: "approver", spot_check: "approver",
+  try_review_path: "admin",
 };
 /** The console's review-config operations are actions of ProofCMS's single review_config tool. */
 const REVIEW_CONFIG_ACTIONS: Record<string, string> = {
   review_configs: "list", export_review_config: "export", propose_review_config: "propose", dry_run_review_config: "dry_run",
-  approve_review_config: "approve", reject_review_config: "reject", rollback_review_config: "rollback",
+  approve_review_config: "approve", reject_review_config: "reject", rollback_review_config: "rollback", try_review_path: "try",
 };
 /** Maps a console operation to the ProofCMS tool call. */
 const reviewCall = (op: string, args: Record<string, unknown>): [string, Record<string, unknown>] => {
@@ -258,7 +259,8 @@ app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
   if (!level) return res.status(404).json({ error: `Unknown review tool "${tool}".` });
   if (!mayReview(S(res), site, level)) return res.status(403).json({ error: "You don't have permission for that on this site." });
   const args: Record<string, unknown> = { ...(req.body?.args ?? {}), idempotency_key: newId("rv") };
-  if (["propose_review_config", "rollback_review_config", "dismiss_review_alert"].includes(tool)) args.site = site;
+  if (["propose_review_config", "rollback_review_config", "dismiss_review_alert", "try_review_path"].includes(tool)) args.site = site;
+  if (tool === "try_review_path") delete args.idempotency_key; // reads only
   try {
     res.json(await once(S(res), ...reviewCall(tool, args)));
   } catch (e) {
