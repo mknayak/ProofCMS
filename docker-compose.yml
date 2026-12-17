@@ -8,6 +8,7 @@ x-dotnet-env: &dotnet-env
   # Where browsers reach ProofCMS: preview links, OAuth issuer, passkeys (bound to this host).
   ProofCMS__AuthoringBaseUrl: ${PROOFCMS_PUBLIC_URL:-${LITECMS_PUBLIC_URL:-http://localhost:5080}}
   ProofCMS__Auth__Issuer: ${PROOFCMS_PUBLIC_URL:-${LITECMS_PUBLIC_URL:-http://localhost:5080}}
+  ProofCMS__Auth__AllowAuthenticatorOnly: ${PROOFCMS_ALLOW_AUTHENTICATOR_ONLY:-false}
   ProofCMS__PublicBaseUrl: ${PROOFCMS_SITE_URL:-${LITECMS_SITE_URL:-http://localhost:5080/sites/demo}}
   ProofCMS__PreviewSigningKey: ${PROOFCMS_PREVIEW_KEY:-${LITECMS_PREVIEW_KEY:-dev-only-change-me}}
   # Published store: FileSystem (./published, the default) or S3 (bucket + optional CloudFront purge). See README, "Publish to S3 and CloudFront".

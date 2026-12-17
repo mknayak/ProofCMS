@@ -69,6 +69,24 @@ public static class ToolCatalog
 
     public static IReadOnlyList<string> ToolsFor(McpEndpoint endpoint, IReadOnlySet<Role> roles) =>
         Entries.Keys.Where(t => Listed(t, endpoint, roles)).Order().ToList();
+
+    /// <summary>
+    /// Why a real tool is not available to this caller on this endpoint, with the fix; null when the tool is listed or does not exist.
+    /// Used when a call names a tool the list filter removed, so the agent hears "needs the Author role" rather than "unknown tool".
+    /// </summary>
+    public static string? HiddenReason(string toolName, McpEndpoint endpoint, IReadOnlySet<Role> roles)
+    {
+        if (!Entries.TryGetValue(toolName, out var e) || Listed(toolName, endpoint, roles)) return null;
+        if (e.Roles.Count > 0 && !e.Roles.Any(roles.Contains))
+        {
+            var need = string.Join(" or ", e.Roles.Select(r => r.ToString()));
+            var article = e.Roles.Count == 1 ? McpEndpoint.Article(e.Roles[0]) + " " : "";
+            return $"{toolName} is {article}{need} tool, and you are not {article}{need} on any site. " +
+                   $"Fix: ask an Admin to add you to the {e.Roles[0]}s group (manage_users), or ask {article}{need} to make this change.";
+        }
+        var endpoints = McpEndpoint.Roles.Where(r => roles.Contains(r.Role!.Value) && OnEndpoint(toolName, r.Role.Value)).Select(r => r.Path);
+        return $"{toolName} is not on {endpoint.Path}. Fix: connect to {string.Join(" or ", [McpEndpoint.All.Path, .. endpoints])} instead.";
+    }
 }
 
 /// <summary>

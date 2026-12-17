@@ -14,6 +14,25 @@ namespace ProofCMS.Services.Auth;
 /// </summary>
 public sealed class SignIn(AuthContext ctx)
 {
+    /// <summary>Signs in with an enrolled authenticator without verifying email when explicitly enabled.</summary>
+    public async Task<SessionResult> SignInWithAuthenticatorAsync(string email, string code, string? userAgent, CancellationToken ct = default)
+    {
+        if (!ctx.Options.AllowAuthenticatorOnly) throw AuthErrors.SignInFailed();
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var user = await s.Identity.GetUserByEmailAsync(email.Trim(), ct);
+        if (user is not { Active: true } || user.LockedUntil > ctx.Clock.UtcNow)
+            throw AuthErrors.SignInFailed();
+        if (!await VerifyTotpAsync(s, user.Id, code, ct))
+        {
+            await Sessions.FailAsync(ctx, s, user, ct);
+            await s.CommitAsync(ct);
+            throw AuthErrors.SignInFailed();
+        }
+        var result = await Sessions.CreateAsync(ctx, s, user, "totp", userAgent, stepUp: true, ct, verifyEmail: false);
+        await s.CommitAsync(ct);
+        return result;
+    }
+
     // ---------- email code, then TOTP or a recovery code ----------
 
     public async Task<string> StartEmailAsync(string email, CancellationToken ct = default)

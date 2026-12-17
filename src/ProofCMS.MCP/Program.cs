@@ -74,6 +74,12 @@ builder.Services
     .WithToolsFromAssembly()
     .WithRequestFilters(f => f.AddCallToolFilter(next => async (request, ct) =>
     {
+        // A tool the list filter removed for this caller: the SDK would only say "Unknown tool". Say why and how to fix it.
+        if (request.MatchedPrimitive is null && request.Params?.Name is { } name
+            && request.Services?.GetService<IHttpContextAccessor>()?.HttpContext is { } http
+            && http.Items[ToolBase.CallerKey] is CallerContext caller
+            && ToolCatalog.HiddenReason(name, http.Items[ToolBase.EndpointKey] as McpEndpoint ?? McpEndpoint.All, caller.AllRoles()) is { } reason)
+            throw new ModelContextProtocol.McpProtocolException(reason, ModelContextProtocol.McpErrorCode.InvalidParams);
         // The SDK reports a missing or malformed argument only as "An error occurred invoking 'x'".
         // Pass the reason through so the agent can correct its call.
         try { return await next(request, ct); }

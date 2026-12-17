@@ -152,6 +152,20 @@ public static class AuthEndpoints
         app.MapGet("/login", (HttpContext http, string? @return, string? error) =>
             LoginPage(http, opts, SafeReturn(@return), error is null ? null : new CmsException(ErrorCode.Unauthenticated, error)));
 
+        app.MapPost("/login/authenticator", async (HttpContext http, SignIn signIn) =>
+        {
+            var f = await http.Request.ReadFormAsync(http.RequestAborted);
+            var ret = SafeReturn(f["return"]);
+            if (!Csrf.Valid(http, f["csrf"])) return LoginPage(http, opts, ret, Expired());
+            try
+            {
+                var result = await signIn.SignInWithAuthenticatorAsync(f["email"].ToString(), f["code"].ToString(), UserAgent(http), http.RequestAborted);
+                SetSession(http, result);
+                return Results.Redirect(ret);
+            }
+            catch (CmsException ex) { return LoginPage(http, opts, ret, ex); }
+        }).RequireRateLimiting("auth");
+
         app.MapPost("/login/email", async (HttpContext http, SignIn signIn) =>
         {
             var f = await http.Request.ReadFormAsync(http.RequestAborted);
@@ -467,6 +481,13 @@ public static class AuthEndpoints
     {
         var csrf = Csrf.Ensure(http);
         var sso = string.Join("", opts.Sso.Select(p => $"""<a class="btn" href="/login/sso/{E(p.Key)}?return={Uri.EscapeDataString(ret)}">Continue with {E(p.Name)}</a>"""));
+        var authenticator = opts.AllowAuthenticatorOnly ? $"""
+            <div class="or">or use an authenticator app</div>
+            <form method="post" action="/login/authenticator">{Hidden("csrf", csrf)}{Hidden("return", ret)}
+              <label for="auth-email">Work email</label><input type="email" id="auth-email" name="email" autocomplete="username" required>
+              <label for="auth-code">Authenticator code</label><input type="text" id="auth-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+              <button>Sign in with authenticator</button></form>
+            """ : "";
         return Page("Sign in", $"""
             <h1>Sign in to {E(opts.ProductName)}</h1>
             <p class="sub">No passwords: use a passkey, your organisation's sign-in, or an emailed code plus your authenticator app.</p>
@@ -477,6 +498,7 @@ public static class AuthEndpoints
             <form method="post" action="/login/email">{Hidden("csrf", csrf)}{Hidden("return", ret)}
               <label for="email">Work email</label><input type="email" id="email" name="email" autocomplete="username webauthn" required>
               <button>Email me a code</button></form>
+            {authenticator}
             """, error is null ? 200 : 400);
     }
 

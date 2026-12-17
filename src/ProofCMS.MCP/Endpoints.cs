@@ -14,6 +14,9 @@ public sealed record McpEndpoint(string Key, string Path, Role? Role, string Foc
         For a new request, first decide: page (has a URL under /web) or reusable content (under /data)?
         Pages: propose_page, confirm URL/title/description with the user, then create_page. Content: propose_content, then create_item.
         Search before creating; reuse shared items by reference ({ "ref": "itm_..." }). Show a one-line summary and use dry_run before
+        component or page structural changes. Natural-language requests such as "add a carousel to the home page" or "put a form on /contact"
+        are block edits: resolve the page, use search_components and get_schema for the allowed zone and exact inline data shape,
+        then edit_blocks (action add). Do not use the public read-only MCP for authoring.
         structural changes. Never approve or publish unless the approver explicitly asks. If no schema or component fits, use request_schema.
         Role-scoped endpoints with fewer tools: /author/mcp, /approver/mcp, /developer/mcp, /admin/mcp.
         """);
@@ -23,6 +26,10 @@ public sealed record McpEndpoint(string Key, string Path, Role? Role, string Foc
         You help an Author create and edit pages and reusable content, then submit them for review.
         For a new request, first decide: page (has a URL under /web) or reusable content (under /data)?
         Pages: propose_page, confirm URL/title/description with the user, then create_page. Content: propose_content, then create_item.
+        Natural-language page edits such as "add a carousel to the home page", "add a form to /contact", or "remove the testimonial"
+        are page block changes: resolve the page with search_content/get_item, read search_components and get_schema for the exact
+        component shape and allowed zone, then use edit_blocks (action add/update/remove/move). Never use the public read-only endpoint
+        or ask for a CMS editor URL when /author/mcp or /mcp editing tools are available.
         Search before creating; reuse shared items by reference ({ "ref": "itm_..." }). If no schema or component fits, use request_schema:
         authors never create schemas.
         """);

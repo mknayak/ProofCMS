@@ -40,6 +40,14 @@ On Windows, with the .NET 10 SDK and Node.js 20.19 or later installed, run:
 
 The script publishes the MCP host and Worker for `win-x64` and builds Studio with its production Node dependencies into separate `mcp`, `worker`, and `studio` folders. Use `-Runtime win-arm64` with an ARM64 Node installation for ARM64; the installed Node architecture must match the target. Existing application folders are never overwritten; use a new output directory for each build. A failed build can leave partial output there.
 
+To publish only specific apps, pass `-App studio`, `-App mcp,worker`, or another selection of `mcp`, `worker` and `studio`. Omitting `-App` publishes all three. For an existing deployment, stop the selected apps and use, for example:
+
+```powershell
+.\scripts\publish-iis.ps1 -OutputDirectory C:\deploy\proofcms -App studio -Update
+```
+
+`-Update` mirrors only the selected app folders, preserving `appsettings.Production.json`, `web.config`, `.env*`, and `logs`; other files in those folders may be removed. Keep persistent data outside the deployment folders, then restart the selected apps.
+
 This only prepares files: configure the MCP folder as an IIS site with the .NET 10 Hosting Bundle, run Studio as a separate Node process behind an IIS reverse proxy, and run the Worker as a separate background process. Start Studio from its published folder with `node dist/server/index.js`. Configure PostgreSQL, public HTTPS URLs, a unique preview signing key and Studio's `STUDIO_SECRET` before production use; see [configuration](#configuration) and [Studio configuration](studio/README.md#configuration-env). Set absolute, persistent paths for `ProofCMS:PublishRoot`, `ProofCMS:MediaRoot`, `ProofCMS:DataProtectionKeysPath`, and Studio's `STUDIO_DATA` outside the deployment folders. Share the first three paths between MCP and Worker and preserve them across deployments. Configure the optional embeddings model path separately. The script does not copy existing secrets or data, configure IIS or start processes.
 
 To configure IIS after publishing, install the .NET 10 Hosting Bundle, IIS URL Rewrite and Application Request Routing (ARR), and enable ARR's **server-wide** proxy setting in IIS Manager. Then run from an elevated Windows PowerShell session:
@@ -422,7 +430,7 @@ Passwordless, built on the BCL (no identity packages), in `ProofCMS.Identity` (p
 
 | | |
 |---|---|
-| Sign-in | Passkey (WebAuthn, user verification required), or email code **plus** authenticator app (RFC 6238: 30 s, 6 digits, SHA-1, ±1 step, replay blocked), or SSO through your IdP (OpenID Connect: Entra ID, Okta, Google). SSO only signs in people an Admin invited. |
+| Sign-in | Passkey (WebAuthn, user verification required), or email code **plus** authenticator app (RFC 6238: 30 s, 6 digits, SHA-1, ±1 step, replay blocked), or SSO through your IdP (OpenID Connect: Entra ID, Okta, Google). Optionally enable authenticator-only sign-in below. SSO only signs in people an Admin invited. |
 | Enrolment | `manage_users invite` emails a 7-day link → passkey or authenticator QR → 10 recovery codes (hashed, single use). Admin `reset_2fa` removes factors, ends sessions, emails the user and a new invite (audited, flagged). |
 | OAuth 2.1 | Authorization code + PKCE (S256 only), dynamic client registration, loopback/https redirects only, consent page. Opaque tokens, hashed, checked on every call: access 30 min; refresh rotates, replay ends the sign-in; refresh stops 24 h after login. |
 | Step-up | Publish, approve-and-publish, unpublish, rollback, emergency actions and admin writes (sites, users, groups, keys) need a passkey/authenticator check within 15 min. The tool error links to `/step-up?for=<sign-in>`, naming the sign-in behind the MCP client's token, so confirming in any browser (or after signing in again) reaches that connection; a sign-in in the last 15 minutes confirms it with one press. Only the same person's live sign-in can be named. Dry runs don't need it. |
@@ -526,6 +534,7 @@ ProofCMS was called LiteCMS until December 2026. What changes for an existing in
 | `ProofCMS:Media:MaxBytes` | `10485760` (10 MB) |
 | `ProofCMS:PreviewSigningKey` | **change in production** |
 | `ProofCMS:Auth:Issuer` | `AuthoringBaseUrl`; passkeys are bound to its host (use the real https host in production) |
+| `ProofCMS:Auth:AllowAuthenticatorOnly` | `false`; set to `true` to allow a registered user to sign in using email and an enrolled authenticator code without an emailed code. This is single-factor authentication and is less secure than email plus authenticator. Site policies requiring `passkey_or_sso` still apply. Enrolment still requires an invite; without SMTP its link is written to the MCP log. |
 | `ProofCMS:Auth:ExtraOrigins` | other origins allowed to use passkeys |
 | `ProofCMS:DataProtectionKeysPath` | `../../.keys`: shared by MCP host and Worker; keep it (it decrypts TOTP and webhook secrets) |
 | `ProofCMS:WidelySharedThreshold` | `100`: shared items used by more pages are published once and included |

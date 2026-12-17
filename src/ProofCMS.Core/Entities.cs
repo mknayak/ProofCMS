@@ -393,7 +393,7 @@ public sealed class AuthSession
     public string Id { get; set; } = Ids.New("ses");
     public string UserId { get; set; } = "";
     public string SecretHash { get; set; } = "";
-    /// <summary>passkey, email+totp, email+recovery, sso:{provider}.</summary>
+    /// <summary>passkey, totp, email+totp, email+recovery, sso:{provider}.</summary>
     public string Method { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>24 hours after login: users sign in once a day.</summary>

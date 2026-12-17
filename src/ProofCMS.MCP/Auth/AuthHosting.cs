@@ -18,6 +18,7 @@ public static class AuthHosting
             Issuer = section["Issuer"] ?? config["ProofCMS:AuthoringBaseUrl"] ?? "http://localhost:5080",
             ProductName = section["ProductName"] ?? "ProofCMS",
             ExtraOrigins = section.GetSection("ExtraOrigins").Get<string[]>() ?? [],
+            AllowAuthenticatorOnly = section.GetValue<bool>("AllowAuthenticatorOnly"),
         };
         if (TimeSpan.TryParse(section["SessionLifetime"], out var sl)) options.SessionLifetime = sl;
         if (TimeSpan.TryParse(section["AccessTokenLifetime"], out var al)) options.AccessTokenLifetime = al;

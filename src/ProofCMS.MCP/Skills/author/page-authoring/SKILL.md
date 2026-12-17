@@ -18,7 +18,16 @@ Pages live under /web and have a URL. Everything you write is a draft until it i
 5. `get_preview` and share the link. Fix what the person asks, then use the submit-for-review skill.
 
 ## Changing a page
+- Natural-language requests about a component are block edits. Examples: "add a carousel to the home page",
+  "put a form on /contact", "change the hero", "remove the testimonial", "move the banner".
 - Find it with `search_content` or `browse_hierarchy`, then `get_item` with `include_fields: true` to see fields and the schema outline.
+- For an add request:
+  1. Use `search_components` with the site, page schema and a component name or description to find the component and allowed zones.
+  2. Use `get_schema` for the component key to read its exact JSON Schema and required fields.
+  3. Build `inline` from that schema. Ask only for values that cannot be inferred, and do not guess required fields.
+  4. Use `edit_blocks` with `action=add`, `item`, `zone`, `type`, `inline`, and optional `position` or `after`.
+  5. Prefer an inline block for a one-off component. Use `create_item` plus `ref` only when the person asks for shared reusable content.
+- For "home page" or "/" resolve it with `search_content` or `/`; do not invent a page URL.
 - Page fields: `update_draft` with a JSON merge patch (null deletes a field, arrays are replaced whole).
 - Blocks: `edit_blocks` with `action=add`, `update` (replace an inline block's data or set its variant), `move`, `remove`, `promote` (inline → shared item) or `detach` (shared → inline copy).
   Use `search_components` to find which components a zone allows; don't guess component names.

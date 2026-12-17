@@ -32,6 +32,8 @@ public sealed class AuthOptions
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(24);
     public TimeSpan StepUpWindow { get; set; } = TimeSpan.FromMinutes(15);
     public TimeSpan EmailCodeLifetime { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>Allow a registered authenticator code without the separate emailed code. Off by default.</summary>
+    public bool AllowAuthenticatorOnly { get; set; }
     public TimeSpan InviteLifetime { get; set; } = TimeSpan.FromDays(7);
     public TimeSpan AuthorizationCodeLifetime { get; set; } = TimeSpan.FromMinutes(2);
     public int MaxFailedAttempts { get; set; } = 5;
@@ -107,7 +109,7 @@ public static class AuthErrors
 
 internal static class Sessions
 {
-    public static async Task<SessionResult> CreateAsync(AuthContext ctx, IStoreSession s, User user, string method, string? userAgent, bool stepUp, CancellationToken ct)
+    public static async Task<SessionResult> CreateAsync(AuthContext ctx, IStoreSession s, User user, string method, string? userAgent, bool stepUp, CancellationToken ct, bool verifyEmail = true)
     {
         var now = ctx.Clock.UtcNow;
         var secret = Secrets.Token();
@@ -119,7 +121,7 @@ internal static class Sessions
         await s.Auth.AddSessionAsync(session, ct);
         user.FailedAttempts = 0;
         user.LockedUntil = null;
-        user.EmailVerifiedAt ??= now;
+        if (verifyEmail) user.EmailVerifiedAt ??= now;
         await s.Identity.UpdateUserAsync(user, ct);
         await s.Audit.AddAsync(new AuditEntry { At = now, UserId = user.Id, Agent = "browser", Action = "sign_in", Summary = $"Signed in with {method}." }, ct);
         return new SessionResult(secret, session, user);

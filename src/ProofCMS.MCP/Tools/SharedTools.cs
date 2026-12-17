@@ -70,12 +70,12 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
     public Task<string> ListSchemas(string site, [Description("page, content, component or media.")] string? kind = null) =>
         Read(c => new ListSchemas(ctx).ExecuteAsync(c, site, kind));
 
-    [McpServerTool(Name = "get_schema", ReadOnly = true), Description("Shows a schema's fields (type, required, limits) and, for page schemas, its zones and which components each allows.")]
+    [McpServerTool(Name = "get_schema", ReadOnly = true), Description("Returns a component or page schema's exact fields, required properties, types, limits, nested components and JSON. Use this before constructing inline block data or choosing a page schema; include_json=true gives the full machine-readable JSON Schema.")]
     public Task<string> GetSchema(string site, [Description("Schema key, e.g. LandingPage.")] string key, [Description("Include the raw JSON Schema.")] bool include_json = false) =>
         Read(c => new GetSchema(ctx).ExecuteAsync(c, site, key, include_json));
 
     [ShownOn(Role.Author, Role.Developer)]
-    [McpServerTool(Name = "search_components", ReadOnly = true), Description("Finds registered components and the page zones that allow them. Use it instead of guessing component names.")]
+    [McpServerTool(Name = "search_components", ReadOnly = true), Description("Finds registered components and the page zones that allow them. Use this before adding or changing a block; pass a component name or intent, plus page_schema and/or zone when known. Then call get_schema to obtain the exact component fields, required properties and validation rules.")]
     public Task<string> SearchComponents(string site, string? query = null, [Description("Only zones of this page schema.")] string? page_schema = null, string? zone = null) =>
         Read(c => new SearchComponents(ctx).ExecuteAsync(c, site, query, page_schema, zone));
 

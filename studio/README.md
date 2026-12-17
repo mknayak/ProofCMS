@@ -25,6 +25,8 @@ ProofCMS.MCP must be running (default `http://localhost:5080/mcp`).
 2. **Optional: add the application's Anthropic key**: a global Admin sets it in Settings → AI key and allowances (or set `STUDIO_ANTHROPIC_API_KEY`). Everyone's chats run on it, each person within a monthly token allowance (1M by default). Without a key Studio still works: there's no chat pane or Ask AI button, and editing, submitting, approving and publishing all work directly.
 3. Authors land on **My work** (only pages that need something from you: sent back, your drafts and edits, waiting for approval) and **All content** (every page). Open a page to work on it; **‹ All pages** goes back. With a key, **Chat with AI** opens the chat, where you can pick a **starter** or type a request.
 
+Studio remembers the selected site when it remains accessible; otherwise it selects the first available site. If no sites are available, ask an administrator for access.
+
 ## My work and All content
 
 Both read ProofCMS directly, with no model. **My work** comes from `my_work`. **All content** comes from `list_content` through `GET /api/content` (`q`, `schema`, `status`, `edited_by`, `section`, `sort`, `skip`, `take`): one row per page with its title, address, page type, where it stands (Live, Live with edits, Draft not live, Awaiting approval, Changes requested), who last edited it and when. Search, filters, sorting and paging run in ProofCMS, 50 rows at a time, so the list stays quick on large sites. **By section** groups the rows under each top-level folder of `/web`.

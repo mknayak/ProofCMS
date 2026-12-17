@@ -71,6 +71,24 @@ public class McpEndpointTests
     }
 
     [Fact]
+    public void Calling_a_hidden_tool_explains_the_role_or_endpoint_needed()
+    {
+        // Approver on /mcp calls an Author tool: needs the role.
+        var reason = ToolCatalog.HiddenReason("edit_blocks", McpEndpoint.All, Roles(Role.Approver));
+        Assert.NotNull(reason);
+        Assert.Contains("an Author tool", reason);
+        Assert.Contains("manage_users", reason);
+
+        // Author + Approver on /approver/mcp calls an Author tool: right role, wrong endpoint.
+        reason = ToolCatalog.HiddenReason("edit_blocks", McpEndpoint.Approver, Roles(Role.Author, Role.Approver));
+        Assert.NotNull(reason);
+        Assert.Contains("/mcp or /author/mcp", reason);
+
+        Assert.Null(ToolCatalog.HiddenReason("edit_blocks", McpEndpoint.All, Roles(Role.Author)));
+        Assert.Null(ToolCatalog.HiddenReason("no_such_tool", McpEndpoint.All, Everyone));
+    }
+
+    [Fact]
     public void Every_role_has_skills_with_valid_frontmatter()
     {
         foreach (var endpoint in McpEndpoint.Roles)
@@ -122,6 +140,11 @@ public class McpEndpointTests
         var text = McpEndpoint.Developer.Instructions(Everyone);
         Assert.Contains("skill://developer/schemas-and-components/SKILL.md", text);
         Assert.DoesNotContain("skill://author/", text);
+
+        var author = McpEndpoint.Author.Instructions(Roles(Role.Author));
+        Assert.Contains("search_components", author);
+        Assert.Contains("edit_blocks", author);
+        Assert.Contains("Never use the public read-only endpoint", author);
     }
 
     [Fact]

@@ -1,8 +1,16 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using ProofCMS.Core;
 using ProofCMS.Identity;
+using ProofCMS.MCP.Auth;
 using ProofCMS.Services;
 using ProofCMS.Services.Admin;
 using ProofCMS.Services.Auth;
@@ -186,6 +194,105 @@ public sealed class SignOnTests
         Assert.NotNull(viaRecovery.Notice);
         var c3 = await rig.SignIn.VerifyEmailCodeAsync(await rig.SignIn.StartEmailAsync("admin@demo.local"), rig.EmailCode("admin@demo.local"));
         await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.VerifySecondFactorAsync(c3, recovery[0], "test"));
+    }
+
+    [Fact]
+    public async Task Authenticator_only_requires_opt_in_and_rejects_replayed_codes()
+    {
+        var rig = await Rig.CreateAsync();
+        var (secret, _, _) = await rig.EnrolTotpAsync("admin@demo.local");
+        var code = rig.Code(secret);
+        await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", code, "test"));
+        rig.Auth.Options.AllowAuthenticatorOnly = true;
+        await using (var s = await rig.Cms.Store.OpenAsync())
+        {
+            var user = (await s.Identity.GetUserByEmailAsync("admin@demo.local"))!;
+            user.EmailVerifiedAt = null;
+            await s.Identity.UpdateUserAsync(user);
+            await s.CommitAsync();
+        }
+        var sent = rig.Mail.Sent.Count;
+        var session = await rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", code, "test");
+        Assert.Equal("totp", session.Session.Method);
+        Assert.False(Authenticator.MeetsStrict(session.Session.Method));
+        Assert.Null(session.User.EmailVerifiedAt);
+        Assert.Equal(sent, rig.Mail.Sent.Count);
+        await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", code, "test"));
+    }
+
+    [Fact]
+    public async Task Authenticator_only_rejects_unknown_inactive_unenrolled_and_locked_users()
+    {
+        var rig = await Rig.CreateAsync();
+        var (secret, _, _) = await rig.EnrolTotpAsync("admin@demo.local");
+        rig.Auth.Options.AllowAuthenticatorOnly = true;
+        var unknown = await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("nobody@demo.local", rig.Code(secret), "test"));
+        var unenrolled = await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("approver@demo.local", rig.Code(secret), "test"));
+        Assert.Equal(unknown.Message, unenrolled.Message);
+        for (var i = 0; i < rig.Auth.Options.MaxFailedAttempts; i++)
+            await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", "invalid", "test"));
+        await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", rig.Code(secret), "test"));
+        rig.Cms.Clock.Advance(rig.Auth.Options.LockoutDuration + TimeSpan.FromSeconds(1));
+        await using (var s = await rig.Cms.Store.OpenAsync())
+        {
+            var user = (await s.Identity.GetUserByEmailAsync("admin@demo.local"))!;
+            user.Active = false;
+            await s.Identity.UpdateUserAsync(user);
+            await s.CommitAsync();
+        }
+        await Assert.ThrowsAsync<CmsException>(() => rig.SignIn.SignInWithAuthenticatorAsync("admin@demo.local", rig.Code(secret), "test"));
+    }
+
+    [Fact]
+    public async Task Authenticator_only_login_page_and_post_follow_the_setting()
+    {
+        var rig = await Rig.CreateAsync();
+        var (secret, _, _) = await rig.EnrolTotpAsync("admin@demo.local");
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddSingleton(rig.Auth.Options);
+        builder.Services.AddSingleton(rig.Auth);
+        builder.Services.AddSingleton(rig.SignIn);
+        builder.Services.AddSingleton(rig.Enrolment);
+        builder.Services.AddSingleton(rig.OAuth);
+        builder.Services.AddSingleton<SsoSignIn>();
+        builder.Services.AddRateLimiter(o => o.AddFixedWindowLimiter("auth", limiter => { limiter.PermitLimit = 30; limiter.Window = TimeSpan.FromMinutes(1); }));
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        app.UseRateLimiter();
+        app.MapProofCmsAuth();
+        await app.StartAsync();
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        var cookies = new CookieContainer();
+        using var client = new HttpClient(new HttpClientHandler { CookieContainer = cookies, AllowAutoRedirect = false }) { BaseAddress = new Uri(address) };
+        var page = await client.GetStringAsync("/login");
+        Assert.DoesNotContain("Sign in with authenticator</button>", page);
+        var csrf = cookies.GetCookies(client.BaseAddress)["lc_csrf"]!.Value;
+        FormUrlEncodedContent Form() => new(new Dictionary<string, string> {
+            ["csrf"] = csrf, ["email"] = "admin@demo.local", ["code"] = rig.Code(secret), ["return"] = "/account"
+        });
+        using var disabled = await client.PostAsync("/login/authenticator", Form());
+        Assert.Equal(HttpStatusCode.BadRequest, disabled.StatusCode);
+        rig.Auth.Options.AllowAuthenticatorOnly = true;
+        page = await client.GetStringAsync("/login");
+        Assert.Contains("Sign in with authenticator</button>", page);
+        using var signedIn = await client.PostAsync("/login/authenticator", Form());
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.StatusCode);
+        Assert.Equal("/account", signedIn.Headers.Location!.OriginalString);
+        var sessionCookie = signedIn.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("lc_session=", StringComparison.Ordinal));
+        var sessionSecret = sessionCookie["lc_session=".Length..].Split(';')[0];
+        Assert.NotNull(await rig.SignIn.GetSessionAsync(sessionSecret));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("true", true)]
+    public void Authenticator_only_setting_is_bound_and_disabled_by_default(string? configured, bool expected)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["ProofCMS:Auth:AllowAuthenticatorOnly"] = configured
+        }).Build();
+        using var services = new ServiceCollection().AddProofCmsAuth(config).BuildServiceProvider();
+        Assert.Equal(expected, services.GetRequiredService<AuthOptions>().AllowAuthenticatorOnly);
     }
 
     [Fact]

@@ -7,6 +7,7 @@ import { ContentHome } from "./ContentHome";
 import { EditPanel } from "./schema-form/EditPanel";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
+import { selectSite } from "./siteSelection";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -69,7 +70,7 @@ type Pane = "nav" | "chat" | "canvas";
 
 function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const sites = me.sites;
-  const [site, setSite] = useState(() => readStore("studio.site") ?? sites[0]?.site ?? "");
+  const [site, setSite] = useState(() => selectSite(sites, readStore("studio.site")));
   const roles = useMemo(() => [...new Set([...me.globalRoles, ...(sites.find((s) => s.site === site)?.roles ?? [])])], [me, site, sites]);
   const canApprove = roles.includes("approver") || roles.includes("admin");
   const isSiteAdmin = roles.includes("admin");
@@ -108,7 +109,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const openRef = useRef<string | null>(null);
   openRef.current = openItem;
 
-  useEffect(() => { writeStore("studio.site", site); }, [site]);
+  useEffect(() => { if (site) writeStore("studio.site", site); }, [site]);
   useEffect(() => { if (!canApprove || (mode === "admin" && !isSiteAdmin)) setMode("author"); }, [canApprove, isSiteAdmin, mode]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
@@ -296,7 +297,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     <div className={`studio ${mode}`}>
       <header className="top">
         <span className="brand">ProofCMS <b>Studio</b></span>
-        <select aria-label="Site" value={site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setHome(true); }}>
+        <select aria-label="Site" value={site} disabled={!site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setHome(true); setShowNew(false); }}>
+          {!site && <option value="">No accessible sites</option>}
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
         {mode === "author" && !home && <button className="btn ghost" onClick={() => { setHome(true); refreshWork(); setTreeTick((n) => n + 1); }}>‹ All pages</button>}
@@ -315,7 +317,9 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         <button className="btn ghost hide-sm" onClick={onSignOut}>Sign out</button>
       </header>
 
-      {mode === "author" && home ? (
+      {!site ? (
+        <div className="center">No sites are available to your account. Ask an administrator for access.</div>
+      ) : mode === "author" && home ? (
         <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} onOpen={(id, name) => open(id, { label: name })}
           onChat={() => { setHome(false); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />
       ) : mode === "author" ? (
