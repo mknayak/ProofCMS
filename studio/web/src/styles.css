@@ -434,3 +434,33 @@ a { color: inherit; }
 .wf-try { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; }
 .wf-try select { max-width: 100%; }
 .wf .error ul { margin: 4px 0 0; padding-left: 20px; }
+
+/*
+ * Compact forms in the page editor, the data editor, Review and submit, and the add-block and new-page dialogs.
+ * The generated form makes a text field without a length limit multi-line, so text areas size to what's in them
+ * (one line when short, growing as you type, up to a limit); rich text keeps room to write. Single-line fields keep a
+ * readable width instead of stretching across wide screens. Studio only: the editor in Claude keeps its own styles.
+ */
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) :is(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  padding: 5px 8px; font-size: 14px; line-height: 1.4;
+}
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) :is(input:not([type=checkbox]):not([type=radio]), select) { min-height: 32px; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) textarea { width: 100%; field-sizing: content; min-height: calc(1.4em + 12px); max-height: 18em; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) .frich textarea { min-height: 8em; max-height: 32em; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) :is(.ffield, .pfield) :is(input[type=text], input[type=email], input[type=search], input:not([type]), select, textarea) { max-width: 640px; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) :is(input[type=number], .fnum) { width: 120px; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) input[type=date] { width: 170px; }
+:is(.peditor-form, .editpanel, .psubmit, .modal .card) .pnote { max-width: 640px; }
+:is(.peditor-form, .editpanel, .modal .card) :is(.sform, .fgbody, .flist-body) { gap: 10px; }
+:is(.peditor-form, .editpanel, .modal .card) .ffield { gap: 3px; }
+:is(.peditor-form, .editpanel, .modal .card) .flabel { font-size: 12.5px; }
+:is(.peditor-form, .editpanel, .modal .card) :is(.fhelp, .ferr, .fwarn) { font-size: 12px; }
+.peditor-form { gap: 14px; }
+.pdetails, .pbrief { gap: 8px; }
+.pfield { gap: 3px; font-size: 12.5px; }
+:is(.peditor-form, .editpanel) .eblock-head { min-height: 36px; padding: 6px 10px; }
+:is(.peditor-form, .editpanel) .eblock-body { padding: 2px 10px 10px; }
+.modal .card.wide { padding: 18px 20px; gap: 10px; }
+.modal .card.wide h2 { margin: 0; font-size: 17px; }
+.modal .card.wide .cards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.modal .card.wide .card-btn { min-height: 56px; padding: 8px 10px; }
