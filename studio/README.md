@@ -22,8 +22,12 @@ npm run dev                 # server on :5090, web app on http://localhost:5173
 ProofCMS.MCP must be running (default `http://localhost:5080/mcp`).
 
 1. **Sign in with ProofCMS**: Studio sends you to the ProofCMS sign-in page (passkey, SSO, or email code + authenticator) and back. With `npm run dev`, set `STUDIO_PUBLIC_URL=http://localhost:5173` in `.env` so the sign-in returns to the Vite app.
-2. **Add the application's Anthropic key**: a global Admin sets it in Settings → AI key and allowances (or set `STUDIO_ANTHROPIC_API_KEY`). Everyone's chats run on it, each person within a monthly token allowance (1M by default).
-3. Pick a **starter** (Create a page, Update an existing page, Resume my work, Review my queue), resume an item from **My work**, or type a request.
+2. **Optional: add the application's Anthropic key**: a global Admin sets it in Settings → AI key and allowances (or set `STUDIO_ANTHROPIC_API_KEY`). Everyone's chats run on it, each person within a monthly token allowance (1M by default). Without a key Studio still works: there's no chat pane or Ask AI button, and editing, submitting, approving and publishing all work directly.
+3. Authors land on **My work** (only pages that need something from you: sent back, your drafts and edits, waiting for approval) and **All content** (every page). Open a page to work on it; **‹ All pages** goes back. With a key, **Chat with AI** opens the chat, where you can pick a **starter** or type a request.
+
+## My work and All content
+
+Both read ProofCMS directly, with no model. **My work** comes from `my_work`. **All content** comes from `list_content` through `GET /api/content` (`q`, `schema`, `status`, `edited_by`, `section`, `sort`, `skip`, `take`): one row per page with its title, address, page type, where it stands (Live, Live with edits, Draft not live, Awaiting approval, Changes requested), who last edited it and when. Search, filters, sorting and paging run in ProofCMS, 50 rows at a time, so the list stays quick on large sites. **By section** groups the rows under each top-level folder of `/web`.
 
 Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx playwright install chromium`.
 
@@ -32,7 +36,7 @@ Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx pla
 | Pane | What it's for | How |
 |---|---|---|
 | **Navigator** (left) | Seeing what exists: my work, the page tree (`/web`), shared content (`/data`), search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
-| **Chat** (middle) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
+| **Chat** (middle, only with an AI key) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
 | **Canvas** (right) | Proof | Preview, Edit, Zones and blocks, Changes, Checks, JSON, History, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
 
 The preview loads `get_preview`'s signed link with `?pick=1`, which makes ProofCMS add a small picker script (hover outline, click posts the block id to Studio). The iframe runs scripts but without `allow-same-origin`, so the preview can't reach Studio. Published pages never get the script.

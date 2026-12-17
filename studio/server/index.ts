@@ -353,6 +353,19 @@ app.get("/api/search", need, wrap(async (req, res) => {
   res.json(await once(S(res), "search_content", { query: q, site: String(req.query.site ?? ""), kind, schema, take: 20 }));
 }));
 
+/**
+ * All content: every page on the site with where it stands (list_content). Search, filters, sort and paging run in ProofCMS,
+ * so the list stays quick on big sites. No model is involved, so this works without an AI key.
+ */
+app.get("/api/content", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  const num = (k: string, d: number, max: number) => Math.min(Math.max(Math.floor(Number(req.query[k])) || d, 0), max);
+  res.json(await once(S(res), "list_content", {
+    site: String(req.query.site ?? ""), query: str("q"), schema: str("schema"), status: str("status"), edited_by: str("edited_by"),
+    section: str("section"), sort: str("sort") ?? "edited", skip: num("skip", 0, 100_000), take: num("take", 50, 200) || 50,
+  }));
+}));
+
 /** A schema's JSON (current version, nested components resolved) for the generated editor. */
 app.get("/api/schema", need, wrap(async (req, res) => {
   res.json(await once(S(res), "get_schema", { site: String(req.query.site ?? ""), key: String(req.query.key ?? ""), include_json: true }));

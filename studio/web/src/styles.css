@@ -101,6 +101,8 @@ a { color: inherit; }
 .rail-btn { border: 0; background: none; width: 36px; height: 36px; border-radius: 6px; color: var(--mute); font-size: 16px; }
 .rail-btn:hover { background: var(--soft); color: var(--ink); }
 .panes.nav-collapsed { grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1.25fr); }
+.panes.no-ai { grid-template-columns: 260px minmax(0, 1fr); }
+.panes.no-ai.nav-collapsed { grid-template-columns: 48px minmax(0, 1fr); }
 .node { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 14px; min-height: 40px; border-left: 3px solid transparent; }
 .node:hover { background: var(--soft); }
 .node.on { border-left-color: var(--red); background: var(--soft); font-weight: 600; }
@@ -205,6 +207,7 @@ a { color: inherit; }
 
 /* ---------- narrow screens: one pane at a time ---------- */
 @media (max-width: 1180px) { .panes { grid-template-columns: 230px minmax(0, 1fr) minmax(0, 1fr); } .panes.nav-collapsed { grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 1180px) { .panes.no-ai { grid-template-columns: 230px minmax(0, 1fr); } .panes.no-ai.nav-collapsed { grid-template-columns: 48px minmax(0, 1fr); } }
 @media (max-width: 980px) {
   .hide-sm { display: none; }
   .top select { max-width: 40vw; }
@@ -340,3 +343,43 @@ a { color: inherit; }
 .chk .chip { align-self: start; }
 .ac-record { display: grid; gap: 12px; }
 
+
+/* ---------- author home: My work and All content ---------- */
+.home { flex: 1; display: flex; flex-direction: column; min-height: 0; width: min(1080px, 100%); margin: 0 auto; }
+.home-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 8px; flex: none; }
+.home-tabs { flex: 0 1 380px; }
+.home-body { padding: 4px 20px 24px; }
+.home-group { margin-top: 14px; }
+.home-group h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--mute); }
+.home-group h3.g-returned { color: var(--red); }
+.home-empty { color: var(--mute); padding: 28px 0; text-align: center; margin: 0; }
+.home-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 20px; padding: 12px 14px; background: var(--soft); border-radius: 6px; font-size: 14px; }
+.home-card span { flex: 1; }
+.prow { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 10px 6px; min-height: 52px; }
+.prow:hover { background: var(--soft); }
+.prow-main { flex: 1; display: grid; gap: 1px; overflow: hidden; }
+.prow-main > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prow-main .muted { font-size: 13px; }
+.prow-note { font-size: 13px; color: var(--red); }
+.prow-meta { font-size: 12.5px; width: 150px; text-align: right; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag { font-size: 12px; color: var(--mute); background: var(--soft); border-radius: 4px; padding: 1px 7px; flex: none; white-space: nowrap; }
+.all { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.all-bar { display: flex; gap: 10px; align-items: center; padding: 4px 20px 0; flex: none; }
+.all-search { flex: 1; height: 38px; }
+.all-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 10px 20px 6px; flex: none; }
+.all-filters label { display: grid; gap: 2px; font-size: 12px; color: var(--mute); }
+.all-filters select { height: 34px; padding: 4px 8px; color: var(--ink); font-size: 14px; max-width: 200px; }
+.all-count { padding: 6px 0; }
+.sec-head { width: 100%; display: flex; align-items: center; gap: 8px; border: 0; border-bottom: 2px solid var(--ink); background: none; padding: 8px 6px; text-align: left; }
+.sec-head .muted { font-size: 13px; }
+.more { display: flex; justify-content: center; padding: 16px 0; }
+@media (max-width: 760px) {
+  .home-head, .all-bar, .all-filters { padding-left: 12px; padding-right: 12px; }
+  .home-body { padding: 4px 12px 24px; }
+  .home-tabs { flex: 1; }
+  .prow { flex-wrap: wrap; }
+  .prow-main { flex-basis: 100%; }
+  .prow-meta { width: auto; text-align: left; }
+  .all-filters label { flex: 1 1 140px; }
+  .all-filters select { max-width: none; width: 100%; }
+}

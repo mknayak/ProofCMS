@@ -31,6 +31,18 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
         int skip = 0, int take = 50) =>
         Read(c => new BrowseHierarchy(ctx).ExecuteAsync(c, site, path, depth, skip, take));
 
+    [McpServerTool(Name = "list_content", ReadOnly = true), Description("Lists a site's pages with where each stands (live, live with edits, draft, awaiting approval, changes requested), its page type, section and who edited it last. Filters, sorting and paging run on the server; counts per section, page type, editor and status come back for the matching pages. Use it to show or find pages by status; use search_content to find words inside content.")]
+    public Task<string> ListContent(
+        [Description("Site key, e.g. 'demo'.")] string site,
+        [Description("Words in the page title or address.")] string? query = null,
+        [Description("Page type (schema key), e.g. LandingPage.")] string? schema = null,
+        [Description("live, edits, draft, pending or changes.")] string? status = null,
+        [Description("User id or name of whoever edited the latest version.")] string? edited_by = null,
+        [Description("Top-level section, e.g. /products; \"/\" for pages at the top level.")] string? section = null,
+        [Description("edited (newest first, default), title or address.")] string sort = "edited",
+        int skip = 0, int take = 50) =>
+        Read(c => new ListContent(ctx).ExecuteAsync(c, new ContentListInput(site, query, schema, status, edited_by, section, sort, skip, take)));
+
     [McpServerTool(Name = "search_content", ReadOnly = true), Description("Searches pages and items you may see (drafts included where allowed). Hits point at the exact field (json_path) and say whether you can edit or reuse them. Use before creating something new.")]
     public Task<string> SearchContent(
         [Description("What to look for: words, an exact \"phrase\", or a code like SKU-2041.")] string query,
