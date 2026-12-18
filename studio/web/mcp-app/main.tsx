@@ -1,38 +1,100 @@
 /**
- * ProofCMS's editor as an MCP Apps view (ui://proofcms/editor). The host shows it when Claude calls open_block_editor or
- * open_item_editor; the tool result carries the schema, the current draft data and how to save. The form is Studio's
- * generated editor (schema-form). Save calls edit_blocks or update_draft through the host, as the signed-in author,
- * then tells the model what changed. Nothing is published from here.
+ * ProofCMS's screens as an MCP Apps view (ui://proofcms/editor). The host shows it when Claude calls one of the open_* tools,
+ * and the tool's result says which screen: the content tree (open_content_tree), a page with its blocks and Publish (open_page),
+ * the new page form (open_content_tree with new_page_under), or the form editor for one block or item (open_block_editor, open_item_editor). From there
+ * the author moves between screens inside the app. Every save, create and submit is one ProofCMS tool called through the host as
+ * the signed-in author (studioFetch.ts answers Studio's /api calls that way), then the model gets a one-line note of what changed.
+ * Publish submits for review; the site's review and approval rules decide what goes live.
  */
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SchemaForm, sentenceCase, type SearchFn } from "../src/schema-form/SchemaForm";
 import { deepEqual, prune, type JObj, type Problem } from "../src/schema-form/validate";
+import { readScreen, screenKey, type Access, type Screen } from "./appModel";
 import { applyHostContext, HostBridge, RpcError } from "./bridge";
-import { isLocked, planSave, readView, saveErrors, savedNote, textOf, type EditorView } from "./editorModel";
+import { isLocked, planSave, saveErrors, savedNote, textOf, type EditorView } from "./editorModel";
+import { NewPageScreen, PageScreen, TreeScreen, type Nav } from "./screens";
+import { installStudioFetch } from "./studioFetch";
 import "./app.css";
 
 const bridge = new HostBridge();
+installStudioFetch((name, args) => bridge.callTool(name, args));
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const tellModel = (text: string) => { bridge.request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {}); };
 
-type Phase = { kind: "waiting"; label?: string } | { kind: "error"; message: string } | { kind: "ready"; view: EditorView };
+type Phase = { kind: "waiting"; label?: string } | { kind: "error"; message: string } | { kind: "ready"; stack: Screen[] };
+
+function waitingLabel(args: Record<string, unknown>): string | undefined {
+  if (typeof args.block_id === "string") return `block ${args.block_id}`;
+  if (typeof args.item === "string") return args.item;
+  if (typeof args.parent === "string") return `a new page under ${args.parent}`;
+  return undefined;
+}
 
 function App() {
   const [phase, setPhase] = useState<Phase>({ kind: "waiting" });
+  const [busy, setBusy] = useState("");
   useEffect(() => {
     bridge.handlers = {
-      toolInput: (args) => setPhase((p) => p.kind === "ready" ? p : { kind: "waiting", label: typeof args.block_id === "string" ? `block ${args.block_id}` : undefined }),
-      toolResult: (r) => { const v = readView(r); setPhase("view" in v ? { kind: "ready", view: v.view } : { kind: "error", message: v.error }); },
-      toolCancelled: () => setPhase((p) => p.kind === "ready" ? p : { kind: "error", message: "Opening the editor was cancelled." }),
+      toolInput: (args) => setPhase((p) => p.kind === "ready" ? p : { kind: "waiting", label: waitingLabel(args) }),
+      toolResult: (r) => { const v = readScreen(r); setPhase("screen" in v ? { kind: "ready", stack: [v.screen] } : { kind: "error", message: v.error }); },
+      toolCancelled: () => setPhase((p) => p.kind === "ready" ? p : { kind: "error", message: "Opening ProofCMS was cancelled." }),
       hostContext: (ctx) => applyHostContext(ctx),
     };
-    bridge.connect({ name: "ProofCMS editor", version: "1.0.0" }).then(applyHostContext).catch(() => { /* hosts without the handshake still send results */ });
+    bridge.connect({ name: "ProofCMS", version: "1.1.0" }).then(applyHostContext).catch(() => { /* hosts without the handshake still send results */ });
     return bridge.autoResize();
   }, []);
 
-  if (phase.kind === "waiting") return <p className="app-wait muted">Opening the ProofCMS editor{phase.label ? ` for ${phase.label}` : ""}…</p>;
+  const push = useCallback((s: Screen) => setPhase((p) => p.kind === "ready" ? { kind: "ready", stack: [...p.stack, s] } : { kind: "ready", stack: [s] }), []);
+  const replace = useCallback((s: Screen) => setPhase((p) => p.kind === "ready" ? { kind: "ready", stack: [...p.stack.slice(0, -1), s] } : { kind: "ready", stack: [s] }), []);
+  const back = useCallback(() => setPhase((p) => p.kind === "ready" && p.stack.length > 1 ? { kind: "ready", stack: p.stack.slice(0, -1) } : p), []);
+
+  /** Opens a screen through its own ProofCMS tool (the item editor, another site's tree), as when Claude calls it. */
+  const openTool = useCallback(async (tool: string, args: Record<string, unknown>, how: "push" | "replace" = "push") => {
+    setBusy("Opening…");
+    try {
+      const v = readScreen(await bridge.callTool(tool, args));
+      if ("screen" in v) (how === "push" ? push : replace)(v.screen); else setBusy(v.error);
+      if ("screen" in v) setBusy("");
+    } catch (e) { setBusy(e instanceof Error ? e.message : String(e)); }
+  }, [push, replace]);
+
+  const depth = phase.kind === "ready" ? phase.stack.length : 0;
+  const nav = useMemo<Nav>(() => ({
+    openPage: (site, item, can, title) => push({ kind: "page", site, item, can, title }),
+    newPage: (site, parent, can) => push({ kind: "new_page", site, parent, can }),
+    openItem: (site, item) => void openTool("open_item_editor", { item, site }),
+    openTool: (tool, args) => void openTool(tool, args, "replace"),
+    showPage: (site, item, can: Access, title) => replace({ kind: "page", site, item, can, title }),
+    back: depth > 1 ? back : undefined,
+    tellModel,
+    openLink: (url) => { bridge.request("ui/open-link", { url }).catch(() => {}); },
+    ask: (text) => { bridge.request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(() => {}); },
+  }), [push, replace, back, openTool, depth]);
+
+  if (phase.kind === "waiting") return <p className="app-wait muted">Opening ProofCMS{phase.label ? ` for ${phase.label}` : ""}…</p>;
   if (phase.kind === "error") return <p className="app-wait error" role="alert">{phase.message}</p>;
-  return <Editor key={`${phase.view.item.id}/${phase.view.block?.id ?? ""}/${phase.view.version?.id ?? ""}`} initial={phase.view} />;
+  const screen = phase.stack[phase.stack.length - 1];
+  return (
+    <>
+      {(depth > 1 || busy) && (
+        <nav className="app-nav">
+          {depth > 1 && <button className="btn ghost sm" onClick={back}>← Back</button>}
+          {busy && <span className={busy === "Opening…" ? "muted small" : "error small"} role="status">{busy}</span>}
+        </nav>
+      )}
+      <ScreenView key={screenKey(screen)} screen={screen} nav={nav} />
+    </>
+  );
+}
+
+function ScreenView({ screen, nav }: { screen: Screen; nav: Nav }) {
+  switch (screen.kind) {
+    case "editor": return <Editor initial={screen.view} />;
+    case "tree": return <TreeScreen view={screen.view} nav={nav} />;
+    case "page": return <PageScreen site={screen.site} item={screen.item} can={screen.can} nav={nav} />;
+    case "new_page": return <NewPageScreen site={screen.site} parent={screen.parent} can={screen.can} nav={nav} />;
+  }
 }
 
 function Editor({ initial }: { initial: EditorView }) {
@@ -77,7 +139,7 @@ function Editor({ initial }: { initial: EditorView }) {
       setValue(plan.saved.value);
       key.current = newKey();
       setStatus({ ok: "Saved to the draft." });
-      bridge.request("ui/update-model-context", { content: [{ type: "text", text: note }] }).catch(() => {});
+      tellModel(note);
     } catch (e) {
       const msg = e instanceof RpcError || e instanceof Error ? e.message : String(e);
       const m = saveErrors(view, msg);

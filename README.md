@@ -330,7 +330,7 @@ a skill names is on its endpoint.
 Tools by role (shared reading tools such as `whoami`, `search_content`, `list_content`, `get_item`, `get_schema`, `where_used`, `get_preview` and
 `get_activity` are on every endpoint; `find_similar`, `check_draft` and `diff_versions` where they help):
 
-- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, update, move, remove, promote, detach), `open_block_editor`, `open_item_editor`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`
+- **Author:** `propose_page`, `create_page`, `propose_content`, `create_item`, `upload_media`, `update_draft`, `edit_blocks` (add, update, move, remove, promote, detach), `open_content_tree`, `open_page`, `open_block_editor`, `open_item_editor`, `move_page`, `set_seo`, `check_draft`, `set_brief`, `submit_for_approval`, `get_review`, `withdraw_submission`, `rerun_review`, `request_schema`, `my_work`, `search_components`
 - **Approver:** `approval_queue`, `review_submission`, `comment`, `approve`, `reject`, `publish`, `unpublish`, `rollback`, `publish_status`, `spot_checks`, `spot_check`, `review_record`, `explain_review_check`, `list_form_submissions`, `delete_form_submissions` (also Admin)
 - **Developer:** `save_schema_draft`, `promote_schema`, `deprecate_schema`, `schema_requests`, `register_channel`, `validate_contract`, `republish_site`, `list_channels`, `search_components`, `manage_themes`, `manage_packages`
 - **Admin:** `get_review_policy`, `set_review_policy`, `review_config` (list, export, propose, dry_run, approve, reject, rollback, try), `review_list`, `review_insights`, `dismiss_review_alert`, `manage_site`, `create_section`, `manage_users`, `manage_groups`, `manage_api_keys`, `manage_prompt_templates`, `manage_webhooks`, `audit_log`, `emergency_unpublish`, `emergency_rollback`
@@ -343,6 +343,22 @@ author edits and presses **Save**, which calls `edit_blocks` (update) or `update
 signed-in author; problems show on the matching field, and the model is told what changed. Nothing is published from the form.
 Hosts without apps get the same result as text. The view is one self-contained HTML file (`src/ProofCMS.MCP/Apps/editor.html`,
 built from `studio/web/mcp-app` with `npm run build:mcp-app`; CI fails if it's out of date). It needs no network of its own.
+
+The same app has three more screens, for working through a site by hand without Studio (Author and Approver endpoints):
+
+- `open_content_tree`: the site's pages (or reusable content) as a tree, with where each stands (draft, in AI review, awaiting
+  approval, live, live with edits). Opening a page goes to the page screen; a reusable item opens in the form editor. **New
+  page** and **+** on a page open the new page form, as does `open_content_tree` with `new_page_under`.
+- `open_page`: Studio's page editor in one column (title, description, address, each zone's blocks: add, edit, move, remove),
+  then **Checks**, **Changes** (against the live version), **Publish** and **Review**. Publish saves the brief and calls
+  `submit_for_approval`, so the site's workflow rules decide what happens: AI review, an approver, or publishing on its own when
+  every score reaches the bar. Review shows the scores against the bar as they come in, and **Withdraw to draft**.
+- The new page form: page type, title, address under the chosen parent, description. **Create draft** calls `create_page`, then
+  opens the new page. Nothing is published.
+
+Each button is one ProofCMS tool called through the host as the signed-in person (the app answers Studio's `/api` calls with the
+same tools Studio's server uses, in `studio/web/mcp-app/studioFetch.ts`), so permissions, checks and audit are unchanged. Approve,
+reject, unpublish and rollback stay in Studio and the Approver tools. A step that needs a passkey says to finish it in Studio.
 
 Renamed in this version: `add_block`/`move_block`/`remove_block`/`promote_block`/`detach_block` → `edit_blocks`;
 `review_configs` and `*_review_config` → `review_config`; `list_prompt_templates`/`use_prompt_template` → MCP prompts.

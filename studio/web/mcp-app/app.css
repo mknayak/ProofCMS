@@ -61,3 +61,71 @@ code, pre { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, m
 .app-wait { margin: 0; padding: 14px 16px; }
 .app .sform { padding-top: 0; }
 .app .esave { padding-top: 4px; }
+
+/* Navigation between the app's screens */
+.app-nav { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0; background: var(--bg); }
+.btn.sm { min-height: 30px; padding: 3px 10px; font-size: 13px; }
+.btn.danger { border-color: var(--err); color: var(--err); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.note { font-size: 12.5px; color: var(--mute); margin: 0; }
+.cnt { font-style: normal; font-size: 11px; font-weight: 700; padding: 0 6px; margin-left: 4px; border-radius: 8px; background: var(--soft); color: var(--mute); }
+.cnt.err { background: var(--err); color: #fff; } .cnt.warn { background: var(--warn); color: #fff; }
+.chip { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 10px; white-space: nowrap; border: 1px solid currentColor; flex: none; color: var(--mute); }
+.chip.live { color: var(--ok); } .chip.edits, .chip.review, .chip.pending { color: var(--warn); } .chip.back { color: var(--err); }
+
+/* Content tree: one compact row per page */
+.tbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tbar select { padding: 4px 8px; font-size: 13px; }
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree.top { border-top: 1px solid var(--line); }
+.trow { display: flex; align-items: center; gap: 6px; min-height: 36px; border-bottom: 1px solid var(--line); padding-right: 2px; }
+.caret-btn { border: 0; background: none; width: 22px; height: 28px; color: var(--mute); flex: none; padding: 0; }
+.tname { flex: 1; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; text-align: left; padding: 6px 0; min-height: 32px; }
+.tname:hover .tlabel { text-decoration: underline; }
+.tlabel { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow .btn.sm { min-height: 26px; padding: 0 8px; }
+
+/* Page screen: Studio's page editor in one column, without its preview pane */
+.tabs { align-self: start; flex-wrap: wrap; }
+.app .peditor { display: block; }
+.app .peditor-form { display: grid; gap: 14px; align-content: start; }
+.app .peditor-preview:empty { display: none; }
+.pdetails, .pbrief { display: grid; gap: 8px; }
+.pdetails h4, .pzone h4, .psubmit h4 { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.pfield { display: grid; gap: 3px; font-size: 13px; font-weight: 600; }
+.pfield input, .pfield textarea { font-weight: 400; padding: 6px 8px; }
+.phint { font-size: 12px; font-weight: 400; color: var(--mute); } .phint.warn { color: var(--warn); }
+.pblock { display: grid; gap: 4px; }
+.pblock-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.pblock-tools .btn.sm { min-height: 26px; padding: 0 8px; }
+.pzone-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.psubmit { display: grid; gap: 16px; }
+.psubmit section { display: grid; gap: 6px; }
+.pnote { width: 100%; }
+.ppath ol { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
+.ppath ol .muted { display: block; }
+.findings { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.findings li.error b { color: var(--err); } .findings li.warn b { color: var(--warn); }
+
+/* Dialogs (add a block, new page) open in place: a fixed overlay can't be seen or sized inside the host's frame */
+.app .modal { display: block; }
+.card { background: var(--bg); border: 1px solid var(--line); border-top: 3px solid var(--ink); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; }
+.card h2 { margin: 0; font-size: 15px; }
+.card label { display: grid; gap: 3px; font-size: 13px; font-weight: 600; }
+.card label input, .card label select, .card label textarea { font-weight: 400; padding: 6px 8px; }
+.card.inline { border-top-width: 1px; padding: 0; border: 0; }
+.scrolly { display: grid; gap: 10px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.card-btn { border: 1px solid var(--line); background: var(--bg); padding: 8px 10px; text-align: left; border-radius: var(--radius); display: grid; gap: 2px; }
+.card-btn:hover { border-color: var(--ink); }
+.card-btn span { font-size: 12px; color: var(--mute); }
+
+/* AI review scores against the bar (Studio's ScoreBars) */
+.sbars { display: grid; gap: 6px; }
+.sbar { display: grid; grid-template-columns: 110px minmax(60px, 1fr) 36px; align-items: center; gap: 8px; font-size: 13px; }
+.sbar-track { position: relative; height: 8px; border-radius: 4px; background: var(--soft); }
+.sbar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--ok); }
+.sbar.low .sbar-fill { background: var(--err); } .sbar.err .sbar-track { background: repeating-linear-gradient(90deg, var(--soft) 0 6px, var(--line) 6px 8px); }
+.sbar-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.sbar-n { text-align: right; } .sbar.low .sbar-n { color: var(--err); }
+.sbar-note { grid-column: 1 / -1; margin-top: -4px; }
