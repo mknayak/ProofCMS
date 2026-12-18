@@ -1,0 +1,31 @@
+{
+  "name": "Diagram",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "description": "A diagram written as text and drawn in the reader's browser. Mermaid syntax, e.g. flowchart LR then A --> B.",
+    "required": [
+      "source"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "mermaid"
+        ],
+        "description": "The diagram language (default mermaid)"
+      },
+      "source": {
+        "type": "string",
+        "maxLength": 20000,
+        "x-format": "code",
+        "x-search": "none"
+      },
+      "caption": {
+        "type": "string",
+        "maxLength": 300,
+        "x-search": "body"
+      }
+    }
+  }
+}

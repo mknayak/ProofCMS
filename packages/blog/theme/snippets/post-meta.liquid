@@ -1,0 +1,12 @@
+{%- comment -%} Under a post's title: author, date, category and tags. {%- endcomment -%}
+{%- assign author = fields.author.name | str -%}
+{%- assign date = fields.date | str -%}
+{%- assign category = fields.category | str -%}
+{%- if author or date or category or fields.tags -%}
+<div class="blog-meta">
+{%- if author %}<span class="blog-meta-author">By {{ author }}</span>{% endif -%}
+{%- if date %}<time datetime="{{ date }}">{{ date | date: "%B %-d, %Y" }}</time>{% endif -%}
+{%- if category %}<span class="blog-meta-category">{{ category }}</span>{% endif -%}
+{%- if fields.tags.size > 0 %}<ul class="blog-tags">{% for tag in fields.tags %}{% assign t = tag | str %}{% if t %}<li>{{ t }}</li>{% endif %}{% endfor %}</ul>{% endif -%}
+</div>
+{% endif -%}

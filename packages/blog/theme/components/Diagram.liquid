@@ -1,0 +1,3 @@
+{%- comment -%} The source is printed escaped; the page's mermaid.js (loaded only where a Diagram is) draws it. {%- endcomment -%}
+{%- assign caption = data.caption | str -%}
+<figure class="blog-diagram"><pre class="mermaid">{{ data.source | str }}</pre>{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>

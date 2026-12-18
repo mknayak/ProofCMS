@@ -1,0 +1,39 @@
+{
+  "name": "Author",
+  "kind": "content",
+  "schema": {
+    "type": "object",
+    "description": "A person who writes posts. Posts point to their author, so a change to the bio shows on every post.",
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 120,
+        "x-search": "title"
+      },
+      "bio": {
+        "type": "string",
+        "maxLength": 1000,
+        "x-search": "body",
+        "description": "A sentence or two shown under each post"
+      },
+      "photo": {
+        "type": "object",
+        "x-ref": {
+          "kind": "media",
+          "schema": "Image"
+        }
+      },
+      "links": {
+        "type": "array",
+        "maxItems": 8,
+        "description": "Their site and profiles",
+        "items": {
+          "x-component": "Link"
+        }
+      }
+    }
+  }
+}

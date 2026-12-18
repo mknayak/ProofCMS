@@ -1,0 +1,7 @@
+{%- comment -%} After a post: the posts before and after it in its series. {%- endcomment -%}
+{%- if sequence.previous or sequence.next -%}
+<nav class="blog-series-nav" aria-label="{{ series.title | str | default: 'Series' }}">
+{%- if sequence.previous %}<a class="blog-prev" href="{{ sequence.previous.url }}" rel="prev"><span>Previous</span>{{ sequence.previous.title }}</a>{% endif -%}
+{%- if sequence.next %}<a class="blog-next" href="{{ sequence.next.url }}" rel="next"><span>Next</span>{{ sequence.next.title }}</a>{% endif -%}
+</nav>
+{% endif -%}

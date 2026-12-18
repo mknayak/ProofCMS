@@ -11,14 +11,16 @@ namespace ProofCMS.Schema;
 /// <item><c>rich</c>: the small Markdown subset (## to ####, lists, **bold**, *italic*, [links](/url), &gt; quotes, `code`)
 /// plus these HTML tags with no attributes: p, h2, h3, h4, ul, ol, li, strong, em, blockquote, code, pre, br; and a with href only.</item>
 /// <item><c>link</c>: an https URL, a site path (/about), #anchor, mailto: or an uploaded file (media:…). Same rule as <c>"format": "uri"</c>.</item>
+/// <item><c>code</c>: verbatim text such as source code or a diagram's source. Any characters but control characters (tabs and new lines
+/// are fine), so <c>List&lt;string&gt;</c> or an HTML sample can be saved as written. Themes always print it escaped, never as markup.</item>
 /// </list>
 /// Nothing carries presentation: no style, class or id attributes, no script, iframe, img or h1 tags.
 /// Looks come from the site theme and from a block's <c>variant</c>, chosen from the component's <c>x-variants</c>.
 /// </summary>
 public static partial class ContentFormats
 {
-    public const string Plain = "plain", Rich = "rich", Link = "link";
-    public static readonly string[] All = [Plain, Rich, Link];
+    public const string Plain = "plain", Rich = "rich", Link = "link", Code = "code";
+    public static readonly string[] All = [Plain, Rich, Link, Code];
 
     public static readonly HashSet<string> RichTags = new(StringComparer.OrdinalIgnoreCase)
         { "p", "h2", "h3", "h4", "ul", "ol", "li", "a", "strong", "em", "blockquote", "code", "pre", "br" };
@@ -41,6 +43,7 @@ public static partial class ContentFormats
     {
         Rich => CheckRich(value),
         Link => LinkProblem(value) is string p ? [p] : [],
+        Code => ControlChars().IsMatch(value) ? ["contains control characters; remove them (tabs and new lines are fine)."] : [],
         _ => CheckPlain(value),
     };
 

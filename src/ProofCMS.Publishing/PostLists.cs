@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ProofCMS.Contracts;
 using ProofCMS.Core;
 
 namespace ProofCMS.Publishing;
@@ -126,6 +127,61 @@ public static class PostLists
             items.Add(entry);
         }
         return items;
+    }
+
+    // ---- Sequences: "x-sequence": "series" on a page schema puts pages that share a series in order, with previous and next links.
+
+    public const string SequenceMarker = "x-sequence";
+
+    /// <summary>The field a page schema sequences its pages by, or null.</summary>
+    public static string? SequenceField(JsonObject? pageSchema) =>
+        pageSchema?[SequenceMarker] is JsonValue v && v.GetValueKind() == JsonValueKind.String && v.GetValue<string>() is { Length: > 0 } f ? f : null;
+
+    /// <summary>The value pages share in a sequence: a referenced item's id, or the text in lower case. Null when unset.</summary>
+    public static string? SequenceValue(JsonNode? value) => value switch
+    {
+        JsonObject o when Str(o["ref"]) is string refId => refId,
+        JsonValue v when Str(v) is string s && s.Trim().Length > 0 => s.Trim().ToLowerInvariant(),
+        _ => null,
+    };
+
+    /// <summary>Manifest key: pages in one sequence (schema, field and shared value).</summary>
+    public static string SequenceKey(string schemaKey, string field, string value) => $"seq:{schemaKey}:{field}:{value}";
+
+    /// <summary>The sequence keys of a page's own fields, so the pages either side of it are rebuilt with it.</summary>
+    public static IEnumerable<string> SequenceKeysOf(string schemaKey, JsonObject? pageSchema, JsonObject fields)
+    {
+        if (SequenceField(pageSchema) is string field && SequenceValue(fields[field]) is string value) yield return SequenceKey(schemaKey, field, value);
+    }
+
+    /// <summary>
+    /// The page's place among the published pages of its schema that share its sequence field's value, ordered by their
+    /// <c>order</c> field, then title. The page itself counts even when only its draft is being previewed.
+    /// </summary>
+    public static async Task<PublishedSequence?> SequenceAsync(Site site, Item page, ItemVersion version, string schemaKey, JsonObject? pageSchema,
+        ReferenceResolver resolver, CancellationToken ct)
+    {
+        if (SequenceField(pageSchema) is not string field) return null;
+        var own = Json.ParseObject(version.Fields);
+        if (SequenceValue(own[field]) is not string value) return null;
+        resolver.ListKeys.Add(SequenceKey(schemaKey, field, value));
+
+        var members = new List<Candidate> { new(page, version, own, PageMeta.Parse(version.Meta)) };
+        foreach (var (item, live) in await resolver.LivePagesAsync(site.Id, ct))
+        {
+            if (item.Id == page.Id || await resolver.SchemaKeyAsync(item.SchemaId, ct) != schemaKey) continue;
+            var fields = Json.ParseObject(live.Fields);
+            if (SequenceValue(fields[field]) == value) members.Add(new Candidate(item, live, fields, PageMeta.Parse(live.Meta)));
+        }
+        var ordered = members.OrderBy(c => c.Order).ThenBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.Item.Path, StringComparer.Ordinal).ToList();
+        var at = ordered.FindIndex(c => c.Item.Id == page.Id);
+        static PublishedPageLink? Link(Candidate? c) => c is null ? null : new PublishedPageLink { Url = Paths.TreePathToUrl(c.Item.Path) ?? "/", Title = c.Title };
+        return new PublishedSequence
+        {
+            Field = field, Position = at + 1, Count = ordered.Count,
+            Previous = Link(at > 0 ? ordered[at - 1] : null),
+            Next = Link(at < ordered.Count - 1 ? ordered[at + 1] : null),
+        };
     }
 
     /// <summary>

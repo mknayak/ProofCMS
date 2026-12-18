@@ -1,0 +1,4 @@
+{%- assign caption = data.caption | str -%}
+<div class="blog-table"><table class="table">{% if caption %}<caption>{{ caption }}</caption>{% endif %}
+{%- if data.header.size > 0 %}<thead><tr>{% for cell in data.header %}<th scope="col">{{ cell | str }}</th>{% endfor %}</tr></thead>{% endif -%}
+<tbody>{% for row in data.rows %}<tr>{% for cell in row %}<td>{{ cell | str }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>

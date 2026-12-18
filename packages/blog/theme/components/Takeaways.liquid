@@ -1,0 +1,2 @@
+{%- assign title = data.title | str | default: "Key takeaways" -%}
+<section class="blog-takeaways"><p class="blog-takeaways-title">{{ title }}</p><ul>{% for item in data.items %}{% assign text = item | str %}{% if text %}<li>{{ text }}</li>{% endif %}{% endfor %}</ul></section>

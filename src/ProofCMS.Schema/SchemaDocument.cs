@@ -159,6 +159,12 @@ public sealed class SchemaDocument
             }
         }
 
+        if (root["x-sequence"] is JsonNode xs)
+        {
+            if (xs.GetValueKind() != System.Text.Json.JsonValueKind.String || root["properties"] is not JsonObject sp || !sp.ContainsKey(xs.GetValue<string>()))
+                problems.Add("$.x-sequence: must name one of the schema's own fields, e.g. \"series\": pages that share its value form a sequence ordered by their order field.");
+        }
+
         if (root["x-zones"] is JsonNode xz)
         {
             if (xz is not JsonObject zones) problems.Add("$.x-zones: must be an object of zone name → { allow, max }.");

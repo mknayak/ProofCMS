@@ -171,6 +171,16 @@ function Widget({ id, prop, value, onChange, ctx, required }: { id: string; prop
       </>
     );
   }
+  if (fmt === "code") {
+    const max: number | undefined = typeof prop.maxLength === "number" ? prop.maxLength : undefined;
+    return (
+      <>
+        <textarea id={id} className="fcode" spellCheck={false} rows={Math.min(20, Math.max(4, str.split("\n").length + 1))} value={str} disabled={ro}
+          placeholder={placeholder} onChange={(e) => set(e.target.value)} />
+        {max !== undefined && <Counter n={str.length} max={max} />}
+      </>
+    );
+  }
   if (prop.format === "date") return <input id={id} type="date" value={str} disabled={ro} onChange={(e) => set(e.target.value)} />;
   if (prop.format === "email") return <input id={id} type="email" value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />;
   const max: number | undefined = typeof prop.maxLength === "number" ? prop.maxLength : undefined;

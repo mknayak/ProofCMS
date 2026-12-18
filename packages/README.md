@@ -6,12 +6,13 @@ site by name. A package is data only (JSON, Liquid and Markdown), never code.
 | Package | Version | What it adds |
 | --- | --- | --- |
 | [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
+| [blog](blog/) | 1.0.0 | BlogPost, BlogIndex, Series, Author and the body blocks CodeBlock, Table, Callout, Takeaways, Figure and Diagram, with a theme layer and three prompts. Needs starter. |
 
 ## Format
 
 ```
 my-package/
-  package.json            name, version, description, requires { features }, schemas [keys in install order], theme { extends }
+  package.json            name, version, description, requires { features, packages }, schemas [keys in install order], theme { extends }
   schemas/{Key}.json      { "name", "kind": "page" | "content" | "component" | "media", "schema": { ...JSON Schema... } }
   prompts/{key}.md        optional front matter (title, roles, starter, sort), then the prompt text
   theme/...               a theme layer, stored as the site theme named after the package

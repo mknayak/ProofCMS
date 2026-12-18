@@ -1,0 +1,3 @@
+{%- assign lang = data.language | str | default: "plaintext" -%}
+{%- assign caption = data.caption | str -%}
+<figure class="blog-code"><pre><code class="language-{{ lang }}">{{ data.code | str }}</code></pre>{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>

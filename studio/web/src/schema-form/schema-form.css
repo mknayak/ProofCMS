@@ -18,6 +18,7 @@
 .req { color: var(--red); }
 .fhelp { font-size: 12.5px; color: var(--mute); }
 .ferr { font-size: 12.5px; color: var(--err); }
+.fcode { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; tab-size: 4; white-space: pre; }
 .fwarn { font-size: 12.5px; color: var(--warn); }
 .fcount { font-size: 12px; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
 .fcount.over { color: var(--err); font-weight: 600; }

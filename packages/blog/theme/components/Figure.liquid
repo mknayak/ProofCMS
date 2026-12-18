@@ -1,0 +1,5 @@
+{%- assign image = data.image | img -%}
+{%- assign caption = data.caption | str -%}
+{%- if image -%}
+<figure class="blog-figure">{{ image }}{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>
+{%- endif -%}
