@@ -1,0 +1,6 @@
+{%- comment -%} Above a post's title: which part of its series it is, linked to the series page when the series names one. {%- endcomment -%}
+{%- assign title = series.title | str -%}
+{%- if title -%}
+{%- assign url = series.page.url | str -%}
+<p class="blog-series-label">{% if sequence %}Part {{ sequence.position }} of {{ sequence.count }} in {% endif %}{% if url %}<a href="{{ url }}">{{ title }}</a>{% else %}{{ title }}{% endif %}</p>
+{% endif -%}

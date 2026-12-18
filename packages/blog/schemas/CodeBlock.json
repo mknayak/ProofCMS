@@ -1,0 +1,48 @@
+{
+  "name": "Code block",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "description": "Source code shown as written, in a fixed-width font. Paste plain code: no highlighting markup, no line numbers.",
+    "required": [
+      "code"
+    ],
+    "properties": {
+      "language": {
+        "type": "string",
+        "enum": [
+          "plaintext",
+          "csharp",
+          "javascript",
+          "typescript",
+          "python",
+          "java",
+          "go",
+          "rust",
+          "sql",
+          "json",
+          "yaml",
+          "xml",
+          "html",
+          "css",
+          "bash",
+          "powershell",
+          "dockerfile",
+          "markdown"
+        ],
+        "description": "The language, for highlighting (default plaintext)"
+      },
+      "code": {
+        "type": "string",
+        "maxLength": 50000,
+        "x-format": "code",
+        "x-search": "none"
+      },
+      "caption": {
+        "type": "string",
+        "maxLength": 200,
+        "x-search": "body"
+      }
+    }
+  }
+}

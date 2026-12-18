@@ -1,7 +1,7 @@
 // Run with `npm test` (node's own test runner through tsx). Mirrors cases in tests/ProofCMS.Tests for ContentValidator.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRich, linkProblem, prune, validate } from "./validate";
+import { checkFormat, checkRich, linkProblem, prune, validate } from "./validate";
 import { mergePatch } from "./mergePatch";
 
 const link = {
@@ -82,4 +82,11 @@ test("links", () => {
 test("merge patch: removed keys are null, objects recurse, arrays replace", () => {
   assert.equal(mergePatch({ a: 1, b: [1] }, { a: 1, b: [1] }), undefined);
   assert.deepEqual(mergePatch({ a: 1, b: { c: 1, d: 2 }, e: [1, 2] }, { b: { c: 1, d: 3 }, e: [2], f: "x" }), { a: null, b: { d: 3 }, e: [2], f: "x" });
+});
+
+test("code text keeps tags and generics as written, but not control characters", () => {
+  const block = { type: "object", properties: { code: { type: "string", "x-format": "code" }, note: { type: "string" } } };
+  assert.deepEqual(validate(block, { code: "var xs = new List<string>();\n\t<div class=\"x\">hi</div>" }), []);
+  assert.deepEqual(paths(validate(block, { note: "<b>no</b>" })), ["$.note"]);
+  assert.equal(checkFormat("code", "a\u0007b").length, 1);
 });

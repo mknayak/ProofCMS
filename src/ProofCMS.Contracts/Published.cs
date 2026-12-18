@@ -22,6 +22,27 @@ public sealed record PublishedPage
     /// <summary>Non-zone page fields with references resolved.</summary>
     [JsonPropertyName("fields")] public JsonObject Fields { get; init; } = new();
     [JsonPropertyName("zones")] public Dictionary<string, List<PublishedBlock>> Zones { get; init; } = new();
+    /// <summary>
+    /// Set when the page schema has <c>"x-sequence": "{field}"</c> and the page's field holds a value: where the page stands among the
+    /// published pages of its schema that share that value (a series of posts, the lessons of a course), and its neighbours.
+    /// </summary>
+    [JsonPropertyName("sequence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PublishedSequence? Sequence { get; init; }
+}
+
+/// <summary>A page's place in its sequence: 1-based position, how many pages the sequence has, and the pages either side.</summary>
+public sealed record PublishedSequence
+{
+    [JsonPropertyName("field")] public required string Field { get; init; }
+    [JsonPropertyName("position")] public required int Position { get; init; }
+    [JsonPropertyName("count")] public required int Count { get; init; }
+    [JsonPropertyName("previous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PublishedPageLink? Previous { get; init; }
+    [JsonPropertyName("next"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public PublishedPageLink? Next { get; init; }
+}
+
+public sealed record PublishedPageLink
+{
+    [JsonPropertyName("url")] public required string Url { get; init; }
+    [JsonPropertyName("title")] public required string Title { get; init; }
 }
 
 public sealed record PublishedMeta

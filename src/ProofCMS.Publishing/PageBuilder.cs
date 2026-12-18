@@ -246,6 +246,8 @@ public static class PageBuilder
 
         var pageSchema = await resolver.SchemaOfVersionAsync(version.SchemaVersionId, ct);
         var pageFields = await resolver.ResolveObjectAsync(fields, 1, stack, ct, skip: "zones");
+        var schemaKey = await resolver.SchemaKeyAsync(item.SchemaId, ct);
+        var sequence = await PostLists.SequenceAsync(site, item, version, schemaKey, pageSchema?.Json, resolver, ct);
         return new PublishedPage
         {
             Site = site.Key,
@@ -253,11 +255,12 @@ public static class PageBuilder
             Locale = version.Locale,
             ItemId = item.Id,
             VersionId = version.Id,
-            Schema = await resolver.SchemaKeyAsync(item.SchemaId, ct),
+            Schema = schemaKey,
             SchemaVersion = pageSchema?.Version,
             Meta = new PublishedMeta { Title = meta.Title ?? item.Name, Description = meta.Description, Seo = meta.Seo?.DeepClone() as JsonObject },
             Fields = pageSchema is null ? pageFields : ComponentShaper.Shape(pageFields, pageSchema.Json),
             Zones = zones,
+            Sequence = sequence,
         };
     }
 

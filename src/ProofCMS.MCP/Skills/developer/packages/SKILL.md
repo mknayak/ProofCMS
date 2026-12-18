@@ -21,7 +21,7 @@ the Developer role on the site.
 
 | Path | What it is |
 | --- | --- |
-| `package.json` | `{ "name": "blog", "version": "1.0.0", "description": "...", "requires": { "features": ["schemas", "prompts", "site-themes", "post-list"] }, "schemas": ["Author", "BlogPost"], "theme": { "extends": "default" } }` |
+| `package.json` | `{ "name": "blog", "version": "1.0.0", "description": "...", "requires": { "features": ["schemas", "prompts", "site-themes", "post-list"], "packages": { "starter": "1.1.0" } }, "schemas": ["Author", "BlogPost"], "theme": { "extends": "default" } }` |
 | `schemas/{Key}.json` | `{ "name": "Blog post", "kind": "page", "schema": { ...JSON Schema... } }`, one per key in `schemas`, listed in install order (components before the schemas that nest them) |
 | `prompts/{key}.md` | Optional front matter (`title`, `roles` such as `author, developer`, `starter: true`, `sort`), then the prompt text (up to 4000 characters) |
 | `theme/...` | A theme layer: `components/{Type}.liquid`, `snippets/...`, `assets/...`. `theme.json` is made for you (named after the package, extending `theme.extends` or `default`) |
@@ -32,9 +32,13 @@ the Developer role on the site.
 - Names: 2 to 40 lower-case letters, digits and hyphens. Versions: `major.minor.patch`.
 - Schema keys stay as they are (`BlogPost`, not `blog/BlogPost`). A key the site already has, a global schema's key, or a key
   another package owns is refused: rename it in the package.
+- `requires.packages` names other packages the site must already have, each with the lowest version that will do. Install
+  and upgrade are refused until they are there, and those packages can't be uninstalled while this one needs them. Reuse their
+  schemas (the blog package uses starter's Image, Link, RichText and PostList) rather than repeating them.
 - A minor or patch version may only add (new schemas, new optional fields, new zones). Removing a field or schema, changing a
   type or making a field required needs a new major version, and if items use the schema, `accept_breaking=true` after the person
   has seen the plan.
 - Uninstall is refused while items use the package's schemas or another schema places them. It deprecates the schemas (they are
   kept), switches the prompts off and keeps the theme. Installing again takes them back.
-- `skills/` folders aren't supported yet, and `requires.proofcms` isn't checked yet.
+- `skills/` folders aren't supported yet (the blog package's `blogging` skill ships with ProofCMS instead), and
+  `requires.proofcms` isn't checked yet.

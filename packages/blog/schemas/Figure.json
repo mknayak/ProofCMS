@@ -1,0 +1,25 @@
+{
+  "name": "Figure",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "description": "An image inside the text, with an optional caption.",
+    "required": [
+      "image"
+    ],
+    "properties": {
+      "image": {
+        "type": "object",
+        "x-ref": {
+          "kind": "media",
+          "schema": "Image"
+        }
+      },
+      "caption": {
+        "type": "string",
+        "maxLength": 300,
+        "x-search": "body"
+      }
+    }
+  }
+}

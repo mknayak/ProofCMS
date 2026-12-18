@@ -1,0 +1,11 @@
+{%- comment -%} After a post: who wrote it, with their photo, bio and links. {%- endcomment -%}
+{%- assign name = author.name | str -%}
+{%- if name -%}
+{%- assign photo = author.photo | img -%}
+{%- assign bio = author.bio | str -%}
+<aside class="blog-author">{% if photo %}{{ photo }}{% endif %}<div><p class="blog-author-name">{{ name }}</p>
+{%- if bio %}<p>{{ bio }}</p>{% endif -%}
+{%- assign links = author.links | objects -%}
+{%- if links.size > 0 %}<p class="blog-author-links">{% for link in links %}{{ link | link_to }}{% endfor %}</p>{% endif -%}
+</div></aside>
+{% endif -%}

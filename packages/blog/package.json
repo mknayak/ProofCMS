@@ -1,0 +1,31 @@
+{
+  "name": "blog",
+  "version": "1.0.0",
+  "description": "Posts, series, authors and the blocks technical posts need: code, tables, callouts, key takeaways, figures and Mermaid diagrams.",
+  "requires": {
+    "features": [
+      "schemas",
+      "prompts",
+      "site-themes",
+      "post-list"
+    ],
+    "packages": {
+      "starter": "1.1.0"
+    }
+  },
+  "schemas": [
+    "Author",
+    "Series",
+    "CodeBlock",
+    "Table",
+    "Callout",
+    "Takeaways",
+    "Figure",
+    "Diagram",
+    "BlogPost",
+    "BlogIndex"
+  ],
+  "theme": {
+    "extends": "default"
+  }
+}

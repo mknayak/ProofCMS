@@ -51,6 +51,8 @@ public sealed class ManagePackages(CmsContext ctx)
             throw CmsException.Conflict($"'{package.Name}' {record.Version} is already installed on {st.Key}.",
                 "Use action=upgrade to move it to a newer version, or action=list to see what is installed.");
 
+        await CheckRequiredPackagesAsync(s, st, package, ct);
+
         // Reinstalling after an uninstall takes back the schemas, prompts and theme the earlier install made.
         var adopted = record?.Schemas.ToHashSet(StringComparer.Ordinal) ?? [];
         await CheckConflictsAsync(s, st, package, record, package.Schemas.Select(x => x.Key), ct);
@@ -94,6 +96,7 @@ public sealed class ManagePackages(CmsContext ctx)
             throw CmsException.Conflict($"'{package.Name}' {record.Version} is installed; {package.Version} is not newer.",
                 "Give the package a higher version: a patch or minor version to add, a major version to change or remove.");
         var major = package.Version.Major > from.Major;
+        await CheckRequiredPackagesAsync(s, st, package, ct);
 
         var previousFiles = Json.ParseObject(record.Files);
         var owned = record.Schemas.ToHashSet(StringComparer.Ordinal);
@@ -157,6 +160,13 @@ public sealed class ManagePackages(CmsContext ctx)
         if (record is not { Status: PackageStatus.Installed })
             throw CmsException.NotFound("Installed package", name, "action=list shows the site's packages.");
 
+        var dependents = new List<string>();
+        foreach (var other in (await s.Packages.ListAsync(st.Id, ct)).Where(p => p.Status == PackageStatus.Installed && p.Name != name))
+            if (Requires(other).Contains(name)) dependents.Add(other.Name);
+        if (dependents.Count > 0)
+            throw CmsException.Conflict($"'{name}' can't be uninstalled from {st.Key}: {string.Join(", ", dependents.Select(d => $"'{d}'"))} needs it.",
+                $"Uninstall {string.Join(" and ", dependents)} first.");
+
         var owned = record.Schemas.ToHashSet(StringComparer.Ordinal);
         var schemas = new List<ContentSchema>();
         foreach (var key in record.Schemas)
@@ -218,6 +228,31 @@ public sealed class ManagePackages(CmsContext ctx)
         if (PackageLibrary.Files(package.Name) is not null)
             throw CmsException.Conflict($"'{package.Name}' is a built-in package's name.", "Install the built-in one by name, or give yours another name.");
         return (package, "uploaded");
+    }
+
+    /// <summary>Refuses a package until the site has the packages it needs (requires.packages), at the lowest version it names or newer.</summary>
+    private static async Task CheckRequiredPackagesAsync(IStoreSession s, Site st, ContentPackage package, CancellationToken ct)
+    {
+        if (package.Packages.Count == 0) return;
+        var installed = (await s.Packages.ListAsync(st.Id, ct)).Where(p => p.Status == PackageStatus.Installed).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        var problems = new List<string>();
+        foreach (var (dep, min) in package.Packages.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (!installed.TryGetValue(dep, out var have)) problems.Add($"It needs package '{dep}' {min} or newer, which {st.Key} doesn't have.");
+            else if (!PackageVersion.TryParse(have.Version, out var v) || v < min) problems.Add($"It needs package '{dep}' {min} or newer; {st.Key} has {have.Version}.");
+        }
+        if (problems.Count > 0)
+            throw CmsException.Invalid($"'{package.Name}' needs other packages first, so nothing was changed.",
+                $"Install or upgrade {string.Join(" and ", package.Packages.Keys.Order(StringComparer.Ordinal).Select(k => $"'{k}'"))} on {st.Key}, then try again.", problems);
+    }
+
+    /// <summary>The packages an installed package needs, read from the package.json it was installed with.</summary>
+    private static IReadOnlySet<string> Requires(SitePackage record)
+    {
+        var manifest = Json.ParseObject(record.Files)["package.json"]?.ToString();
+        if (manifest is null) return new HashSet<string>();
+        try { return (JsonNode.Parse(manifest)?["requires"]?["packages"] as JsonObject)?.Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal) ?? []; }
+        catch (System.Text.Json.JsonException) { return new HashSet<string>(); }
     }
 
     /// <summary>Refuses a package whose schema keys, prompt keys or theme name are already used on the site by something it didn't make.</summary>
