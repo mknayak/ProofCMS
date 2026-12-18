@@ -12,7 +12,8 @@ extensions; read an existing one with `get_schema` (e.g. Hero, Link) to see the 
 - `x-zones` (page schemas): `{ "main": { "allow": ["Hero", "RichText"], "max": 10 } }`.
 - `x-ref`: the property holds a reference, `{ "kind": "media" | "page" | "content" }`.
 - `x-search`: `title`, `body`, `keyword`, `facet` or `none`.
-- `x-extends`: a site schema adds fields or zones to a global one.
+- `x-extends`: a site schema adds fields or zones to a global one (under a new key), or to a schema one of its packages installed
+  (under that schema's own key, so the package's theme keeps working). The base's fields can't be redefined.
 - `x-component`: the property holds another component. `{ "x-component": "Link" }` for one; an array with
   `"items": { "x-component": "FormField" }` for a list; `["MessageAction", "RedirectAction"]` for one of several, where the
   data names its choice in `"_component"`. Reuse a component (Link for any link) instead of repeating its fields.
