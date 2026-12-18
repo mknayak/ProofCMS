@@ -233,6 +233,8 @@ public static class ThemeRenderer
             ["zones"] = TemplateValues.List(page.Zones.Keys.Select(z => TemplateValues.Text(z))),
             ["has_hero"] = BooleanValue.Create(page.Zones.TryGetValue("hero", out var hero) && hero.Count > 0),
             ["has_includes"] = BooleanValue.Create(page.Zones.Values.Any(z => z.Any(b => b.Include is not null))),
+            ["sequence"] = page.Sequence is null ? NilValue.Instance : TemplateValues.From(System.Text.Json.JsonSerializer.SerializeToNode(page.Sequence, Json.Options)),
+            ["block_types"] = TemplateValues.List(page.Zones.Values.SelectMany(z => z).Select(b => b.Type).Distinct(StringComparer.Ordinal).Select(t => TemplateValues.Text(t))),
         });
     }
 

@@ -145,11 +145,11 @@ function formatOk(format: string, s: string): boolean {
 
 // ---- ContentFormats
 
-export type TextFormat = "plain" | "rich" | "link";
+export type TextFormat = "plain" | "rich" | "link" | "code";
 
 export function formatOf(prop: JObj): TextFormat {
   const f = prop["x-format"];
-  if (f === "plain" || f === "rich" || f === "link") return f;
+  if (f === "plain" || f === "rich" || f === "link" || f === "code") return f;
   return prop.format === "uri" ? "link" : "plain";
 }
 
@@ -161,6 +161,8 @@ const short = (s: string) => (s.length > 60 ? s.slice(0, 57) + "…" : s);
 export function checkFormat(format: TextFormat, value: string): string[] {
   if (format === "rich") return checkRich(value);
   if (format === "link") { const p = linkProblem(value); return p ? [p] : []; }
+  // Verbatim text (source code, a diagram's source): anything but control characters; themes print it escaped.
+  if (format === "code") return CONTROL.test(value) ? ["contains control characters; remove them (tabs and new lines are fine)."] : [];
   return checkPlain(value);
 }
 

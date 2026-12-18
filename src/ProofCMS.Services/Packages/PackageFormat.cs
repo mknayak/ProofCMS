@@ -34,12 +34,12 @@ public sealed record PackagePrompt(string Key, string Title, string Body, Role[]
 /// <summary>A parsed, checked package: data only (JSON, Liquid and Markdown), never code.</summary>
 public sealed record ContentPackage(
     string Name, PackageVersion Version, string? Description, IReadOnlyList<string> Features,
-    IReadOnlyList<PackageSchema> Schemas, IReadOnlyList<PackagePrompt> Prompts, IReadOnlyDictionary<string, string>? Theme,
+    IReadOnlyDictionary<string, PackageVersion> Packages, IReadOnlyList<PackageSchema> Schemas, IReadOnlyList<PackagePrompt> Prompts, IReadOnlyDictionary<string, string>? Theme,
     IReadOnlyDictionary<string, string> Files, IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// The package folder format:
-/// <c>package.json</c> (name, version, description, requires { proofcms, features }, schemas [keys in install order], theme { extends }),
+/// <c>package.json</c> (name, version, description, requires { proofcms, features, packages }, schemas [keys in install order], theme { extends }),
 /// <c>schemas/{Key}.json</c> ({ name, kind, schema }), <c>prompts/{key}.md</c> (front matter: title, roles, starter, sort; then the body),
 /// <c>theme/…</c> (a theme layer, installed as the site theme named after the package) and an optional <c>README.md</c>.
 /// </summary>
@@ -76,8 +76,23 @@ public static partial class PackageFormat
             warnings.Add($"package.json: '{key}' is not used.");
 
         var features = new List<string>();
+        var needs = new Dictionary<string, PackageVersion>(StringComparer.Ordinal);
         if (manifest["requires"] is JsonObject requires)
         {
+            // requires.packages: { "starter": "1.1.0" } means the site must already have starter 1.1.0 or newer, because this
+            // package's schemas use its components (keys stay plain, so a package can't carry its own copy of another's schemas).
+            if (requires["packages"] is JsonObject ps)
+                foreach (var (dep, min) in ps)
+                {
+                    if (!NameRegex().IsMatch(dep)) problems.Add($"package.json: requires.packages names '{dep}', which is not a package name.");
+                    else if (dep == name) problems.Add("package.json: a package can't require itself.");
+                    else if (!PackageVersion.TryParse(min?.ToString(), out var minVersion))
+                        problems.Add($"package.json: requires.packages.{dep} must be the lowest version that works, like \"1.1.0\".");
+                    else needs[dep] = minVersion;
+                }
+            else if (requires["packages"] is not null) problems.Add("package.json: requires.packages must be an object of package name → lowest version, like { \"starter\": \"1.1.0\" }.");
+            foreach (var key in requires.Select(kv => kv.Key).Where(k => k is not ("proofcms" or "features" or "packages")))
+                warnings.Add($"package.json: requires.{key} is not used.");
             if (requires["proofcms"] is not null) warnings.Add("package.json: requires.proofcms isn't checked yet, because ProofCMS has no release numbers yet.");
             if (requires["features"] is JsonArray fs)
                 foreach (var f in fs.Select(x => x?.ToString() ?? ""))
@@ -150,7 +165,7 @@ public static partial class PackageFormat
         }
 
         if (problems.Count > 0) throw CmsException.Invalid($"The package{(name is null ? "" : $" '{name}'")} has problems, so nothing was installed.", "Fix the listed problems and try again.", problems);
-        return new ContentPackage(name!, version, description, features, schemas, prompts, theme, files, warnings);
+        return new ContentPackage(name!, version, description, features, needs, schemas, prompts, theme, files, warnings);
     }
 
     private const string ThemeDefault = "default";

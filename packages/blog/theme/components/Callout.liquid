@@ -1,0 +1,9 @@
+{%- assign tone = data.tone | str -%}
+{%- case tone -%}
+{%- when "tip" -%}{%- assign tone = "tip" -%}
+{%- when "warning" -%}{%- assign tone = "warning" -%}
+{%- when "danger" -%}{%- assign tone = "danger" -%}
+{%- else -%}{%- assign tone = "info" -%}
+{%- endcase -%}
+{%- assign title = data.title | str -%}
+<aside class="blog-callout blog-callout-{{ tone }}" role="note">{% if title %}<p class="blog-callout-title">{{ title }}</p>{% endif %}{{ data.body | str | rich }}</aside>

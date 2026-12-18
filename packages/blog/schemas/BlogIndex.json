@@ -1,0 +1,30 @@
+{
+  "name": "Blog index",
+  "kind": "page",
+  "schema": {
+    "type": "object",
+    "description": "A page that lists posts: the blog's home, a series page, a category or a tag page. Put a Post list block in main.",
+    "properties": {
+      "summary": {
+        "type": "string",
+        "maxLength": 300,
+        "x-search": "body"
+      }
+    },
+    "x-zones": {
+      "intro": {
+        "allow": [
+          "RichText"
+        ],
+        "max": 3
+      },
+      "main": {
+        "allow": [
+          "PostList",
+          "RichText"
+        ],
+        "max": 20
+      }
+    }
+  }
+}

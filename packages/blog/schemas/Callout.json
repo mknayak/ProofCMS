@@ -1,0 +1,34 @@
+{
+  "name": "Callout",
+  "kind": "component",
+  "schema": {
+    "type": "object",
+    "description": "A boxed note set apart from the text: extra information, a tip, a warning, or a danger.",
+    "required": [
+      "body"
+    ],
+    "properties": {
+      "tone": {
+        "type": "string",
+        "enum": [
+          "info",
+          "tip",
+          "warning",
+          "danger"
+        ],
+        "description": "What kind of note it is (default info)"
+      },
+      "title": {
+        "type": "string",
+        "maxLength": 120,
+        "x-search": "body"
+      },
+      "body": {
+        "type": "string",
+        "maxLength": 4000,
+        "x-format": "rich",
+        "x-search": "body"
+      }
+    }
+  }
+}

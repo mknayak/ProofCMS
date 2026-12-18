@@ -20,6 +20,9 @@ extensions; read an existing one with `get_schema` (e.g. Hero, Link) to see the 
   A zone can't allow a nested-only component.
 - `x-when` on a property: it applies only while a sibling has that value, e.g. `{ "kind": "page" }`. Fields whose condition
   doesn't hold are left out when published. `x-required-when` on an object makes fields required under a condition.
+- `x-format` on a string property: `plain` (the default, no markup), `rich` (a small Markdown and HTML subset), `link`
+  (an https URL, site path, #anchor, mailto: or media: file) or `code` (text kept exactly as written, such as source code or a
+  Mermaid diagram, with only control characters refused; themes print it escaped).
 - `x-ui`: editor hints (`label`, `placeholder`, `widget`, `group`, `order`, `help`).
 - `x-list: true` on a component's root makes it a list block (the starter package's PostList): its `source`, `schema`, `match`,
   `order`, `limit` and `show` fields are a query that runs when the page is published, over published pages only, and its
@@ -29,6 +32,10 @@ extensions; read an existing one with `get_schema` (e.g. Hero, Link) to see the 
   page's description, else its `summary` field), `image` (its `image` field) and `date` (its `date` field, else when it went
   live). `order_asc` sorts by a page's `order` field. Publishing, unpublishing or moving a page rebuilds the lists that could
   show it, so a page schema meant for lists should name those fields exactly.
+- `x-sequence` on a page schema's root names one of its fields, e.g. `"x-sequence": "series"`. Published pages of the schema
+  that share that field's value (the same item, or the same text) form a sequence ordered by their `order` field, then title.
+  Each page's published JSON gets `sequence` (`position`, `count`, `previous` and `next` links), which themes read as
+  `page.sequence`. Publishing, unpublishing or moving a page rebuilds its neighbours.
 
 ## Workflow
 1. Start from the need: an author's request (`schema_requests`) or the person's brief. `list_schemas`,

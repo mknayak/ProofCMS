@@ -44,7 +44,9 @@ One final newline is dropped from every template and theme.json, so a template c
 ## What templates see
 
 - `site`: `key`, `name`, `accent`, `nav`, `footer`, `settings`
-- `page`: `url`, `locale`, `title`, `description`, `canonical`, `og`, `structured_data`, `fields`, `zones`, `has_hero`, `has_includes`
+- `page`: `url`, `locale`, `schema`, `title`, `description`, `canonical`, `og`, `structured_data`, `fields`, `zones`, `has_hero`,
+  `has_includes`, `block_types` (the component types on the page, e.g. to load a script only where a Diagram is), and `sequence`
+  (`position`, `count`, `previous` and `next` with `url` and `title`) when the page schema has `x-sequence`
 - `block`: `id`, `type`, `schema`, `source`, `item_id`, `include`, `variant`, `css`, `variant_class`
 - `data`: the block's fields (in component templates)
 - `render`: `preview`, `used_forms`

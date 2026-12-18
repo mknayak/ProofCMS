@@ -75,7 +75,15 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
                     {
                         var it = await resolver.ItemAsync(id, ct);
                         if (it is not null && it.Kind == ItemKind.Page)
-                            touched.UnionWith(PostLists.KeysOfPage(await resolver.SchemaKeyAsync(it.SchemaId, ct), it.Path));
+                        {
+                            var schemaKey = await resolver.SchemaKeyAsync(it.SchemaId, ct);
+                            touched.UnionWith(PostLists.KeysOfPage(schemaKey, it.Path));
+                            // Its sequence now (a page joining a series) and before (a page leaving one or unpublished).
+                            if (it.LiveVersionId is not null && await resolver.VersionAsync(it.LiveVersionId, ct) is { } live)
+                                touched.UnionWith(PostLists.SequenceKeysOf(schemaKey, (await resolver.SchemaOfVersionAsync(live.SchemaVersionId, ct))?.Json,
+                                    Json.ParseObject(live.Fields)));
+                        }
+                        if (previous.Lists.TryGetValue(id, out var oldKeys)) touched.UnionWith(oldKeys.Where(k => k.StartsWith("seq:", StringComparison.Ordinal)));
                         foreach (var url in oldUrls.GetValueOrDefault(id) ?? [])
                             touched.Add(PostLists.ChildrenKey(Paths.Parent(Paths.UrlToTreePath(url))));
                     }

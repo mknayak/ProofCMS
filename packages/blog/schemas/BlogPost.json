@@ -1,0 +1,81 @@
+{
+  "name": "Blog post",
+  "kind": "page",
+  "schema": {
+    "type": "object",
+    "description": "A post. Posts in a series are read in their order, with links to the post before and after.",
+    "x-sequence": "series",
+    "properties": {
+      "summary": {
+        "type": "string",
+        "maxLength": 300,
+        "x-search": "body",
+        "description": "One or two sentences for lists and search results"
+      },
+      "image": {
+        "type": "object",
+        "x-ref": {
+          "kind": "media",
+          "schema": "Image"
+        },
+        "x-ui": {
+          "label": "Hero image"
+        },
+        "description": "Shown at the top of the post and next to it in lists"
+      },
+      "author": {
+        "type": "object",
+        "x-ref": {
+          "kind": "content",
+          "schema": "Author"
+        }
+      },
+      "date": {
+        "type": "string",
+        "format": "date",
+        "description": "The date shown on the post, e.g. 2026-12-18 (default: when it was published)"
+      },
+      "series": {
+        "type": "object",
+        "x-ref": {
+          "kind": "content",
+          "schema": "Series"
+        }
+      },
+      "order": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "description": "Its place in the series: 1 for the first post"
+      },
+      "category": {
+        "type": "string",
+        "maxLength": 60,
+        "x-search": "facet"
+      },
+      "tags": {
+        "type": "array",
+        "maxItems": 12,
+        "x-search": "facet",
+        "items": {
+          "type": "string",
+          "maxLength": 40
+        }
+      }
+    },
+    "x-zones": {
+      "body": {
+        "allow": [
+          "RichText",
+          "CodeBlock",
+          "Table",
+          "Callout",
+          "Takeaways",
+          "Figure",
+          "Diagram"
+        ],
+        "max": 200
+      }
+    }
+  }
+}
