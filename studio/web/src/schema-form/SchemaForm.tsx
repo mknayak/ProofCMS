@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./schema-form.css";
+import { isMultiline } from "./layout";
 import { CHOICES, TYPE_PROPERTY, componentKeys, formatOf, isActive, linkProblem, type JObj, type Problem } from "./validate";
 
 /** Finds items for the media and item pickers: Studio uses /api/search, the MCP app calls search_content through its host. */
@@ -21,10 +22,16 @@ export function sentenceCase(name: string): string {
 const labelOf = (name: string, p: JObj) => (isObj(p["x-ui"]) && typeof p["x-ui"].label === "string" ? p["x-ui"].label : sentenceCase(name));
 const ui = (p: JObj, k: string) => (isObj(p["x-ui"]) ? p["x-ui"][k] : undefined);
 
-/** Properties in display order (x-ui.order first, then as declared), without any the caller hides. */
+/**
+ * Properties in display order (x-ui.order first, then required fields, then the rest as declared), without any the caller hides.
+ * Required fields come first because a stored schema can come back with its properties reordered.
+ */
 function orderedProps(schema: JObj, hide: string[]): Array<[string, JObj]> {
+  const required: string[] = Array.isArray(schema.required) ? schema.required : [];
   const props = Object.entries(isObj(schema.properties) ? (schema.properties as Record<string, JObj>) : {}).filter(([k, p]) => isObj(p) && !hide.includes(k));
-  return props.map((e, i) => ({ e, i, o: typeof ui(e[1], "order") === "number" ? ui(e[1], "order") as number : 1e6 + i })).sort((a, b) => a.o - b.o).map((x) => x.e);
+  const rank = ([k, p]: [string, JObj], i: number) =>
+    typeof ui(p, "order") === "number" ? ui(p, "order") as number : (required.includes(k) ? 1e6 : 2e6) + i;
+  return props.map((e, i) => ({ e, o: rank(e, i) })).sort((a, b) => a.o - b.o).map((x) => x.e);
 }
 
 export function SchemaForm({ schema, value, onChange, site, errors, search, hide = [], readOnly }: {
@@ -93,10 +100,12 @@ function Field({ path, name, prop, value, required, onChange, ctx }: {
     );
   }
   return (
-    <div className={`ffield ${hasError(ctx, path) ? "invalid" : ""}`}>
-      <label className="flabel" htmlFor={id}>{label}{required && <span className="req" aria-label="required"> *</span>}</label>
+    <div className={`ffield ${hasError(ctx, path) ? "invalid" : ""} ${isWide(prop) ? "wide" : ""}`}>
+      <div className="flabel-row">
+        <label className="flabel" htmlFor={id}>{label}{required && <span className="req" aria-label="required"> *</span>}</label>
+        {help && <span className="fhelp" title={help}>{help}</span>}
+      </div>
       <Widget id={id} prop={prop} value={value} onChange={onChange} ctx={ctx} required={required} />
-      {help && <div className="fhelp">{help}</div>}
       <Errors ctx={ctx} path={path} />
     </div>
   );
@@ -105,7 +114,9 @@ function Field({ path, name, prop, value, required, onChange, ctx }: {
 function summaryOf(prop: JObj, value: any): string {
   if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "item" : "items"}`;
   if (!isObj(value)) return "Empty";
-  const first = Object.entries(value).find(([k, v]) => k !== TYPE_PROPERTY && typeof v === "string" && v.trim());
+  const named = ["label", "title", "name", "heading", "text"].find((k) => typeof value[k] === "string" && value[k].trim());
+  const first: [string, unknown] | undefined = named ? [named, value[named]]
+    : Object.entries(value).find(([k, v]) => k !== TYPE_PROPERTY && typeof v === "string" && v.trim());
   return (isObj(prop[CHOICES]) && value[TYPE_PROPERTY] ? value[TYPE_PROPERTY] + ": " : "") + (first ? String(first[1]).slice(0, 60) : "");
 }
 
@@ -184,17 +195,28 @@ function Widget({ id, prop, value, onChange, ctx, required }: { id: string; prop
   if (prop.format === "date") return <input id={id} type="date" value={str} disabled={ro} onChange={(e) => set(e.target.value)} />;
   if (prop.format === "email") return <input id={id} type="email" value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />;
   const max: number | undefined = typeof prop.maxLength === "number" ? prop.maxLength : undefined;
-  const long = ui(prop, "widget") === "textarea" || max === undefined || max > 200;
+  const long = isMultiline(prop);
   return (
     <>
-      {long ? <textarea id={id} rows={Math.min(8, Math.max(3, Math.ceil(str.length / 70)))} value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
+      {long ? <textarea id={id} rows={Math.min(8, Math.max(2, Math.ceil(str.length / 70)))} value={str} disabled={ro} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
         : <input id={id} type="text" value={str} disabled={ro} placeholder={placeholder ?? (prop.format === "date-time" ? "2026-12-31T09:00:00+08:00" : undefined)} onChange={(e) => set(e.target.value)} />}
       {max !== undefined && <Counter n={str.length} max={max} />}
     </>
   );
 }
 
+/** Fields that take a whole row when an item's fields sit side by side. */
+function isWide(prop: JObj): boolean {
+  if (isObj(prop["x-ref"])) return true;
+  if (prop.type && prop.type !== "string") return false;
+  if (Array.isArray(prop.enum)) return false;
+  const fmt = formatOf(prop);
+  return fmt === "rich" || fmt === "code" || fmt === "link" || isMultiline(prop);
+}
+
+/** Shown only once the text nears its limit, so short fields stay one line tall. */
 function Counter({ n, max }: { n: number; max: number }) {
+  if (n < max * 0.8) return null;
   return <div className={`fcount ${n > max ? "over" : ""}`}>{n} / {max}</div>;
 }
 
@@ -380,6 +402,6 @@ function CollapsibleItem({ open, children }: { open: boolean; children: ReactNod
   const [shown, setShown] = useState(open);
   useEffect(() => { if (open) setShown(true); }, [open]);
   return shown
-    ? <div className="flist-body">{children}<button type="button" className="linkish small" onClick={() => setShown(false)}>Collapse</button></div>
+    ? <div className="flist-body"><div className="fgrid">{children}</div><button type="button" className="linkish small" onClick={() => setShown(false)}>Collapse</button></div>
     : <button type="button" className="linkish small" onClick={() => setShown(true)}>Edit</button>;
 }
