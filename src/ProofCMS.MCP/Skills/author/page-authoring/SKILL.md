@@ -33,6 +33,10 @@ Pages live under /web and have a URL. Everything you write is a draft until it i
   Use `search_components` to find which components a zone allows; don't guess component names.
 - To change a block or an item's fields by hand, open the form: `open_block_editor` (page and block id) or `open_item_editor`.
   Where the client shows MCP apps, the person edits and saves in the chat; Save only changes the draft. Otherwise use the tools above.
+- When the person wants to look around or work by hand: `open_content_tree` (the site's pages and where each stands),
+  `open_page` (one page: details, blocks, checks, Publish) or `open_content_tree` with `new_page_under` (the new page form).
+  Publish there is `submit_for_approval`, so review and approval rules still apply. After they act, the app tells you what
+  changed; read the page again with `get_item` before you describe or edit it.
 - SEO: `set_seo` (title tag, meta description, `og:*` keys, `structured_data`).
 - Lists of other pages (latest posts, a tag, a category, a series, a section's pages): add a `PostList` block, e.g.
   `{ "source": "tag", "schema": "BlogPost", "match": "ai", "limit": 6 }`. It fills itself in at publish with published pages

@@ -340,13 +340,16 @@ function BriefForm({ detail, onChanged }: { detail: ItemDetail; onChanged: () =>
 
 type PageType = { key: string; name: string; status: string };
 
-export function NewPageDialog({ site, onCreated, onClose }: { site: string; onCreated: (id: string, title: string) => void; onClose: () => void }) {
+/** parent starts the page under that address (the MCP app's tree passes the page it was opened from); inline draws it in place, not over the screen. */
+export function NewPageDialog({ site, parent: startParent = "/", inline = false, onCreated, onClose }: {
+  site: string; parent?: string; inline?: boolean; onCreated: (id: string, title: string) => void; onClose: () => void;
+}) {
   const [types, setTypes] = useState<PageType[] | null>(null);
   const [sections, setSections] = useState<Array<{ url: string; name: string }>>([]);
   const [loadErr, setLoadErr] = useState("");
   const [schema, setSchema] = useState("");
   const [title, setTitle] = useState("");
-  const [parent, setParent] = useState("/");
+  const [parent, setParent] = useState(startParent);
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [description, setDescription] = useState("");
@@ -375,9 +378,8 @@ export function NewPageDialog({ site, onCreated, onClose }: { site: string; onCr
     onCreated(id, title.trim());
   };
 
-  return (
-    <div className="modal" onClick={onClose}>
-      <form className="card" role="dialog" aria-label="New page" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (canCreate) void onCreate(); }}>
+  const form = (
+      <form className={inline ? "card inline" : "card"} role={inline ? undefined : "dialog"} aria-label="New page" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (canCreate) void onCreate(); }}>
         <h2>New page</h2>
         {loadErr && <p className="error small">Couldn't load the page types: {loadErr}</p>}
         <label>Page type
@@ -392,6 +394,7 @@ export function NewPageDialog({ site, onCreated, onClose }: { site: string; onCr
         <label>Lives under
           <select value={parent} onChange={(e) => { setParent(e.target.value); setStatus({}); }}>
             <option value="/">The top level (/)</option>
+            {startParent !== "/" && !sections.some((s) => s.url === startParent) && <option value={startParent}>{startParent}</option>}
             {sections.map((s) => <option key={s.url} value={s.url}>{s.name} ({s.url})</option>)}
           </select>
         </label>
@@ -410,6 +413,6 @@ export function NewPageDialog({ site, onCreated, onClose }: { site: string; onCr
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         </div>
       </form>
-    </div>
   );
+  return inline ? form : <div className="modal" onClick={onClose}>{form}</div>;
 }

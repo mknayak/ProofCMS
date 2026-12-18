@@ -6,9 +6,10 @@ using ModelContextProtocol.Server;
 namespace ProofCMS.MCP.Apps;
 
 /// <summary>
-/// MCP Apps (extension io.modelcontextprotocol/ui, SEP-1865): the form editor as a ui:// resource. open_block_editor and
-/// open_item_editor point at it through _meta.ui.resourceUri, so hosts that show apps render the editor with the tool's result;
-/// other hosts get the same result as text. The HTML is Studio's schema form built into one file (studio: npm run build:mcp-app)
+/// MCP Apps (extension io.modelcontextprotocol/ui, SEP-1865): ProofCMS's screens as one ui:// resource. The open_* tools
+/// (open_content_tree, open_page, open_block_editor, open_item_editor) point at it through _meta.ui.resourceUri,
+/// and the app picks the screen from the result's view (or editor) field, so hosts that show apps render that screen with the
+/// tool's result; other hosts get the same result as text. The HTML is Studio's schema form built into one file (studio: npm run build:mcp-app)
 /// and embedded in this assembly. It needs no network access of its own: it reads and saves through the host's tools/call.
 /// </summary>
 public static class AppServer
@@ -32,8 +33,8 @@ public static class AppServer
     {
         Uri = EditorUri,
         Name = "proofcms_editor",
-        Title = "ProofCMS editor",
-        Description = "Form editor for a block or an item, generated from its schema. Opened by open_block_editor and open_item_editor.",
+        Title = "ProofCMS",
+        Description = "ProofCMS screens for authors: the content tree, a page with its blocks and Publish, the new page form, and the form editor for a block or an item. Opened by open_content_tree, open_page, open_block_editor and open_item_editor.",
         MimeType = MimeType,
     };
 
