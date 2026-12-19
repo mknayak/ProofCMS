@@ -207,15 +207,15 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
                 _ => throw new McpException("action must be list, invite, deactivate, reactivate or reset_2fa."),
             });
 
-    [McpServerTool(Name = "manage_groups"), Description("action=list (site) | create (site, name, roles) | update (group_id, add_members, remove_members by email, roles). Roles: author, approver, developer, admin, visitor.")]
+    [McpServerTool(Name = "manage_groups"), Description("action=list (site) | create (site, name, roles) | update (group_id, add_members, remove_members by email, roles). Roles: author, approver, developer, admin, auditor (read-only: proof records and the audit log), visitor. until (ISO 8601), with add_members: their access through this group ends then, e.g. for an outside auditor.")]
     public Task<string> ManageGroups(string action, string? site = null, string? group_id = null, string? name = null, string[]? roles = null,
-        string[]? add_members = null, string[]? remove_members = null, bool dry_run = false, string? idempotency_key = null) =>
+        string[]? add_members = null, string[]? remove_members = null, DateTimeOffset? until = null, bool dry_run = false, string? idempotency_key = null) =>
         action == "list"
             ? Read(c => new ManageGroups(ctx).ListAsync(c, site))
             : Write("manage_groups", dry_run, idempotency_key, (c, o) => action switch
             {
                 "create" => new ManageGroups(ctx).CreateAsync(c, site, name ?? throw new McpException("name is required."), roles ?? [], o),
-                "update" => new ManageGroups(ctx).UpdateAsync(c, group_id ?? throw new McpException("group_id is required."), add_members, remove_members, roles, o),
+                "update" => new ManageGroups(ctx).UpdateAsync(c, group_id ?? throw new McpException("group_id is required."), add_members, remove_members, roles, o, until: until),
                 _ => throw new McpException("action must be list, create or update."),
             });
 
@@ -240,10 +240,6 @@ public sealed class AdminTools(IHttpContextAccessor http, IStore store, CmsConte
                 ? Write("manage_prompt_templates", dry_run, null, (c, o) => new ManagePromptTemplates(ctx).UpsertAsync(c,
                     new PromptInput(site, key ?? throw new McpException("key is required."), title ?? key, body ?? throw new McpException("body is required."), roles, starter, sort, active), o))
                 : throw new McpException("action must be upsert or usage.");
-
-    [McpServerTool(Name = "audit_log", ReadOnly = true), Description("Searches activity by site, user email, item or agent.")]
-    public Task<string> AuditLog(string? site = null, string? user_email = null, string? item = null, string? agent = null, int take = 50) =>
-        Read(c => new AuditLog(ctx).ExecuteAsync(c, site, user_email, item, agent, take));
 
     [McpServerTool(Name = "emergency_unpublish", Destructive = true), Description("Takes content down during an incident, even if live pages use it (force). Always flagged in the audit log; needs a reason.")]
     public Task<string> EmergencyUnpublish(string item, string reason, string? site = null, bool force = false) =>
@@ -294,8 +290,8 @@ public sealed class ReviewRecordTools(IHttpContextAccessor http, IStore store, C
 }
 
 /// <summary>Proof records: the signed record of every version that went live, and later events about it. Read-only.
-/// On the Approver endpoint (and /mcp for anyone who may read proofs); the Admin endpoint is at its tool budget.</summary>
-[McpServerToolType, ToolProfile(Role.Approver)]
+/// On the Approver and Auditor endpoints (and /mcp for anyone who may read proofs); the Admin endpoint is at its tool budget.</summary>
+[McpServerToolType, ToolProfile(Role.Approver, Role.Auditor)]
 public sealed class ProofTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
 {
     [McpServerTool(Name = "get_proof", ReadOnly = true), Description("The proof record of a live page: what went live, what it was asked to do (the brief), who or what wrote it, each factual claim and what backed it (key fact, source passage, general knowledge, or not traced), the review with scores and checks, and who or what approved it and how they confirmed. Also its hash, the previous record's hash, the signing key and whether it verifies, and later events (unpublished, spot checks). Use it to answer \"why is this page live?\". reference: a record number (PR-0042), a record id, a version id, or a page (its live version's record).")]
@@ -308,6 +304,15 @@ public sealed class ProofTools(IHttpContextAccessor http, IStore store, CmsConte
 
     [McpServerTool(Name = "verify_proof", ReadOnly = true), Description("Checks proof records: that each record's content matches its hash, its signature verifies with the published key, and it links to the record before it. Pass record (PR-0042, an id, or a page) for one record; leave it out to check the site's whole chain. Names every record that fails and why.")]
     public Task<string> VerifyProof(string site, string? record = null) => Read(c => new ProofCMS.Services.Proof.VerifyProof(ctx).ExecuteAsync(c, site, record));
+}
+
+/// <summary>The audit log: Admins and Auditors (Auditors see every entry on their site, read-only).</summary>
+[McpServerToolType, ToolProfile(Role.Admin, Role.Auditor)]
+public sealed class AuditTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "audit_log", ReadOnly = true), Description("Searches activity by site, user email, item or agent.")]
+    public Task<string> AuditLog(string? site = null, string? user_email = null, string? item = null, string? agent = null, int take = 50) =>
+        Read(c => new AuditLog(ctx).ExecuteAsync(c, site, user_email, item, agent, take));
 }
 
 /// <summary>What visitors sent through published forms. Personal data, so only Approvers and Admins see it, and every read is audited.</summary>

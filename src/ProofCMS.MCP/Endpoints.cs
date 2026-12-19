@@ -18,7 +18,7 @@ public sealed record McpEndpoint(string Key, string Path, Role? Role, string Foc
         are block edits: resolve the page, use search_components and get_schema for the allowed zone and exact inline data shape,
         then edit_blocks (action add). Do not use the public read-only MCP for authoring.
         structural changes. Never approve or publish unless the approver explicitly asks. If no schema or component fits, use request_schema.
-        Role-scoped endpoints with fewer tools: /author/mcp, /approver/mcp, /developer/mcp, /admin/mcp.
+        Role-scoped endpoints with fewer tools: /author/mcp, /approver/mcp, /developer/mcp, /admin/mcp, /auditor/mcp.
         """);
 
     public static readonly McpEndpoint Author = new("author", "/author/mcp", Core.Role.Author,
@@ -53,10 +53,16 @@ public sealed record McpEndpoint(string Key, string Path, Role? Role, string Foc
         Changes to review rules need a dry run and a second Admin's approval. Emergency tools are for incidents only and always audited.
         """);
 
-    public static readonly IReadOnlyList<McpEndpoint> Roles = [Author, Approver, Developer, Admin];
+    public static readonly McpEndpoint Auditor = new("auditor", "/auditor/mcp", Core.Role.Auditor,
+        """
+        You help an Auditor check what went live and why. Access is read-only: proof records (get_proof, list_proofs, verify_proof)
+        and the audit log. Answer from the records; say plainly when a record doesn't verify, and never suggest changing one.
+        """);
+
+    public static readonly IReadOnlyList<McpEndpoint> Roles = [Author, Approver, Developer, Admin, Auditor];
     public static readonly IReadOnlyList<McpEndpoint> Every = [All, .. Roles];
 
-    public static string Article(Role role) => role is Core.Role.Approver or Core.Role.Admin or Core.Role.Author ? "an" : "a";
+    public static string Article(Role role) => role is Core.Role.Approver or Core.Role.Admin or Core.Role.Author or Core.Role.Auditor ? "an" : "a";
 
     /// <summary>The endpoint a request path belongs to, or null when it is not an authenticated MCP path.</summary>
     public static McpEndpoint? ForPath(PathString path) =>

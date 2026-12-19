@@ -36,7 +36,7 @@ public sealed class Authenticator(IStore store, IClock clock, CmsOptions options
             var method = valid.Session.Method;
             return CallerFactory.Build(valid.User, g0, agent, null, method, valid.Session.StepUpAt,
                 siteAllowed: site => !strict.Contains(site) || MeetsStrict(method), sessionId: valid.Session.Id,
-                stepUpMethod: valid.Session.StepUpMethod ?? method);
+                stepUpMethod: valid.Session.StepUpMethod ?? method, now: clock.UtcNow);
         }
         await using var s = await store.OpenAsync(ct);
         var key = await s.Identity.GetApiKeyByPrefixAsync(prefix, ct);
@@ -58,7 +58,7 @@ public sealed class Authenticator(IStore store, IClock clock, CmsOptions options
         }
         return CallerFactory.Build(user, groups, agent, key.SiteId, service ? "service_key" : "api_key", null,
             stepUpExempt: !service && options.PersonalKeysSkipStepUp, isServiceKey: service,
-            siteAllowed: site => service || !strictSites.Contains(site));
+            siteAllowed: site => service || !strictSites.Contains(site), now: now);
     }
 
     /// <summary>passkey_or_sso sites accept passkeys and SSO, not email code + authenticator.</summary>

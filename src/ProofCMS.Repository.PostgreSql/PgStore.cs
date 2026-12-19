@@ -469,6 +469,7 @@ internal sealed class PgIdentity(Db db) : IIdentityRepository
     {
         Id = r.Str("id"), SiteId = r.StrN("site_id"), Name = r.Str("name"),
         Roles = r.Arr("roles").Select(Parse<Role>).ToArray(), MemberIds = r.Arr("member_ids"),
+        MemberUntil = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(r.Str("member_until")) ?? new(),
     };
 
     private static ApiKey MapKey(DbDataReader r) => new()
@@ -479,7 +480,9 @@ internal sealed class PgIdentity(Db db) : IIdentityRepository
     };
 
     private const string GroupSelect =
-        "SELECT g.*, COALESCE(ARRAY(SELECT m.user_id FROM group_member m WHERE m.group_id = g.id ORDER BY m.user_id), '{}') AS member_ids FROM user_group g";
+        "SELECT g.*, COALESCE(ARRAY(SELECT m.user_id FROM group_member m WHERE m.group_id = g.id ORDER BY m.user_id), '{}') AS member_ids, " +
+        "COALESCE((SELECT jsonb_object_agg(m.user_id, m.until) FROM group_member m WHERE m.group_id = g.id AND m.until IS NOT NULL), '{}'::jsonb)::text AS member_until " +
+        "FROM user_group g";
 
     public Task<User?> GetUserAsync(string id, CancellationToken ct = default) =>
         db.FirstAsync("SELECT * FROM app_user WHERE id=@id", new { id }, MapUser, ct);
@@ -519,7 +522,8 @@ internal sealed class PgIdentity(Db db) : IIdentityRepository
     {
         await db.ExecAsync("DELETE FROM group_member WHERE group_id=@g", new { g = g.Id }, ct);
         if (g.MemberIds.Length > 0)
-            await db.ExecAsync("INSERT INTO group_member (group_id, user_id) SELECT @g, unnest(@u::text[])", new { g = g.Id, u = g.MemberIds }, ct);
+            await db.ExecAsync("INSERT INTO group_member (group_id, user_id, until) SELECT @g, u, (@until::jsonb ->> u)::timestamptz FROM unnest(@u::text[]) AS u",
+                new { g = g.Id, u = g.MemberIds, until = System.Text.Json.JsonSerializer.Serialize(g.MemberUntil) }, ct);
     }
 
     public Task<ApiKey?> GetApiKeyByPrefixAsync(string prefix, CancellationToken ct = default) =>

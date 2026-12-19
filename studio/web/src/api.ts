@@ -1,7 +1,7 @@
 export type Me = {
   user: { id: string; email: string; name: string };
   globalRoles: string[];
-  sites: Array<{ site: string; name: string; roles: string[] }>;
+  sites: Array<{ site: string; name: string; roles: string[]; until?: string | null }>;
   usage?: { used: number; allowance: number; percent: number; warn: boolean; blocked: boolean; resetsOn: string };
   aiReady?: boolean;
 };

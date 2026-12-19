@@ -40,6 +40,8 @@ public static class RolePermissions
                             Permission.ViewAudit],
         [Role.Admin] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EmergencyPublishActions, Permission.CreateSections,
                         Permission.ManageIdentity, Permission.ManageSites, Permission.ViewAudit, Permission.ReadFormSubmissions, Permission.ReadProof],
+        // Read-only: proof records and the whole audit log of the site. Never drafts, never a change.
+        [Role.Auditor] = [Permission.ReadPublished, Permission.ViewAudit, Permission.ReadProof],
     };
 
     public static bool Grants(Role role, Permission p) => Matrix[role].Contains(p);
@@ -75,6 +77,8 @@ public sealed class CallerContext
     public bool StepUpExempt { get; init; }
     /// <summary>Service keys are for CI, the Worker and the delivery API: no admin or step-up actions.</summary>
     public bool IsServiceKey { get; init; }
+    /// <summary>site id → when this person's access to the site ends, where every group giving it has an end date.</summary>
+    public IReadOnlyDictionary<string, DateTimeOffset> SiteAccessUntil { get; init; } = new Dictionary<string, DateTimeOffset>();
 
     public IReadOnlySet<Role> RolesFor(string siteId)
     {
@@ -103,7 +107,7 @@ public sealed class CallerContext
         {
             UserId = UserId, Email = Email, Name = Name, Agent = Agent, GlobalRoles = GlobalRoles, SiteRoles = map,
             RestrictedToSiteId = RestrictedToSiteId, AuthMethod = AuthMethod, StepUpAt = StepUpAt, StepUpMethod = StepUpMethod, SessionId = SessionId,
-            StepUpExempt = StepUpExempt, IsServiceKey = IsServiceKey,
+            StepUpExempt = StepUpExempt, IsServiceKey = IsServiceKey, SiteAccessUntil = SiteAccessUntil,
         };
     }
 
@@ -202,20 +206,27 @@ public static class CallerFactory
     /// <summary>Builds a caller from a user and their groups.</summary>
     public static CallerContext Build(User user, IEnumerable<Group> groups, string? agent, string? restrictedToSiteId = null,
         string authMethod = "unknown", DateTimeOffset? stepUpAt = null, bool stepUpExempt = false, bool isServiceKey = false,
-        Func<string, bool>? siteAllowed = null, string? sessionId = null, string? stepUpMethod = null)
+        Func<string, bool>? siteAllowed = null, string? sessionId = null, string? stepUpMethod = null, DateTimeOffset? now = null)
     {
         var global = new HashSet<Role>();
         var perSite = new Dictionary<string, HashSet<Role>>();
+        var until = new Dictionary<string, DateTimeOffset>();
+        var open = new HashSet<string>();
         foreach (var g in groups)
         {
+            var ends = g.MemberUntil.TryGetValue(user.Id, out var u) ? u : (DateTimeOffset?)null;
+            if (ends is { } e && now is { } t && t >= e) continue; // this membership has ended
             if (g.SiteId is null) global.UnionWith(g.Roles);
             else if (siteAllowed is not null && !siteAllowed(g.SiteId)) continue; // site sign-in policy not met
             else
             {
                 if (!perSite.TryGetValue(g.SiteId, out var set)) perSite[g.SiteId] = set = [];
                 set.UnionWith(g.Roles);
+                if (ends is { } end) until[g.SiteId] = until.TryGetValue(g.SiteId, out var other) && other > end ? other : end;
+                else open.Add(g.SiteId);
             }
         }
+        foreach (var site in open) until.Remove(site);
         return new CallerContext
         {
             UserId = user.Id, Email = user.Email, Name = user.Name, Agent = agent,
@@ -223,6 +234,7 @@ public static class CallerFactory
             SiteRoles = perSite.ToDictionary(k => k.Key, v => (IReadOnlySet<Role>)v.Value),
             RestrictedToSiteId = restrictedToSiteId,
             AuthMethod = authMethod, StepUpAt = stepUpAt, StepUpMethod = stepUpAt is null ? null : stepUpMethod, StepUpExempt = stepUpExempt, IsServiceKey = isServiceKey,
+            SiteAccessUntil = until,
             SessionId = sessionId,
         };
     }

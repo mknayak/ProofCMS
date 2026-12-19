@@ -211,7 +211,8 @@ public sealed class Snapshot
 
 // ---------- Identity ----------
 
-public enum Role { Visitor, Author, Approver, Developer, Admin }
+/// <summary>Auditor: read-only per site. Proof records, trust numbers and the audit log; no drafts, no changes.</summary>
+public enum Role { Visitor, Author, Approver, Developer, Admin, Auditor }
 
 public sealed class User
 {
@@ -236,7 +237,14 @@ public sealed class Group
     public string Name { get; set; } = "";
     public Role[] Roles { get; set; } = [];
     public string[] MemberIds { get; set; } = [];
-    public Group Clone() => (Group)MemberwiseClone();
+    /// <summary>Members whose access through this group ends at a set time (user id → when), e.g. an outside auditor.</summary>
+    public Dictionary<string, DateTimeOffset> MemberUntil { get; set; } = new();
+    public Group Clone()
+    {
+        var c = (Group)MemberwiseClone();
+        c.MemberUntil = new Dictionary<string, DateTimeOffset>(MemberUntil);
+        return c;
+    }
 }
 
 public enum ApiKeyKind { Personal, Service }
