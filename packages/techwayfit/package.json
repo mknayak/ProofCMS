@@ -1,0 +1,21 @@
+{
+  "name": "techwayfit",
+  "version": "1.0.0",
+  "description": "TechWayFit's developer lessons on top of the blog package: quizzes that test a post, prompts for lessons and quizzes, and a theme layer that shows reading time and a link to the post's quiz.",
+  "requires": {
+    "features": [
+      "schemas",
+      "prompts",
+      "site-themes"
+    ],
+    "packages": {
+      "blog": "1.0.0"
+    }
+  },
+  "schemas": [
+    "Quiz"
+  ],
+  "theme": {
+    "extends": "blog"
+  }
+}

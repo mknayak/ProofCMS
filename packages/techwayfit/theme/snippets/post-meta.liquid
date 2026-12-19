@@ -1,0 +1,14 @@
+{%- comment -%} Under a post's title: author, date, reading time, category and tags (the blog package's, with reading time). {%- endcomment -%}
+{%- assign author = fields.author.name | str -%}
+{%- assign date = fields.date | str -%}
+{%- assign category = fields.category | str -%}
+{%- assign minutes = fields.reading_time | plus: 0 -%}
+{%- if author or date or category or minutes > 0 or fields.tags -%}
+<div class="blog-meta">
+{%- if author %}<span class="blog-meta-author">By {{ author }}</span>{% endif -%}
+{%- if date %}<time datetime="{{ date }}">{{ date | date: "%B %-d, %Y" }}</time>{% endif -%}
+{%- if minutes > 0 %}<span class="twf-reading-time">{{ minutes }} min read</span>{% endif -%}
+{%- if category %}<span class="blog-meta-category">{{ category }}</span>{% endif -%}
+{%- if fields.tags.size > 0 %}<ul class="blog-tags">{% for tag in fields.tags %}{% assign t = tag | str %}{% if t %}<li>{{ t }}</li>{% endif %}{% endfor %}</ul>{% endif -%}
+</div>
+{% endif -%}

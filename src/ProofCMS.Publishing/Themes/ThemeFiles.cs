@@ -57,7 +57,19 @@ public static partial class ThemeFiles
     /// Checks a theme's files: allowed paths and types, sizes, a theme.json with a name, a parent that exists,
     /// every template parses, and the required templates exist (in the theme or its parent).
     /// </summary>
-    /// <param name="resolveParent">Finds the theme named in <c>extends</c>; uploads may extend built-in themes.</param>
+    /// <param name="resolveParent">Finds the theme named in <c>extends</c>; uploads may extend built-in themes and the site's own themes.</param>
+    /// <summary>The name and extends in a theme's theme.json, or nulls when it is missing or not valid JSON (Check reports that).</summary>
+    public static (string? Name, string? Extends) Manifest(IReadOnlyDictionary<string, string> files)
+    {
+        if (!files.TryGetValue("theme.json", out var json)) return (null, null);
+        try
+        {
+            var manifest = JsonNode.Parse(json) as JsonObject;
+            return (manifest?["name"]?.ToString(), manifest?["extends"]?.ToString() is { Length: > 0 } e ? e : null);
+        }
+        catch (JsonException) { return (null, null); }
+    }
+
     public static ThemeCheck Check(IReadOnlyDictionary<string, string> files, Func<string, Theme?> resolveParent)
     {
         var problems = new List<string>();
@@ -128,8 +140,10 @@ public static partial class ThemeFiles
         }
 
         Theme? parent = null;
-        if (extends is not null && (parent = resolveParent(extends)) is null)
-            problems.Add($"theme.json extends '{extends}', which is not a theme here. Built-in themes: {string.Join(", ", ThemeLibrary.Names)}.");
+        if (extends is not null && extends == name) problems.Add("theme.json: a theme can't extend itself.");
+        else if (extends is not null && (parent = resolveParent(extends)) is null)
+            problems.Add($"theme.json extends '{extends}', which is not a theme here. Built-in themes: {string.Join(", ", ThemeLibrary.Names)}; " +
+                         "a theme may also extend one of the site's own themes.");
 
         foreach (var required in new[] { "layout.liquid", "block.liquid", "components/_generic.liquid" })
             if (!files.ContainsKey(required) && parent?.Source(required) is null)

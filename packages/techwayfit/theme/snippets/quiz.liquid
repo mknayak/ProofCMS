@@ -1,0 +1,28 @@
+{%- comment -%}
+A quiz page's questions as a form. Each question lists its options as radio buttons; quiz.js marks the answers, shows the
+explanations and the score when the reader checks. Without JavaScript the questions still read as a list.
+{%- endcomment -%}
+{%- assign list = questions | objects -%}
+{%- if list.size > 0 -%}
+<form class="twf-quiz" data-quiz>
+{%- for q in list -%}
+{%- assign n = forloop.index -%}
+{%- assign text = q.question | str -%}
+<fieldset class="twf-question" data-correct="{{ q.correct_index | plus: 0 }}">
+<legend><span class="twf-question-number">{{ n }}.</span> {{ text }}</legend>
+{%- for option in q.options -%}
+{%- assign label = option | str -%}
+{%- if label %}<label class="twf-option"><input type="radio" name="q{{ n }}" value="{{ forloop.index0 }}"> {{ label }}</label>{% endif -%}
+{%- endfor -%}
+{%- assign why = q.explanation | str -%}
+{%- if why %}<p class="twf-explanation" hidden>{{ why }}</p>{% endif -%}
+</fieldset>
+{%- endfor %}
+<div class="twf-quiz-actions"><button type="submit">Check my answers</button><button type="reset">Start again</button></div>
+<p class="twf-score" role="status" aria-live="polite"></p>
+</form>
+{% endif -%}
+{%- assign back = post.url | str -%}
+{%- if back -%}
+<p class="twf-quiz-back"><a href="{{ back }}">Back to {{ post.title | str | default: 'the post' }}</a></p>
+{% endif -%}

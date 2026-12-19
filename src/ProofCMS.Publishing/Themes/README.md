@@ -12,7 +12,8 @@ the site gets `default`.
 A site can also have its own themes, stored in the database (`site_theme`) and managed with the `manage_themes` tool
 (Developer or Admin): `validate`, `upload` (each upload with new files is a new, unchangeable version), `preview` (a
 signed link that renders one page with a version) and `activate` (sets `{ "theme": { "name", "version" } }` and
-republishes the site). A site theme may extend a built-in theme. `SiteThemes.ForSiteAsync` picks a site's theme;
+republishes the site). A site theme may extend a built-in theme or another of the site's own themes, which it follows at that
+theme's latest version (up to four site themes deep), so a package's theme layer can build on a required package's layer. `SiteThemes.ForSiteAsync` picks a site's theme;
 `ThemeFiles.Check` holds the rules an upload must pass.
 
 ## Files

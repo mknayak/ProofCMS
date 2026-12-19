@@ -7,6 +7,7 @@ site by name. A package is data only (JSON, Liquid and Markdown), never code.
 | --- | --- | --- |
 | [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
 | [blog](blog/) | 1.0.0 | BlogPost, BlogIndex, Series, Author and the body blocks CodeBlock, Table, Callout, Takeaways, Figure and Diagram, with a theme layer and three prompts. Needs starter. |
+| [techwayfit](techwayfit/) | 1.0.0 | Quiz pages, lesson and quiz prompts, and a theme layer on the blog theme that shows reading time and each post's quiz. Needs blog. |
 
 ## Format
 
@@ -15,7 +16,7 @@ my-package/
   package.json            name, version, description, requires { features, packages }, schemas [keys in install order], theme { extends }
   schemas/{Key}.json      { "name", "kind": "page" | "content" | "component" | "media", "schema": { ...JSON Schema... } }
   prompts/{key}.md        optional front matter (title, roles, starter, sort), then the prompt text
-  theme/...               a theme layer, stored as the site theme named after the package
+  theme/...               a theme layer, stored as the site theme named after the package; it may extend a required package's layer
   README.md               notes for people
 ```
 
