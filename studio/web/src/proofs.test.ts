@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backedBy, confirmedWith, howApproved, readOnlyUntil, signedExport, willRecord, type ProofSummary } from "./proofs";
+import { auditWho, backedBy, confirmedWith, howApproved, readOnlyUntil, signedExport, willRecord, type ProofSummary } from "./proofs";
 
 const base: ProofSummary = { id: "prf_1", record: "PR-0042", seq: 42, kind: "published", title: "RAG", summary: "", recordedAt: "2026-12-19T10:00:00Z", rebuilt: false };
 
@@ -37,4 +37,13 @@ test("the signed export carries the exact signed text", () => {
     integrity: { hash: "h", keyId: "k", algorithm: "ES256", signature: "s", verified: true } }));
   assert.equal(out.body, "{\"a\":1}");
   assert.equal(out.key_id, "k");
+});
+
+test("audit log names the AI client only when one did the work", () => {
+  const row = { id: 1, at: "2026-12-01T00:00:00Z", userId: "u1", userName: "Manas", action: "edit", outcome: "ok", flagged: false };
+  assert.equal(auditWho({ ...row, agent: "Studio" }), "Manas");
+  assert.equal(auditWho({ ...row, agent: null }), "Manas");
+  assert.equal(auditWho({ ...row, agent: "claude-desktop" }), "Manas via claude-desktop");
+  assert.equal(auditWho({ ...row, userName: "ProofCMS", agent: "scheduler" }), "ProofCMS");
+  assert.equal(auditWho({ ...row, userName: null, agent: "Studio" }), "u1");
 });
