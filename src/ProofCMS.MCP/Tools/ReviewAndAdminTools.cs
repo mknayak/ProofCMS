@@ -440,3 +440,16 @@ public sealed class ChangeSetTools(IHttpContextAccessor http, IStore store, CmsC
             _ => throw new McpException("action must be create, list, get, approve, send_back or withdraw."),
         };
 }
+
+/// <summary>Studio's Media and Forms screens. Only on /mcp; the role endpoints are at their tool budget.</summary>
+[McpServerToolType, ToolProfile]
+public sealed class LibraryTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [ShownOn]
+    [McpServerTool(Name = "media_library", ReadOnly = true), Description("Every image and file on a site: where it's used on live pages, whether it's live, and whether its alt text is written (images without alt text are flagged). Upload with upload_media.")]
+    public Task<string> MediaLibrary(string site) => Read(c => new ProofCMS.Services.Library.MediaLibrary(ctx).ExecuteAsync(c, site));
+
+    [ShownOn]
+    [McpServerTool(Name = "forms_overview", ReadOnly = true), Description("Every form on a site (shared Form items, and Form blocks on pages), whether it's live, and for Approvers and Admins how many answers came in over the last 7 days and in all (counting is recorded in the audit log). Read the answers with list_form_submissions.")]
+    public Task<string> FormsOverview(string site) => Read(c => new ProofCMS.Services.Library.FormsOverview(ctx).ExecuteAsync(c, site));
+}
