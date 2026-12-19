@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultTab, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
@@ -49,4 +49,18 @@ test("shared content opens on its fields, and Submit shows only when it can be s
   assert.ok(!t.main.includes("preview"));
   assert.ok(!t.more.includes("submit"));
   assert.ok(t.more.includes("preview"));
+});
+
+test("each role lands on its own Home", () => {
+  assert.equal(homeFor(["author"]), "author");
+  assert.equal(homeFor(["approver"]), "approver");
+  assert.equal(homeFor(["author", "approver"]), "author");
+  assert.equal(homeFor(["admin", "author", "approver"]), "admin");
+  assert.equal(homeFor(["auditor"]), "none");
+});
+
+test("the greeting uses the first name", () => {
+  assert.equal(firstName("Manas Kumar Nayak", "m@x.com"), "Manas");
+  assert.equal(firstName("", "dana@audit.example"), "dana");
+  assert.equal(firstName(null, null), "there");
 });

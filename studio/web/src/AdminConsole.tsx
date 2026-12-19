@@ -9,7 +9,7 @@ import { problems as workflowProblems, workflowOf, type Workflow } from "./workf
  * Insights: return rates, spot-check disagreement, tokens and alerts.
  */
 
-type Tab = "reviews" | "rules" | "standards" | "insights";
+export type Tab = "reviews" | "rules" | "standards" | "insights";
 type Msg = { text: string; tone?: "ok" | "error"; stepUp?: string } | null;
 
 const read = <T = any,>(tool: string, site: string, q: Record<string, string | number | undefined> = {}) => {
@@ -48,8 +48,9 @@ const fmt = (n?: number | null) => n == null ? "–" : n >= 1_000_000 ? `${+(n /
 const pct = (n?: number | null) => n == null ? "–" : `${Math.round(n * 100)}%`;
 const when = (s?: string | null) => s ? new Date(s).toLocaleString() : "";
 
-export function AdminConsole({ site, meId, onOpenPage }: { site: string; meId: string; onOpenPage: (itemId: string, name: string) => void }) {
-  const [tab, setTab] = useState<Tab>("reviews");
+export function AdminConsole({ site, meId, start, onOpenPage }: { site: string; meId: string; start?: Tab; onOpenPage: (itemId: string, name: string) => void }) {
+  const [tab, setTab] = useState<Tab>(start ?? "reviews");
+  useEffect(() => { if (start) setTab(start); }, [start]);
   const [openRun, setOpenRun] = useState<string | null>(null);
   return (
     <div className="admin-console">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type ContentList, type ContentRow, type ContentStatus } from "./api";
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -21,10 +21,12 @@ const CHIP: Record<string, string> = { live: "live", edits: "livedraft", draft: 
 
 type WorkRow = { id: string; title: string; url?: string | null; path: string; schema?: string | null; status: string; label: string; meta: string; note?: string };
 
-export function ContentHome({ site, work, tick, aiReady, onOpen, onChat, onNew }: {
-  site: string; work: any; tick: number; aiReady: boolean; onOpen: (id: string, name: string) => void; onChat: () => void; onNew?: () => void;
+export function ContentHome({ site, work, tick, aiReady, search, top, extra, onOpen, onChat, onNew }: {
+  site: string; work: any; tick: number; aiReady: boolean; search?: { q: string; n: number } | null; top?: ReactNode; extra?: ReactNode;
+  onOpen: (id: string, name: string) => void; onChat: () => void; onNew?: () => void;
 }) {
   const [tab, setTab] = useState<HomeTab>(() => (readStore("studio.home") as HomeTab) || "mine");
+  useEffect(() => { if (search) setTab("all"); }, [search]);
   const [overview, setOverview] = useState<ContentList | null>(null);
   useEffect(() => { writeStore("studio.home", tab); }, [tab]);
   // One small call for the tab count and the filter options (every page type, editor and section on the site).
@@ -39,6 +41,7 @@ export function ContentHome({ site, work, tick, aiReady, onOpen, onChat, onNew }
 
   return (
     <div className="home">
+      {top}
       <div className="home-head">
         <div className="tabs3 home-tabs" role="tablist" aria-label="Pages">
           <button role="tab" aria-selected={tab === "mine"} className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>
@@ -53,14 +56,14 @@ export function ContentHome({ site, work, tick, aiReady, onOpen, onChat, onNew }
         {onNew && <button className="btn pri" onClick={onNew}>New page</button>}
       </div>
       {tab === "mine"
-        ? <MyWork groups={groups} others={others} onOpen={onOpen} onAll={() => setTab("all")} />
-        : <AllContent site={site} tick={tick} overview={overview} onOpen={onOpen} />}
+        ? <MyWork groups={groups} others={others} extra={extra} onOpen={onOpen} onAll={() => setTab("all")} />
+        : <AllContent site={site} tick={tick} overview={overview} search={search} onOpen={onOpen} />}
     </div>
   );
 }
 
-function MyWork({ groups, others, onOpen, onAll }: {
-  groups: Array<[string, string, WorkRow[]]>; others: number | null; onOpen: (id: string, name: string) => void; onAll: () => void;
+function MyWork({ groups, others, extra, onOpen, onAll }: {
+  groups: Array<[string, string, WorkRow[]]>; others: number | null; extra?: ReactNode; onOpen: (id: string, name: string) => void; onAll: () => void;
 }) {
   const any = groups.some(([, , rows]) => rows.length > 0);
   return (
@@ -72,6 +75,7 @@ function MyWork({ groups, others, onOpen, onAll }: {
           {rows.map((r) => <PageRow key={r.id + r.status} row={r} onOpen={onOpen} />)}
         </section>
       ))}
+      {extra}
       {others !== null && others > 0 && (
         <div className="home-card">
           <span>Only pages that need something from you show here. The other {others} {others === 1 ? "is" : "are"} in All content.</span>
@@ -82,8 +86,8 @@ function MyWork({ groups, others, onOpen, onAll }: {
   );
 }
 
-function AllContent({ site, tick, overview, onOpen }: {
-  site: string; tick: number; overview: ContentList | null; onOpen: (id: string, name: string) => void;
+function AllContent({ site, tick, overview, search, onOpen }: {
+  site: string; tick: number; overview: ContentList | null; search?: { q: string; n: number } | null; onOpen: (id: string, name: string) => void;
 }) {
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [q, setQ] = useState("");
@@ -96,6 +100,7 @@ function AllContent({ site, tick, overview, onOpen }: {
   const seq = useRef(0);
   useEffect(() => { writeStore("studio.allView", view); }, [view]);
   useEffect(() => { setF(NO_FILTERS); setQ(""); }, [site]);
+  useEffect(() => { if (search) setQ(search.q); }, [search]);
   // The search box waits for a pause in typing; the other filters apply at once.
   useEffect(() => { const t = setTimeout(() => setF((x) => (x.q === q.trim() ? x : { ...x, q: q.trim() })), 250); return () => clearTimeout(t); }, [q]);
 
