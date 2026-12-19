@@ -4,6 +4,8 @@ import {
 } from "./api";
 import { AdminConsole, type Tab as AdminTab } from "./AdminConsole";
 import { AdminOverview, AgentDone, ApproverHome, AuthorHero, lastVisit } from "./Home";
+import { ChangeEverywhere, ChangeSetReview, useChangeSets } from "./ChangeSets";
+import { inSets } from "./changeSets";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { quickChanges } from "./quickChanges";
@@ -85,9 +87,10 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const auditorOnly = isAuditorOnly(roles);
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" ? area : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
   const [reviewPick, setReviewPick] = useState<string | null>(null);
+  const [setPick, setSetPick] = useState<string | null>(null);
   const [adminStart, setAdminStart] = useState<AdminTab | undefined>(undefined);
   const [homeSearch, setHomeSearch] = useState<{ q: string; n: number } | null>(null);
   const homeKind = homeFor(roles);
@@ -136,8 +139,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   useEffect(() => {
     if (auditorOnly) { if (!["proof", "trust", "audit"].includes(area)) setArea("proof"); return; }
     if ((area === "reviews" && !canApprove) || ((area === "admin" || area === "audit") && !isSiteAdmin) || (area === "proof" && !canReadProof)
-      || (area === "trust" && !canApprove)) setArea("home");
-  }, [canApprove, isSiteAdmin, canReadProof, auditorOnly, area]);
+      || (area === "trust" && !canApprove) || (area === "change" && !canCreate)) setArea("home");
+  }, [canApprove, isSiteAdmin, canReadProof, canCreate, auditorOnly, area]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
   const refreshWork = useCallback(() => {
@@ -348,8 +351,9 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       {!site ? (
         <div className="center">No sites are available to your account. Ask an administrator for access.</div>
       ) : mode === "author" && home && homeKind === "approver" ? (
-        <ApproverHome queue={work?.queue ?? []} spots={work?.spots ?? null}
-          onReview={(id) => { setReviewPick(id); setArea("reviews"); }} onSpotChecks={() => setArea("reviews")} />
+        <ApproverHome site={site} tick={treeTick} queue={work?.queue ?? []} spots={work?.spots ?? null}
+          onReview={(id) => { setSetPick(null); setReviewPick(id); setArea("reviews"); }} onReviewSet={(id) => { setSetPick(id); setArea("reviews"); }}
+          onSpotChecks={() => setArea("reviews")} />
       ) : mode === "author" && home ? (
         <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} search={homeSearch} onOpen={(id, name) => open(id, { label: name })}
           onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined}
@@ -359,7 +363,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                 onRules={() => { setAdminStart("rules"); setArea("admin"); }} onAgents={() => { setAdminStart("agents"); setArea("admin"); }} />
             : <AuthorHero name={firstName(me.user.name, me.user.email)} aiReady={aiReady}
                 onAsk={(text) => { setArea("pages"); setPane("chat"); void send(text); }} onSearch={(q) => setHomeSearch({ q, n: Date.now() })}
-                onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />}
+                onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => setShowNew(true) : undefined}
+                onChangeEverywhere={canCreate ? () => setArea("change") : undefined} />}
           extra={canReadProof && since ? <AgentDone site={site} since={since} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} /> : null} />
       ) : mode === "author" ? (
         <>
@@ -401,12 +406,14 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
       ) : mode === "trust" ? (
         <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />
+      ) : mode === "change" ? (
+        <ChangeEverywhere site={site} onDone={() => afterChange()} onOpen={(id, name) => open(id, { label: name })} />
       ) : mode === "audit" ? (
         <AuditLogView site={site} auditor={auditorOnly} until={siteUntil} />
       ) : mode === "admin" ? (
         <AdminConsole site={site} meId={me.user.id} start={adminStart} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (
-        <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} pick={reviewPick} onAct={act}
+        <Approver site={site} tick={treeTick} queue={work?.queue ?? []} spots={work?.spots ?? null} pick={reviewPick} pickSet={setPick} canDecide={canApprove} onAct={act}
           onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
           onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
@@ -457,10 +464,11 @@ function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, wo
 }) {
   const w = work?.work;
   const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  const shown: Area = area === "change" ? "home" : area; // "Change something everywhere" opens from Home
   return (
     <nav className="side" aria-label="Studio">
       {items.map((m) => (
-        <button key={m.area} className={area === m.area ? "on" : ""} aria-current={area === m.area ? "page" : undefined} onClick={() => onArea(m.area)}>
+        <button key={m.area} className={shown === m.area ? "on" : ""} aria-current={shown === m.area ? "page" : undefined} onClick={() => onArea(m.area)}>
           <span className="grow">{m.label}</span>
           {m.count ? <em className="cnt">{m.count}</em> : null}
         </button>
@@ -1090,15 +1098,21 @@ function ConfirmButton({ label, confirm, onYes, primary, danger }: { label: stri
 // Approver: a review screen, not a conversation.
 // ------------------------------------------------------------------------------------------------------------------
 
-function Approver({ site, queue, spots, pick, onAct, onDone, onAskAi }: {
-  site: string; queue: QueueEntry[]; spots: any | null; pick?: string | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>;
-  onDone: (message: string) => void; onAskAi?: (item: string) => void;
+function Approver({ site, tick, queue: all, spots, pick, pickSet, canDecide, onAct, onDone, onAskAi }: {
+  site: string; tick: number; queue: QueueEntry[]; spots: any | null; pick?: string | null; pickSet?: string | null; canDecide: boolean;
+  onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onDone: (message: string) => void; onAskAi?: (item: string) => void;
 }) {
+  // A change set is reviewed as one entry; its items don't show one by one.
+  const { sets, reload: reloadSets } = useChangeSets(site, tick);
+  const queue = useMemo(() => { const hidden = inSets(sets); return all.filter((q) => !hidden.has(q.version.id)); }, [all, sets]);
   const [sel, setSel] = useState<string | null>(pick ?? null);
-  useEffect(() => { if (pick) setSel(pick); }, [pick]);
+  const [selSet, setSelSet] = useState<string | null>(pickSet ?? null);
+  useEffect(() => { if (pick) { setSel(pick); setSelSet(null); } }, [pick]);
+  useEffect(() => { if (pickSet) setSelSet(pickSet); }, [pickSet]);
   const [review, setReview] = useState<any>(null);
   const [err, setErr] = useState("");
-  const current = queue.find((q) => q.item.id === sel) ?? queue[0];
+  const openSet = sets.find((x) => x.id === selSet) ?? (queue.length === 0 ? sets[0] : undefined);
+  const current = openSet ? undefined : queue.find((q) => q.item.id === sel) ?? queue[0];
 
   useEffect(() => {
     setReview(null);
@@ -1120,11 +1134,17 @@ function Approver({ site, queue, spots, pick, onAct, onDone, onAskAi }: {
   return (
     <div className="appr">
       <section className="pane">
-        <div className="ph"><h2>Review queue</h2><span className="sp" /><span className="badge b-review">{queue.length} waiting</span></div>
+        <div className="ph"><h2>Review queue</h2><span className="sp" /><span className="badge b-review">{queue.length + sets.length} waiting</span></div>
         <div className="scrolly">
-          {queue.length === 0 && <p className="note">Nothing waiting. AI agents approve routine changes; only what needs a person lands here.</p>}
+          {queue.length === 0 && sets.length === 0 && <p className="note">Nothing waiting. AI agents approve routine changes; only what needs a person lands here.</p>}
+          {sets.map((x) => (
+            <button key={x.id} className={`node cs-node ${openSet?.id === x.id ? "on" : ""}`} onClick={() => setSelSet(x.id)}>
+              <span>{x.title}<span className="r">Change set · {x.items.length} items · from {x.createdByName ?? x.createdBy}</span></span>
+              <span className="badge risk-medium">set</span>
+            </button>
+          ))}
           {queue.map((q) => (
-            <button key={q.version.id} className={`node ${current?.version.id === q.version.id ? "on" : ""}`} onClick={() => setSel(q.item.id)}>
+            <button key={q.version.id} className={`node ${current?.version.id === q.version.id ? "on" : ""}`} onClick={() => { setSelSet(null); setSel(q.item.id); }}>
               <span>{q.item.name}<span className="r">{q.item.url ?? q.item.path} · v{q.version.versionNo} · {Math.round(q.ageHours)}h</span>
                 <span className="r why-r">{q.className ? `${q.className} · ` : ""}{q.requiredApprovals > 1 ? `${q.approvals} of ${q.requiredApprovals} approvals` : q.whyHere ? shortWhy(q.whyHere) : ""}</span></span>
               <span className={`badge risk-${q.risk}`}>{q.risk}</span>
@@ -1135,7 +1155,8 @@ function Approver({ site, queue, spots, pick, onAct, onDone, onAskAi }: {
       </section>
       <section className="pane">
         <div className="scrolly">
-          {!current ? <div className="empty">All caught up.</div> : (
+          {openSet ? <ChangeSetReview set={openSet} canDecide={canDecide} onDecided={(text) => { setSelSet(null); reloadSets(); onDone(text); }} />
+          : !current ? <div className="empty">All caught up.</div> : (
             <div className="rev">
               <h3>{current.item.name}</h3>
               <div className="meta">{current.item.url ?? current.item.path} · v{current.version.versionNo} · sent by {current.submittedByName ?? current.submittedBy} {Math.round(current.ageHours)}h ago

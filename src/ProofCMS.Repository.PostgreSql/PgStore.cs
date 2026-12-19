@@ -47,6 +47,7 @@ internal sealed class PgStoreSession : IStoreSession
         FormSubmissions = new PgFormSubmissions(db);
         Themes = new PgSiteThemes(db);
         Packages = new PgSitePackages(db);
+        ChangeSets = new PgChangeSets(db);
         Proofs = new PgProofs(db);
     }
 
@@ -74,6 +75,7 @@ internal sealed class PgStoreSession : IStoreSession
     public ISiteThemeRepository Themes { get; }
     public ISitePackageRepository Packages { get; }
     public IProofRepository Proofs { get; }
+    public IChangeSetRepository ChangeSets { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -1243,4 +1245,43 @@ internal sealed class PgProofs(Db db) : IProofRepository
     public Task AddKeyAsync(ProofKey k, CancellationToken ct = default) => db.ExecAsync(
         "INSERT INTO proof_key (id, public_key, private_key_protected, created_at, retired_at) VALUES (@id, @pub, @priv, @at, @ret)",
         new { id = k.Id, pub = k.PublicKey, priv = k.PrivateKeyProtected, at = k.CreatedAt, ret = k.RetiredAt }, ct);
+}
+
+internal sealed class PgChangeSets(Db db) : IChangeSetRepository
+{
+    private static ContentChangeSet Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Title = r.Str("title"), Find = r.Str("find"), Replace = r.Str("replace"), Note = r.StrN("note"),
+        Status = Parse<ChangeSetStatus>(r.Str("status")), ItemIds = r.Arr("item_ids"), VersionIds = r.Arr("version_ids"), Changes = r.Str("changes"),
+        LeftOut = r.Str("left_out"), CreatedBy = r.Str("created_by"), Agent = r.StrN("agent"), CreatedAt = r.Dto("created_at"),
+        DecidedBy = r.StrN("decided_by"), DecidedAt = r.DtoN("decided_at"), DecisionNote = r.StrN("decision_note"), PublishJobId = r.StrN("publish_job_id"),
+    };
+
+    public Task<ContentChangeSet?> GetAsync(string id, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM change_set WHERE id=@id", new { id }, Map, ct);
+
+    public Task<ContentChangeSet?> GetPendingForVersionAsync(string versionId, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM change_set WHERE version_ids @> ARRAY[@v]::text[] AND status='pending' LIMIT 1", new { v = versionId }, Map, ct);
+
+    public Task<ContentChangeSet?> GetForVersionAsync(string versionId, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM change_set WHERE version_ids @> ARRAY[@v]::text[] ORDER BY created_at DESC LIMIT 1", new { v = versionId }, Map, ct);
+
+    public async Task<IReadOnlyList<ContentChangeSet>> ListAsync(string siteId, ChangeSetStatus? status, int take, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM change_set WHERE site_id=@s AND (@st::text IS NULL OR status=@st) ORDER BY created_at DESC LIMIT @take",
+            new { s = siteId, st = status is null ? null : Snake(status.Value), take }, Map, ct);
+
+    public Task AddAsync(ContentChangeSet x, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO change_set (id, site_id, title, find, replace, note, status, item_ids, version_ids, changes, left_out, created_by, agent, created_at)
+        VALUES (@id, @site_id, @title, @find, @replace, @note, @status, @item_ids, @version_ids, @changes::jsonb, @left_out::jsonb, @created_by, @agent, @created_at)
+        """,
+        new
+        {
+            id = x.Id, site_id = x.SiteId, title = x.Title, find = x.Find, replace = x.Replace, note = x.Note, status = Snake(x.Status), item_ids = x.ItemIds,
+            version_ids = x.VersionIds, changes = x.Changes, left_out = x.LeftOut, created_by = x.CreatedBy, agent = x.Agent, created_at = x.CreatedAt,
+        }, ct);
+
+    public Task UpdateAsync(ContentChangeSet x, CancellationToken ct = default) => db.ExecAsync(
+        "UPDATE change_set SET status=@status, decided_by=@decided_by, decided_at=@decided_at, decision_note=@decision_note, publish_job_id=@publish_job_id WHERE id=@id",
+        new { id = x.Id, status = Snake(x.Status), decided_by = x.DecidedBy, decided_at = x.DecidedAt, decision_note = x.DecisionNote, publish_job_id = x.PublishJobId }, ct);
 }

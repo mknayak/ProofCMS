@@ -319,7 +319,7 @@ internal static class ProofAssembler
         if (kind == ProofRecorder.RolledBack) summary = $"Rolled back to this version. First: {summary.ToLowerInvariant()}";
         if (rebuilt) summary += " (rebuilt after the fact from stored history)";
 
-        return new JsonObject
+        var content = new JsonObject
         {
             ["kind"] = kind,
             ["summary"] = summary,
@@ -348,6 +348,14 @@ internal static class ProofAssembler
             ["review"] = review,
             ["decision"] = decision,
         };
+        // Sent as part of a change set: the record says so, so a reader knows the other pages went live with it.
+        if (await s.ChangeSets.GetForVersionAsync(version.Id, ct) is { } set)
+            content["change_set"] = new JsonObject
+            {
+                ["id"] = set.Id, ["title"] = set.Title, ["find"] = set.Find, ["replace"] = set.Replace, ["items"] = set.VersionIds.Length,
+                ["publish_job_id"] = set.PublishJobId,
+            };
+        return content;
     }
 
     /// <summary>The brief as stored, without the computed IsEmpty flag that older versions saved with it.</summary>

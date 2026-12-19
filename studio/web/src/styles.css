@@ -593,3 +593,22 @@ a { color: inherit; }
 .model-card p { margin: 0; }
 .model-head { display: flex; gap: 10px; align-items: center; }
 .ac-table td small { display: block; color: var(--mute); font-size: 12px; }
+.change-everywhere h1 { margin: 0 0 6px; font-size: 28px; font-stretch: 108%; }
+.ce-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
+.ce-form label:not(.check) { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; flex: 1 1 220px; }
+.ce-form input:not([type=checkbox]) { min-height: 42px; font-size: 16px; }
+.ce-list { display: flex; flex-direction: column; }
+.ce-row { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding: 10px 0; }
+.ce-row.locked { opacity: .65; }
+.ce-diff { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.ce-diff del { color: var(--err); }
+.ce-diff ins { color: var(--ok); text-decoration: none; font-weight: 600; }
+.ce-why { max-width: 520px; }
+.ce-send { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ce-send input { flex: 1 1 280px; }
+.warn-text { color: var(--warn); }
+.ok-card { border: 1px solid var(--ok); }
+.why-box { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-left: 4px solid var(--red); background: var(--soft); margin: 8px 0; }
+.why-box small { font-weight: 700; letter-spacing: .05em; color: var(--mute); }
+.cs-changes li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.node.cs-node { border-left: 3px solid var(--red); }

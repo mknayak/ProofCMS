@@ -764,3 +764,36 @@ public sealed class ReviewAlert
     public DateTimeOffset? DismissedAt { get; set; }
     public ReviewAlert Clone() => (ReviewAlert)MemberwiseClone();
 }
+
+// ---------- Change sets: one change made in many places, reviewed and published as one ----------
+
+public enum ChangeSetStatus { Pending, Published, SentBack, Withdrawn }
+
+/// <summary>
+/// "Change something everywhere": the same text change in many items, sent for approval together. Its versions can only be approved,
+/// sent back or withdrawn as a set, and publish in one job when the last approval is in.
+/// </summary>
+public sealed class ContentChangeSet
+{
+    public string Id { get; set; } = Ids.New("cs");
+    public string SiteId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Find { get; set; } = "";
+    public string Replace { get; set; } = "";
+    public string? Note { get; set; }
+    public ChangeSetStatus Status { get; set; } = ChangeSetStatus.Pending;
+    public string[] ItemIds { get; set; } = [];
+    public string[] VersionIds { get; set; } = [];
+    /// <summary>Each place changed, as JSON: [{ item_id, path, name, where, before, after }]. What the approver reads.</summary>
+    public string Changes { get; set; } = "[]";
+    /// <summary>Places the author left out on purpose, as JSON: [{ item_id, path, name, why }].</summary>
+    public string LeftOut { get; set; } = "[]";
+    public string CreatedBy { get; set; } = "";
+    public string? Agent { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+    public string? DecisionNote { get; set; }
+    public string? PublishJobId { get; set; }
+    public ContentChangeSet Clone() => (ContentChangeSet)MemberwiseClone();
+}

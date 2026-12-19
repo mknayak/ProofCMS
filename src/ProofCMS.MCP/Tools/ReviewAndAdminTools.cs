@@ -412,3 +412,31 @@ public sealed class SiteAdminViewTools(IHttpContextAccessor http, IStore store, 
     [McpServerTool(Name = "ai_agents", ReadOnly = true), Description("The AI clients that changed content on a site this month (from the audit log), how many changes and people, when last seen and what they may do; plus ProofCMS's review agent and publisher. Site Admins only.")]
     public Task<string> AiAgents(string site) => Read(c => new ProofCMS.Services.Admin.AiAgents(ctx).ExecuteAsync(c, site));
 }
+
+/// <summary>"Change something everywhere": find text on every page and shared item, then send the change as one change set that a person approves or
+/// sends back as a whole and that publishes in one job. Only on /mcp, which Studio uses; the role endpoints are at their tool budget.</summary>
+[McpServerToolType, ToolProfile]
+public sealed class ChangeSetTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [ShownOn]
+    [McpServerTool(Name = "find_everywhere", ReadOnly = true), Description("Finds exact text (a name, price or link text) in every page and shared item on a site, and shows each place with the text before and after it would change to replace. Status per place: ready, draft (unsent edits there would go with the change) or in_review (waiting for approval, can't change now). Where the new text starts with the old (a rename that adds words), places already changed are skipped. Then send the places to keep with change_set action=create.")]
+    public Task<string> FindEverywhere(string site, string find, string replace, bool match_case = true) =>
+        Read(c => new ProofCMS.Services.ChangeSets.FindEverywhere(ctx).ExecuteAsync(c, site, find, replace, match_case));
+
+    [ShownOn]
+    [McpServerTool(Name = "change_set"), Description("Change sets: one text change in many items, approved, sent back or withdrawn as a whole, and published in one job. action=create (site, find, replace, items: the item ids to change, title, note, left_out: item id → why it stays) changes the drafts and sends them to a person (never published by AI on its own) | list (site, status: pending, published, sent_back, withdrawn, all) | get (id) | approve (id, note; publishes the set once every item has the approvals its rules need; asks for a passkey) | send_back (id, note required) | withdraw (id; the author). A version in a pending set can't be approved, sent back or withdrawn on its own.")]
+    public Task<string> ChangeSet(string action, string? site = null, string? id = null, string? find = null, string? replace = null, string[]? items = null,
+        string? title = null, string? note = null, Dictionary<string, string>? left_out = null, string? status = null, bool match_case = true, bool dry_run = false,
+        string? idempotency_key = null) =>
+        action switch
+        {
+            "list" => Read(c => new ProofCMS.Services.ChangeSets.ChangeSetQueries(ctx).ListAsync(c, site ?? throw new McpException("site is required."), status)),
+            "get" => Read(c => new ProofCMS.Services.ChangeSets.ChangeSetQueries(ctx).GetAsync(c, id ?? throw new McpException("id is required."))),
+            "create" => Write("change_set", dry_run, idempotency_key, (c, o) => new ProofCMS.Services.ChangeSets.CreateChangeSet(ctx).ExecuteAsync(c,
+                new ProofCMS.Services.ChangeSets.ChangeSetInput(site ?? throw new McpException("site is required."), find ?? throw new McpException("find is required."),
+                    replace ?? throw new McpException("replace is required."), items ?? [], title, note, left_out, match_case), o)),
+            "approve" or "send_back" or "withdraw" => Write("change_set", dry_run, idempotency_key, (c, o) =>
+                new ProofCMS.Services.ChangeSets.DecideChangeSet(ctx).ExecuteAsync(c, id ?? throw new McpException("id is required."), action, note, o)),
+            _ => throw new McpException("action must be create, list, get, approve, send_back or withdraw."),
+        };
+}
