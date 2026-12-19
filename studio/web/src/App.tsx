@@ -4,7 +4,8 @@ import {
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
 import { ContentHome } from "./ContentHome";
-import { EditPanel } from "./schema-form/EditPanel";
+import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
+import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
@@ -747,9 +748,13 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   </>;
   const pick = (t: CanvasTab) => { setTab(t); setMoreOpen(false); };
   const picked = pointers.find((p) => p.key.startsWith("block:"));
+  const pickedBlock = detail && selectedBlock ? findBlock(detail.fields, selectedBlock) : null;
   const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
   const pagePreview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload}
     ask={picked ? <AskBar key={picked.key} label={picked.label} canEdit={isAuthor} onFields={() => pick("edit")}
+        chips={pickedBlock && !pickedBlock.block.ref ? quickChanges(pickedBlock.block.type, pickedBlock.block.inline) : []}
+        editor={pickedBlock && item ? <BlockEditor site={item.site} itemId={item.id} zone={pickedBlock.zone} index={pickedBlock.index} block={pickedBlock.block}
+          readOnly={!isAuthor || latest?.state === "in_review"} onReload={onChanged} onOpen={onOpen} startOpen /> : null}
         onAsk={onAsk && ((text) => { setAsked({ label: picked.label, text }); onAsk(text); })} />
       : asked ? <p className="askbar-sent small">You asked about {asked.label}: “{asked.text}”. The change goes to the draft and shows here when it's done. The chat has the details.</p>
       : null} />;
@@ -846,8 +851,11 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
  * the block as context, so the agent edits that block in the draft; the preview reloads when it's done. Without AI,
  * or for anyone who'd rather type, "Edit its fields" opens the form.
  */
-function AskBar({ label, canEdit, onAsk, onFields }: { label: string; canEdit: boolean; onAsk?: (text: string) => void; onFields: () => void }) {
+function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
+  label: string; canEdit: boolean; chips: string[]; editor: React.ReactNode; onAsk?: (text: string) => void; onFields: () => void;
+}) {
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState(!onAsk);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || !onAsk) return;
@@ -857,15 +865,20 @@ function AskBar({ label, canEdit, onAsk, onFields }: { label: string; canEdit: b
   return (
     <div className="askbar" role="region" aria-label="Change this block">
       <div className="askbar-head"><span className="askbar-what">{label}</span>
-        {canEdit && <button className="btn ghost sm" onClick={onFields}>Edit its fields</button>}</div>
+        {canEdit && editor && <button className="btn ghost sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "Close the form" : "Edit it myself"}</button>}
+        {canEdit && <button className="btn ghost sm" onClick={onFields}>All fields</button>}</div>
       {!canEdit ? <p className="small muted">Changing pages needs the author role on this site.</p>
         : onAsk ? (
-          <form className="row" onSubmit={submit}>
-            <input value={text} onChange={(e) => setText(e.target.value)} aria-label="What should change in this block"
-              placeholder="What should change here? For example: make the heading shorter" />
-            <button className="btn pri" disabled={!text.trim()}>Ask</button>
-          </form>
-        ) : <p className="small muted">AI isn't set up on this site, so change it in its fields.</p>}
+          <>
+            {chips.length > 0 && <div className="qr">{chips.map((c) => <button key={c} type="button" className="chip" onClick={() => onAsk(c)}>{c}</button>)}</div>}
+            <form className="row" onSubmit={submit}>
+              <input value={text} onChange={(e) => setText(e.target.value)} aria-label="What should change in this block"
+                placeholder="Or say what should change here" />
+              <button className="btn pri" disabled={!text.trim()}>Ask</button>
+            </form>
+          </>
+        ) : <p className="small muted">AI isn't set up on this site, so change it in the form below.</p>}
+      {canEdit && editing && editor}
     </div>
   );
 }
