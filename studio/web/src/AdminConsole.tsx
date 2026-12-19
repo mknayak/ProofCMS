@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { attempt, read, write, type Msg } from "./admin";
+import { AgentsView, AlwaysOn, Note, PeopleView, ReviewModelView } from "./AdminViews";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { problems as workflowProblems, workflowOf, type Workflow } from "./workflowRules";
 
@@ -9,36 +11,7 @@ import { problems as workflowProblems, workflowOf, type Workflow } from "./workf
  * Insights: return rates, spot-check disagreement, tokens and alerts.
  */
 
-export type Tab = "reviews" | "rules" | "standards" | "insights";
-type Msg = { text: string; tone?: "ok" | "error"; stepUp?: string } | null;
-
-const read = <T = any,>(tool: string, site: string, q: Record<string, string | number | undefined> = {}) => {
-  const p = new URLSearchParams({ site });
-  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
-  return api<T>(`/api/review-admin/${tool}?${p}`);
-};
-const write = (tool: string, site: string, args: Record<string, unknown>) => api(`/api/review-admin/${tool}`, { method: "POST", body: { site, args } });
-
-async function attempt(fn: () => Promise<any>, setMsg: (m: Msg) => void): Promise<any> {
-  try {
-    const r = await fn();
-    setMsg({ text: r?.summary ?? "Done.", tone: "ok" });
-    return r;
-  } catch (e) {
-    const m = (e as Error).message;
-    if (/StepUpRequired/.test(m)) {
-      const cfg = await api<{ stepUpUrl: string }>("/api/auth-config").catch(() => null);
-      setMsg({ text: "Confirm it's you in ProofCMS, then try again.", tone: "error", stepUp: cfg?.stepUpUrl });
-    } else setMsg({ text: m, tone: "error" });
-    return null;
-  }
-}
-
-function Note({ msg }: { msg: Msg }) {
-  if (!msg) return null;
-  return <p className={`small ${msg.tone === "error" ? "error" : msg.tone === "ok" ? "ok" : "muted"}`}>{msg.text}{" "}
-    {msg.stepUp && <a href={`${msg.stepUp}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in ProofCMS</a>}</p>;
-}
+export type Tab = "rules" | "agents" | "users" | "model" | "reviews" | "standards" | "insights";
 
 const OUTCOME: Record<string, [string, string]> = {
   auto_approved: ["Published by AI Agent", "ok"], returned: ["Returned (by AI Agent)", "bad"],
@@ -49,13 +22,14 @@ const pct = (n?: number | null) => n == null ? "–" : `${Math.round(n * 100)}%`
 const when = (s?: string | null) => s ? new Date(s).toLocaleString() : "";
 
 export function AdminConsole({ site, meId, start, onOpenPage }: { site: string; meId: string; start?: Tab; onOpenPage: (itemId: string, name: string) => void }) {
-  const [tab, setTab] = useState<Tab>(start ?? "reviews");
+  const [tab, setTab] = useState<Tab>(start ?? "rules");
   useEffect(() => { if (start) setTab(start); }, [start]);
   const [openRun, setOpenRun] = useState<string | null>(null);
   return (
     <div className="admin-console">
       <nav className="ctabs" role="tablist">
-        {([["reviews", "Reviews"], ["rules", "Workflow rules"], ["standards", "Standards"], ["insights", "Insights"]] as Array<[Tab, string]>).map(([t, l]) => (
+        {([["rules", "Workflow rules"], ["agents", "AI agents"], ["users", "Users and roles"], ["model", "Review model"], ["reviews", "Reviews"],
+          ["standards", "Standards"], ["insights", "Insights"]] as Array<[Tab, string]>).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setOpenRun(null); }}>{l}</button>
         ))}
       </nav>
@@ -63,7 +37,10 @@ export function AdminConsole({ site, meId, start, onOpenPage }: { site: string; 
         {tab === "reviews" && (openRun
           ? <ReviewRecordView site={site} runId={openRun} onBack={() => setOpenRun(null)} onOpenPage={onOpenPage} />
           : <Reviews site={site} onOpen={setOpenRun} />)}
-        {tab === "rules" && <Configs site={site} kind="rules" meId={meId} />}
+        {tab === "rules" && <><Configs site={site} kind="rules" meId={meId} /><AlwaysOn site={site} /></>}
+        {tab === "agents" && <AgentsView site={site} />}
+        {tab === "users" && <PeopleView site={site} meId={meId} />}
+        {tab === "model" && <ReviewModelView site={site} />}
         {(tab === "rules" || tab === "standards") && <ExportButton site={site} />}
         {tab === "standards" && <Standards site={site} meId={meId} />}
         {tab === "insights" && <Insights site={site} onOpenRun={(id) => { setTab("reviews"); setOpenRun(id); }} />}

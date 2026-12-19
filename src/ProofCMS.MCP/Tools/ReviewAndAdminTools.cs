@@ -398,3 +398,17 @@ public sealed class PackageTools(IHttpContextAccessor http, IStore store, CmsCon
         };
     }
 }
+
+/// <summary>Studio's Admin area: people and roles, AI agents, for one site. Site Admins only (the services check). Only on /mcp, which Studio
+/// uses; the Admin endpoint is at its tool budget, and manage_users, manage_groups and audit_log cover the same ground there.</summary>
+[McpServerToolType, ToolProfile]
+public sealed class SiteAdminViewTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [ShownOn]
+    [McpServerTool(Name = "site_people", ReadOnly = true), Description("Everyone with a role on a site: name, email, roles (and the group that gives each, with any end date), how they sign in (passkey, authenticator app, or not set up yet), and the site's group for each role. Site Admins only. Change roles with manage_groups, invite with manage_users.")]
+    public Task<string> SitePeople(string site) => Read(c => new ProofCMS.Services.Admin.SitePeople(ctx).ExecuteAsync(c, site));
+
+    [ShownOn]
+    [McpServerTool(Name = "ai_agents", ReadOnly = true), Description("The AI clients that changed content on a site this month (from the audit log), how many changes and people, when last seen and what they may do; plus ProofCMS's review agent and publisher. Site Admins only.")]
+    public Task<string> AiAgents(string site) => Read(c => new ProofCMS.Services.Admin.AiAgents(ctx).ExecuteAsync(c, site));
+}

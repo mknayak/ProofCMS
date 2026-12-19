@@ -89,8 +89,9 @@ export function ApproverHome({ queue, spots, onReview, onSpotChecks }: {
 type Week = { onTheirOwn: number; sentBack: number; disagreeRate?: number | null; spotChecks: number };
 
 /** The admin's Home: the site's week in four numbers, each opening where it comes from. */
-export function AdminOverview({ site, siteName, waiting, onReviews, onProof, onAudit, onTrust, onRules }: {
+export function AdminOverview({ site, siteName, waiting, onReviews, onProof, onAudit, onTrust, onRules, onAgents }: {
   site: string; siteName: string; waiting: number; onReviews: () => void; onProof: () => void; onAudit: () => void; onTrust: () => void; onRules: () => void;
+  onAgents: () => void;
 }) {
   const [w, setW] = useState<Week | null>(null);
   useEffect(() => { setW(null); api<Week>(`/api/trust?site=${encodeURIComponent(site)}&days=7`).then(setW).catch(() => setW(null)); }, [site]);
@@ -108,6 +109,7 @@ export function AdminOverview({ site, siteName, waiting, onReviews, onProof, onA
       </div>
       <div className="actions">
         <button className="btn pri" onClick={onRules}>Workflow rules</button>
+        <button className="btn ghost" onClick={onAgents}>AI agents</button>
         <button className="btn ghost" onClick={onTrust}>Trust</button>
       </div>
     </section>

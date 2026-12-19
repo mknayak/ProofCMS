@@ -583,3 +583,13 @@ a { color: inherit; }
 .proof-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .proof-tools .export { display: inline-flex; gap: 6px; align-items: center; }
 .proof-tools select { min-height: 32px; padding: 4px 8px; }
+.always-on { margin-top: 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.always-on h4 { margin: 0 0 6px; }
+.always-on ul { margin: 0; padding-left: 18px; }
+.role-picks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.invite { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.invite input { flex: 1 1 180px; }
+.model-card { max-width: 720px; display: flex; flex-direction: column; gap: 8px; }
+.model-card p { margin: 0; }
+.model-head { display: flex; gap: 10px; align-items: center; }
+.ac-table td small { display: block; color: var(--mute); font-size: 12px; }
