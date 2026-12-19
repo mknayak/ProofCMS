@@ -20,4 +20,7 @@ builder.Services.AddSingleton(sp => new ProofCMS.Services.Webhooks.WebhookDispat
     sp.GetRequiredService<ProofCMS.Core.IClock>(), sp.GetRequiredService<ProofCMS.Services.Auth.ISecretProtector>(),
     sp.GetRequiredService<ProofCMS.Services.Webhooks.IWebhookSender>(), allowLocalWebhooks));
 builder.Services.AddHostedService<WebhookWorker>();
+// Proof records for versions that went live without one.
+builder.Services.AddSingleton<ProofCMS.Services.Proof.ProofBackfill>();
+builder.Services.AddHostedService<ProofBackfillWorker>();
 await builder.Build().RunAsync();
