@@ -246,6 +246,7 @@ internal sealed class PgVersions(Db db) : IVersionRepository
         FromState = r.StrN("from_state") is string f ? Parse<VersionState>(f) : null,
         ToState = Parse<VersionState>(r.Str("to_state")), ActorUserId = r.Str("actor_user_id"), Agent = r.StrN("agent"),
         Comment = r.StrN("comment"), At = r.Dto("at"),
+        AuthMethod = r.StrN("auth_method"), StepUpAt = r.DtoN("step_up_at"), StepUpMethod = r.StrN("step_up_method"),
     };
 
     public Task<ItemVersion?> GetAsync(string id, CancellationToken ct = default) =>
@@ -317,13 +318,14 @@ internal sealed class PgVersions(Db db) : IVersionRepository
 
     public Task AddEventAsync(VersionEvent e, CancellationToken ct = default) => db.ExecAsync(
         """
-        INSERT INTO version_event (id, version_id, from_state, to_state, actor_user_id, agent, comment, at)
-        VALUES (@id, @version_id, @from_state, @to_state, @actor_user_id, @agent, @comment, @at)
+        INSERT INTO version_event (id, version_id, from_state, to_state, actor_user_id, agent, comment, at, auth_method, step_up_at, step_up_method)
+        VALUES (@id, @version_id, @from_state, @to_state, @actor_user_id, @agent, @comment, @at, @auth_method, @step_up_at, @step_up_method)
         """,
         new
         {
             id = e.Id, version_id = e.VersionId, from_state = e.FromState is null ? null : Snake(e.FromState.Value), to_state = Snake(e.ToState),
             actor_user_id = e.ActorUserId, agent = e.Agent, comment = e.Comment, at = e.At,
+            auth_method = e.AuthMethod, step_up_at = e.StepUpAt, step_up_method = e.StepUpMethod,
         }, ct);
 
     public async Task<IReadOnlyList<VersionEvent>> ListEventsAsync(string versionId, CancellationToken ct = default) =>
@@ -537,7 +539,7 @@ internal sealed class PgPublishing(Db db) : IPublishRepository
 {
     private static PublishJob MapJob(DbDataReader r) => new()
     {
-        Id = r.Str("id"), SiteId = r.Str("site_id"), RequestedBy = r.Str("requested_by"), ItemIds = r.Arr("item_ids"),
+        Id = r.Str("id"), SiteId = r.Str("site_id"), RequestedBy = r.Str("requested_by"), ItemIds = r.Arr("item_ids"), VersionIds = r.Arr("version_ids"),
         FullRebuild = r.Bool("full_rebuild"), Status = Parse<PublishJobStatus>(r.Str("status")), SnapshotId = r.StrN("snapshot_id"),
         Error = r.StrN("error"), PagesWritten = r.Int("pages_written"), ObjectsReused = r.Int("objects_reused"),
         CreatedAt = r.Dto("created_at"), StartedAt = r.DtoN("started_at"), FinishedAt = r.DtoN("finished_at"),
@@ -545,14 +547,14 @@ internal sealed class PgPublishing(Db db) : IPublishRepository
 
     private static object Args(PublishJob j) => new
     {
-        id = j.Id, s = j.SiteId, by = j.RequestedBy, items = j.ItemIds, full = j.FullRebuild, st = Snake(j.Status), snap = j.SnapshotId,
+        id = j.Id, s = j.SiteId, by = j.RequestedBy, items = j.ItemIds, versions = j.VersionIds, full = j.FullRebuild, st = Snake(j.Status), snap = j.SnapshotId,
         err = j.Error, pw = j.PagesWritten, ru = j.ObjectsReused, at = j.CreatedAt, started = j.StartedAt, fin = j.FinishedAt,
     };
 
     public Task AddJobAsync(PublishJob j, CancellationToken ct = default) => db.ExecAsync(
         """
-        INSERT INTO publish_job (id, site_id, requested_by, item_ids, full_rebuild, status, snapshot_id, error, pages_written, objects_reused, created_at, started_at, finished_at)
-        VALUES (@id, @s, @by, @items, @full, @st, @snap, @err, @pw, @ru, @at, @started, @fin)
+        INSERT INTO publish_job (id, site_id, requested_by, item_ids, version_ids, full_rebuild, status, snapshot_id, error, pages_written, objects_reused, created_at, started_at, finished_at)
+        VALUES (@id, @s, @by, @items, @versions, @full, @st, @snap, @err, @pw, @ru, @at, @started, @fin)
         """, Args(j), ct);
 
     public Task UpdateJobAsync(PublishJob j, CancellationToken ct = default) => db.ExecAsync(
@@ -590,10 +592,10 @@ internal sealed class PgAudit(Db db) : IAuditRepository
 {
     public Task AddAsync(AuditEntry e, CancellationToken ct = default) => db.ExecAsync(
         """
-        INSERT INTO audit_log (at, user_id, agent, action, site_id, item_id, version_id, outcome, summary, diff, flagged)
-        VALUES (@at, @u, @agent, @action, @s, @i, @v, @o, @sum, @diff::jsonb, @f)
+        INSERT INTO audit_log (at, user_id, agent, action, site_id, item_id, version_id, outcome, summary, diff, flagged, auth_method)
+        VALUES (@at, @u, @agent, @action, @s, @i, @v, @o, @sum, @diff::jsonb, @f, @am)
         """,
-        new { at = e.At, u = e.UserId, agent = e.Agent, action = e.Action, s = e.SiteId, i = e.ItemId, v = e.VersionId, o = e.Outcome, sum = e.Summary, diff = e.Diff, f = e.Flagged }, ct);
+        new { at = e.At, u = e.UserId, agent = e.Agent, action = e.Action, s = e.SiteId, i = e.ItemId, v = e.VersionId, o = e.Outcome, sum = e.Summary, diff = e.Diff, f = e.Flagged, am = e.AuthMethod }, ct);
 
     public async Task<IReadOnlyList<AuditEntry>> QueryAsync(AuditQuery q, CancellationToken ct = default) =>
         await db.QueryAsync(
@@ -607,7 +609,7 @@ internal sealed class PgAudit(Db db) : IAuditRepository
             {
                 Id = r.Long("id"), At = r.Dto("at"), UserId = r.Str("user_id"), Agent = r.StrN("agent"), Action = r.Str("action"),
                 SiteId = r.StrN("site_id"), ItemId = r.StrN("item_id"), VersionId = r.StrN("version_id"), Outcome = r.Str("outcome"),
-                Summary = r.StrN("summary"), Diff = r.StrN("diff"), Flagged = r.Bool("flagged"),
+                Summary = r.StrN("summary"), Diff = r.StrN("diff"), Flagged = r.Bool("flagged"), AuthMethod = r.StrN("auth_method"),
             }, ct);
 }
 
@@ -789,20 +791,21 @@ internal sealed class PgAuth(Db db) : IAuthRepository
     private static AuthSession MapSession(DbDataReader r) => new()
     {
         Id = r.Str("id"), UserId = r.Str("user_id"), SecretHash = r.Str("secret_hash"), Method = r.Str("method"), CreatedAt = r.Dto("created_at"),
-        ExpiresAt = r.Dto("expires_at"), StepUpAt = r.DtoN("step_up_at"), RevokedAt = r.DtoN("revoked_at"), UserAgent = r.StrN("user_agent"),
+        ExpiresAt = r.Dto("expires_at"), StepUpAt = r.DtoN("step_up_at"), StepUpMethod = r.StrN("step_up_method"), RevokedAt = r.DtoN("revoked_at"), UserAgent = r.StrN("user_agent"),
     };
     public Task AddSessionAsync(AuthSession x, CancellationToken ct = default) => db.ExecAsync(
         """
-        INSERT INTO auth_session (id, user_id, secret_hash, method, created_at, expires_at, step_up_at, revoked_at, user_agent)
-        VALUES (@id, @u, @h, @m, @at, @exp, @su, @rev, @ua)
+        INSERT INTO auth_session (id, user_id, secret_hash, method, created_at, expires_at, step_up_at, step_up_method, revoked_at, user_agent)
+        VALUES (@id, @u, @h, @m, @at, @exp, @su, @sum, @rev, @ua)
         """,
-        new { id = x.Id, u = x.UserId, h = x.SecretHash, m = x.Method, at = x.CreatedAt, exp = x.ExpiresAt, su = x.StepUpAt, rev = x.RevokedAt, ua = x.UserAgent }, ct);
+        new { id = x.Id, u = x.UserId, h = x.SecretHash, m = x.Method, at = x.CreatedAt, exp = x.ExpiresAt, su = x.StepUpAt, sum = x.StepUpMethod, rev = x.RevokedAt, ua = x.UserAgent }, ct);
     public Task<AuthSession?> GetSessionAsync(string id, CancellationToken ct = default) =>
         db.FirstAsync("SELECT * FROM auth_session WHERE id=@id", new { id }, MapSession, ct);
     public Task<AuthSession?> GetSessionBySecretAsync(string secretHash, CancellationToken ct = default) =>
         db.FirstAsync("SELECT * FROM auth_session WHERE secret_hash=@h", new { h = secretHash }, MapSession, ct);
     public Task UpdateSessionAsync(AuthSession x, CancellationToken ct = default) => db.ExecAsync(
-        "UPDATE auth_session SET step_up_at=@su, revoked_at=@rev, expires_at=@exp WHERE id=@id", new { id = x.Id, su = x.StepUpAt, rev = x.RevokedAt, exp = x.ExpiresAt }, ct);
+        "UPDATE auth_session SET step_up_at=@su, step_up_method=@sum, revoked_at=@rev, expires_at=@exp WHERE id=@id",
+        new { id = x.Id, su = x.StepUpAt, sum = x.StepUpMethod, rev = x.RevokedAt, exp = x.ExpiresAt }, ct);
     public async Task RevokeUserAsync(string userId, DateTimeOffset at, CancellationToken ct = default)
     {
         await db.ExecAsync("UPDATE auth_session SET revoked_at=@at WHERE user_id=@u AND revoked_at IS NULL", new { u = userId, at }, ct);

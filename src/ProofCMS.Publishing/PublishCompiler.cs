@@ -26,7 +26,7 @@ public sealed class PublishCompiler(IStore store, IPublishTarget target, IClock 
         var sw = Stopwatch.StartNew();
         var job = new PublishJob
         {
-            SiteId = request.SiteId, RequestedBy = request.RequestedBy, ItemIds = request.ItemIds.Distinct().ToArray(),
+            SiteId = request.SiteId, RequestedBy = request.RequestedBy, ItemIds = request.ItemIds.Distinct().ToArray(), VersionIds = request.VersionIds.Distinct().ToArray(),
             FullRebuild = request.FullRebuild, Status = PublishJobStatus.Running, CreatedAt = clock.UtcNow, StartedAt = clock.UtcNow,
         };
         try

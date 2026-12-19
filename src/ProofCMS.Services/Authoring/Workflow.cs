@@ -52,7 +52,7 @@ public sealed class SubmitForApproval(CmsContext ctx)
             throw CmsException.Invalid("AI review scores the draft against its brief, and the brief is incomplete.",
                 "Ask the author what this is for, save it with set_brief (purpose, key points, audience, call to action, sources), then submit again.", missing);
 
-        var evt = VersionWorkflow.Apply(version, review ? WorkflowAction.StartReview : WorkflowAction.Submit, caller.UserId, caller.Agent, input.Note, ctx.Clock.UtcNow);
+        var evt = VersionWorkflow.Apply(version, review ? WorkflowAction.StartReview : WorkflowAction.Submit, caller.UserId, caller.Agent, input.Note, ctx.Clock.UtcNow).By(caller);
         version.SubmittedBy = caller.UserId;
         version.SubmitNote = input.Note;
         version.PublishAt = input.PublishAt?.ToUniversalTime();
@@ -81,7 +81,7 @@ public sealed class WithdrawSubmission(CmsContext ctx)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var (item, version) = await Load.TargetAsync(s, caller, itemOrVersion, Permission.SubmitForApproval, i => i.LatestVersionId, ct, site);
-        var evt = VersionWorkflow.Apply(version, WorkflowAction.Withdraw, caller.UserId, caller.Agent, "withdrawn", ctx.Clock.UtcNow);
+        var evt = VersionWorkflow.Apply(version, WorkflowAction.Withdraw, caller.UserId, caller.Agent, "withdrawn", ctx.Clock.UtcNow).By(caller);
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);
         var summary = $"Withdrew v{version.VersionNo} of {item.Path}; it is a draft again.";

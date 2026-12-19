@@ -139,7 +139,8 @@ public sealed class Approve(CmsContext ctx)
             var count = before.Count + 1;
             var partial = version.State == VersionState.PendingApproval && count < required;
             var className = route?.Class.Name ?? "This page";
-            if (!opts.DryRun && !partial && (input.PublishNow || input.PublishAt is not null)) ctx.RequireStepUp(caller, "approve and publish");
+            // Approvers confirm with a passkey or authenticator code; the proof record keeps how and when.
+            if (!opts.DryRun) ctx.RequireStepUp(caller, !partial && (input.PublishNow || input.PublishAt is not null) ? "approve and publish" : "approve");
             var findings = await DraftChecks.RunAsync(ctx, s, caller, item, version, strict: true, ct);
             var blocking = findings.Where(f => f.Severity == Severity.Error).ToList();
             if (blocking.Count > 0)
@@ -148,7 +149,7 @@ public sealed class Approve(CmsContext ctx)
             if (partial)
             {
                 var note = $"Approval {count} of {required}" + (string.IsNullOrWhiteSpace(input.Comment) ? "" : $": {input.Comment!.Trim()}");
-                var co = VersionWorkflow.Apply(version, WorkflowAction.CoApprove, caller.UserId, caller.Agent, note, ctx.Clock.UtcNow);
+                var co = VersionWorkflow.Apply(version, WorkflowAction.CoApprove, caller.UserId, caller.Agent, note, ctx.Clock.UtcNow).By(caller);
                 await DraftChecks.RecordAsync(ctx, s, version, "approve", findings, ct);
                 await s.Versions.UpdateAsync(version, ct);
                 await s.Versions.AddEventAsync(co, ct);
@@ -162,7 +163,7 @@ public sealed class Approve(CmsContext ctx)
                 await s.CommitAsync(ct);
                 return new WriteResult<ApproveResult>(summary, false, new ApproveResult(Shape.Version(version), null, count, required));
             }
-            var evt = VersionWorkflow.Apply(version, WorkflowAction.Approve, caller.UserId, caller.Agent, input.Comment, ctx.Clock.UtcNow);
+            var evt = VersionWorkflow.Apply(version, WorkflowAction.Approve, caller.UserId, caller.Agent, input.Comment, ctx.Clock.UtcNow).By(caller);
             version.ApprovedBy = caller.UserId;
             await DraftChecks.RecordAsync(ctx, s, version, "approve", findings, ct);
             if (input.PublishAt is not null) version.PublishAt = input.PublishAt.Value.ToUniversalTime();
@@ -198,7 +199,7 @@ public sealed class Reject(CmsContext ctx)
         if (string.IsNullOrWhiteSpace(input.Reason)) throw CmsException.Invalid("A rejection needs a reason the author can act on.");
         await using var s = await ctx.Store.OpenAsync(ct);
         var (item, version) = await Load.TargetAsync(s, caller, input.Version, Permission.Approve, i => i.LatestVersionId, ct);
-        var evt = VersionWorkflow.Apply(version, WorkflowAction.Reject, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow);
+        var evt = VersionWorkflow.Apply(version, WorkflowAction.Reject, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow).By(caller);
         version.ApprovedBy = null;
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);
@@ -229,6 +230,7 @@ public sealed class Publish(CmsContext ctx)
         var sw = Stopwatch.StartNew();
         string siteId;
         var itemIds = new List<string>();
+        var versionIds = new List<string>();
         var labels = new List<string>();
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
@@ -249,6 +251,7 @@ public sealed class Publish(CmsContext ctx)
                     throw CmsException.Conflict($"v{version.VersionNo} of {item.Path} is not approved yet.", "Run approve first (approve can publish_now).");
                 await PublishFlow.MakeLiveAsync(ctx, s, caller, item, version, WorkflowAction.Publish, null, ct);
                 itemIds.Add(item.Id);
+                versionIds.Add(version.Id);
                 labels.Add($"{item.Path} v{version.VersionNo}");
             }
             siteId = site!;
@@ -258,7 +261,7 @@ public sealed class Publish(CmsContext ctx)
                     new PublishOutcome("dry run", "", "dry_run", null, 0, 0, 0, labels, null));
             await s.CommitAsync(ct);
         }
-        var job = await ctx.Publisher.PublishAsync(new PublishRequest(siteId, itemIds, false, caller.UserId), ct);
+        var job = await ctx.Publisher.PublishAsync(new PublishRequest(siteId, itemIds, false, caller.UserId) { VersionIds = versionIds }, ct);
         return new WriteResult<PublishOutcome>(PublishFlow.Describe(job, labels, sw), false, PublishFlow.Outcome(job, labels, sw));
     }
 
@@ -289,7 +292,7 @@ public sealed class Unpublish(CmsContext ctx)
                     "Remove it from those pages (and publish them) first; only an Admin can force this.");
             }
             var live = await s.Versions.GetAsync(item.LiveVersionId, ct) ?? throw CmsException.NotFound("Version", item.LiveVersionId);
-            var evt = VersionWorkflow.Apply(live, WorkflowAction.Unpublish, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow);
+            var evt = VersionWorkflow.Apply(live, WorkflowAction.Unpublish, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow).By(caller);
             live.UnpublishAt = null;
             await s.Versions.UpdateAsync(live, ct);
             await s.Versions.AddEventAsync(evt, ct);
@@ -316,6 +319,7 @@ public sealed class Rollback(CmsContext ctx)
         var sw = Stopwatch.StartNew();
         Item item;
         string label;
+        string targetId;
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
             item = await Load.ItemAsync(s, caller, input.Item, emergency ? Permission.EmergencyPublishActions : Permission.Publish, ct, input.Site);
@@ -336,12 +340,13 @@ public sealed class Rollback(CmsContext ctx)
             if (target.State != VersionState.Archived)
                 throw CmsException.Conflict($"v{target.VersionNo} is {VersionWorkflow.Describe(target.State)}; only archived versions can be rolled back to.");
             await PublishFlow.MakeLiveAsync(ctx, s, caller, item, target, WorkflowAction.Rollback, "rollback", ct);
+            targetId = target.Id;
             label = $"{item.Path} rolled back to v{target.VersionNo}";
             await Audit.WriteAsync(s, ctx, caller, "rollback", label, item.SiteId, item.Id, target.Id, flagged: emergency, ct: ct);
             if (opts.DryRun) return new WriteResult<PublishOutcome>($"Would roll back {item.Path} to v{target.VersionNo}.", true, new PublishOutcome("dry run", "", "dry_run", null, 0, 0, 0, [label], null));
             await s.CommitAsync(ct);
         }
-        var job = await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, caller.UserId), ct);
+        var job = await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, caller.UserId) { VersionIds = [targetId] }, ct);
         return new WriteResult<PublishOutcome>(PublishFlow.Describe(job, [label], sw), false, PublishFlow.Outcome(job, [label], sw));
     }
 }
@@ -370,12 +375,12 @@ internal static class PublishFlow
             var previous = await s.Versions.GetAsync(item.LiveVersionId, ct);
             if (previous is not null && previous.State == VersionState.Published)
             {
-                var pe = VersionWorkflow.Apply(previous, WorkflowAction.Replace, caller.UserId, caller.Agent, $"replaced by v{version.VersionNo}", now);
+                var pe = VersionWorkflow.Apply(previous, WorkflowAction.Replace, caller.UserId, caller.Agent, $"replaced by v{version.VersionNo}", now).By(caller);
                 await s.Versions.UpdateAsync(previous, ct);
                 await s.Versions.AddEventAsync(pe, ct);
             }
         }
-        var evt = VersionWorkflow.Apply(version, action, caller.UserId, caller.Agent, comment, now);
+        var evt = VersionWorkflow.Apply(version, action, caller.UserId, caller.Agent, comment, now).By(caller);
         version.PublishAt = null;
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);

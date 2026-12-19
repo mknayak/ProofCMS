@@ -119,6 +119,11 @@ public sealed class VersionEvent
     public string? Agent { get; set; }
     public string? Comment { get; set; }
     public DateTimeOffset At { get; set; }
+    /// <summary>How the actor signed in (passkey, totp, sso:…, api_key, system). Recorded for the proof record.</summary>
+    public string? AuthMethod { get; set; }
+    /// <summary>The actor's last passkey or authenticator check before this event, and which one it was.</summary>
+    public DateTimeOffset? StepUpAt { get; set; }
+    public string? StepUpMethod { get; set; }
 }
 
 public enum RefKind { Block, Link, Media }
@@ -180,6 +185,8 @@ public sealed class PublishJob
     public string SiteId { get; set; } = "";
     public string RequestedBy { get; set; } = "";
     public string[] ItemIds { get; set; } = [];
+    /// <summary>The versions this job made live (empty for rebuilds, unpublishes and republishes).</summary>
+    public string[] VersionIds { get; set; } = [];
     public bool FullRebuild { get; set; }
     public PublishJobStatus Status { get; set; } = PublishJobStatus.Queued;
     public string? SnapshotId { get; set; }
@@ -268,6 +275,8 @@ public sealed class AuditEntry
     /// <summary>Resulting diff as JSON. Never the prompt or conversation.</summary>
     public string? Diff { get; set; }
     public bool Flagged { get; set; }
+    /// <summary>How the caller signed in, when known.</summary>
+    public string? AuthMethod { get; set; }
 }
 
 public sealed record OutboxMessage(long Id, string Kind, string Payload, DateTimeOffset CreatedAt);
@@ -400,6 +409,8 @@ public sealed class AuthSession
     public DateTimeOffset ExpiresAt { get; set; }
     /// <summary>Last passkey or TOTP check; publish, rollback and admin tools need one within 15 minutes.</summary>
     public DateTimeOffset? StepUpAt { get; set; }
+    /// <summary>Which check <see cref="StepUpAt"/> was: passkey, totp, or the sign-in method for a fresh sign-in.</summary>
+    public string? StepUpMethod { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
     public string? UserAgent { get; set; }
     public AuthSession Clone() => (AuthSession)MemberwiseClone();

@@ -9,8 +9,9 @@ namespace ProofCMS.Workflow;
 public enum ReviewDimension { Intent, Brand, Policy, UI }
 
 /// <summary>One sub-check. Each must pass on its own: there is no averaging.</summary>
+/// <param name="Quote">For a claim that passed on a source: the words in that source that back it, checked by code to appear there.</param>
 public sealed record ReviewCheck(string Name, bool Passed, string Evidence, string? Source = null, string? Path = null, bool Deterministic = false,
-    string? Reasoning = null, string? ExplainedBy = null);
+    string? Reasoning = null, string? ExplainedBy = null, string? Quote = null);
 
 /// <summary>
 /// The result for one dimension. <see cref="Error"/> means the scorer could not run (no model key, timeout, unreadable reply):

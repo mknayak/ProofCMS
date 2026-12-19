@@ -252,7 +252,7 @@ public sealed class RerunReview(CmsContext ctx)
             throw CmsException.Conflict($"No AI review model is configured on the ProofCMS server ({none.Reason}), so a re-run would fail the same way.",
                 "Set PROOFCMS_REVIEW_API_KEY (or STUDIO_ANTHROPIC_API_KEY) in ProofCMS's .env, plus PROOFCMS_REVIEW_PROVIDER and PROOFCMS_REVIEW_MODEL " +
                 "for a provider other than Claude, and restart the mcp and worker containers.");
-        var evt = VersionWorkflow.Apply(version, WorkflowAction.StartReview, caller.UserId, caller.Agent, "AI review re-run", ctx.Clock.UtcNow);
+        var evt = VersionWorkflow.Apply(version, WorkflowAction.StartReview, caller.UserId, caller.Agent, "AI review re-run", ctx.Clock.UtcNow).By(caller);
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);
         var summary = $"Sent v{version.VersionNo} of {item.Path} back to AI review; get_review shows the result in a few seconds.";
