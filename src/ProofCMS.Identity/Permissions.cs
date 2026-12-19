@@ -33,7 +33,7 @@ public static class RolePermissions
     {
         [Role.Visitor] = [Permission.ReadPublished],
         [Role.Author] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EditContent, Permission.SubmitForApproval,
-                         Permission.RequestSchema, Permission.ViewAudit],
+                         Permission.RequestSchema, Permission.ViewAudit, Permission.ReadProof],
         [Role.Approver] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.Approve, Permission.Publish, Permission.ViewAudit,
                            Permission.ReadFormSubmissions, Permission.ReadProof],
         [Role.Developer] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.ManageSchemas, Permission.ManageComponents,

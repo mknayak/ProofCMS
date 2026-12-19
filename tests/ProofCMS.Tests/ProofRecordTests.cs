@@ -180,10 +180,15 @@ public class ProofRecordTests
     }
 
     [Fact]
-    public async Task Authors_cannot_read_proof_records()
+    public async Task Authors_read_proof_records_and_developers_cannot()
     {
         var (cms, author, _) = await SubmittedAsync();
-        var ex = await Assert.ThrowsAsync<CmsException>(() => new ListProofs(cms.Ctx).ExecuteAsync(author, "demo"));
-        Assert.Equal(ErrorCode.Forbidden, ex.Code);
+        Assert.NotEmpty((await new ListProofs(cms.Ctx).ExecuteAsync(author, "demo")).Records);
+
+        await new ProofCMS.Services.Admin.ManageUsers(cms.Ctx).InviteAsync(cms.Admin, "dev@demo.local", "Dev", WriteOptions.Default);
+        var developers = (await new ProofCMS.Services.Admin.ManageGroups(cms.Ctx).ListAsync(cms.Admin, "demo")).Single(g => g.Roles.SequenceEqual([Role.Developer]));
+        await new ProofCMS.Services.Admin.ManageGroups(cms.Ctx).UpdateAsync(cms.Admin, developers.Id, ["dev@demo.local"], null, null, WriteOptions.Default);
+        var dev = await cms.CallerAsync("dev@demo.local");
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<CmsException>(() => new ListProofs(cms.Ctx).ExecuteAsync(dev, "demo"))).Code);
     }
 }
