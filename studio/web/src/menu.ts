@@ -26,3 +26,21 @@ export function areaForPath(area: Area, path: string): Area {
   if (area === "shared" && path.startsWith("/web")) return "pages";
   return area;
 }
+
+/** The page workspace's tabs. A page opens on itself; the rest of today's canvas sits under More. */
+export type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
+
+export const TAB_LABELS: Record<CanvasTab, string> = {
+  preview: "Page", edit: "Fields", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
+  changes: "Changes", checks: "Checks", json: "JSON", history: "History",
+};
+
+export function workspaceTabs(kind: string, canSubmit: boolean): { main: CanvasTab[]; more: CanvasTab[] } {
+  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", "changes", "history", "checks"] : ["edit", "changes", "history", "checks"];
+  const more: CanvasTab[] = [...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "json", ...(kind === "page" ? [] : ["preview" as CanvasTab])];
+  return { main, more };
+}
+
+export function defaultTab(kind: string): CanvasTab {
+  return kind === "page" ? "preview" : "edit";
+}

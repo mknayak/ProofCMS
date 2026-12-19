@@ -108,10 +108,10 @@ function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDet
   );
 }
 
-export function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen }: {
-  site: string; itemId: string; zone: string; index: number; block: JObj; readOnly: boolean; onReload: () => void; onOpen?: (item: string) => void;
+export function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen, startOpen }: {
+  site: string; itemId: string; zone: string; index: number; block: JObj; readOnly: boolean; onReload: () => void; onOpen?: (item: string) => void; startOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!startOpen);
   const [schema, setSchema] = useState<JObj | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const original: JObj = block.inline ?? {};

@@ -4,11 +4,12 @@ import {
 } from "./api";
 import { AdminConsole } from "./AdminConsole";
 import { ContentHome } from "./ContentHome";
-import { EditPanel } from "./schema-form/EditPanel";
+import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
+import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, menuItems, workCount, type Area } from "./menu";
+import { areaForPath, defaultTab, menuItems, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -288,7 +289,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     }
   };
 
-  const point = (p: Pointer) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); if (aiReady) setPane("chat"); };
+  // A block picked on the page stays on the page (its ask bar is there); one picked from Zones and blocks goes to chat.
+  const point = (p: Pointer, stay?: boolean) => { setPointers((list) => [...list.filter((x) => x.key !== p.key && !x.key.startsWith("block:")), p]); if (aiReady && !stay) setPane("chat"); };
   const newChat = () => { void closeTask(); setChat([]); setSaved(null); setPointers((p) => p.filter((x) => x.key.startsWith("item:"))); };
   const startFresh = () => {
     const item = chatItemRef.current;
@@ -682,16 +684,17 @@ function Composer({ busy, hasTask, pointers, onSend, onDrop }: {
 // Canvas: proof. Preview (pickable), blocks, changes, checks, JSON, history, and one-click actions.
 // ------------------------------------------------------------------------------------------------------------------
 
-type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
 
 function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled, onChanged, onOpen }: {
   visible: boolean; detail: ItemDetail | null; error: string; openItem: string | null; roles: string[];
   taskChanges: { summary?: string; diff: DiffEntry[] } | null; pointers: Pointer[];
-  onPoint: (p: Pointer) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
+  onPoint: (p: Pointer, stay?: boolean) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
   onAsk?: (text: string) => void; onSettled: () => void; onChanged: () => void; onOpen?: (item: string) => void;
 }) {
-  // Authors land on the editor; everyone else on the preview.
-  const [tab, setTab] = useState<CanvasTab>(() => (roles.includes("author") || roles.includes("admin") ? "edit" : "preview"));
+  // A page opens on itself (the Page tab); shared content, which has no page of its own, opens on its fields.
+  const [tab, setTab] = useState<CanvasTab>("preview");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [asked, setAsked] = useState<{ label: string; text: string } | null>(null);
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
   const item = detail?.item;
   const latest = detail?.latest;
@@ -708,6 +711,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   }, [reviewing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDiff(null); }, [latest?.id, live?.id]);
+  useEffect(() => { if (item) { setTab(defaultTab(item.kind)); setMoreOpen(false); setAsked(null); } }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (tab !== "changes" || diff || !latest || !live || latest.id === live.id) return;
     api<any>(`/api/diff?from=${live.id}&to=${latest.id}`).then((d) => setDiff(d?.diff ?? d?.changes ?? (Array.isArray(d) ? d : []))).catch(() => setDiff([]));
@@ -716,8 +720,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const pointBlock = useCallback((blockId: string | null, include: string | null, text: string) => {
     if (!detail) return;
     const found = blockId ? findBlock(detail.fields, blockId) : null;
-    if (found) onPoint(blockPointer(detail, found.zone, found.index, found.block, text));
-    else if (include) onPoint({ key: `block:${include}`, label: `Shared item ${include}`, brief: `The shared item ${include}, included on ${detail.item.url ?? detail.item.path}. Changing it changes every page that uses it; ask before editing it in place.` });
+    if (found) onPoint(blockPointer(detail, found.zone, found.index, found.block, text), true);
+    else if (include) onPoint({ key: `block:${include}`, label: `Shared item ${include}`, brief: `The shared item ${include}, included on ${detail.item.url ?? detail.item.path}. Changing it changes every page that uses it; ask before editing it in place.` }, true);
   }, [detail, onPoint]);
 
   if (!openItem) return (
@@ -733,9 +737,27 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const state = latest?.state ?? "";
   const selectedBlock = pointers.find((p) => p.key.startsWith("block:"))?.key.slice(6);
   const canSubmit = isAuthor && (state === "draft" || state === "rejected");
-  const tabs: CanvasTab[] = ["preview", "edit", ...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "changes", "checks", "json", "history"];
+  const { main: tabs, more } = workspaceTabs(item?.kind ?? "page", canSubmit);
   const shown = tab === "submit" && !canSubmit ? "review" : tab;
+  const tabLabel = (t: CanvasTab) => TAB_LABELS[t];
+  const badge = (t: CanvasTab) => <>
+    {t === "review" && reviewDot(review, latest?.id)}
+    {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
+    {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
+    {t === "changes" && changes?.length ? <em className="cnt">{changes.length}</em> : null}
+  </>;
+  const pick = (t: CanvasTab) => { setTab(t); setMoreOpen(false); };
+  const picked = pointers.find((p) => p.key.startsWith("block:"));
+  const pickedBlock = detail && selectedBlock ? findBlock(detail.fields, selectedBlock) : null;
   const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
+  const pagePreview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload}
+    ask={picked ? <AskBar key={picked.key} label={picked.label} canEdit={isAuthor} onFields={() => pick("edit")}
+        chips={pickedBlock && !pickedBlock.block.ref ? quickChanges(pickedBlock.block.type, pickedBlock.block.inline) : []}
+        editor={pickedBlock && item ? <BlockEditor site={item.site} itemId={item.id} zone={pickedBlock.zone} index={pickedBlock.index} block={pickedBlock.block}
+          readOnly={!isAuthor || latest?.state === "in_review"} onReload={onChanged} onOpen={onOpen} startOpen /> : null}
+        onAsk={onAsk && ((text) => { setAsked({ label: picked.label, text }); onAsk(text); })} />
+      : asked ? <p className="askbar-sent small">You asked about {asked.label}: “{asked.text}”. The change goes to the draft and shows here when it's done. The chat has the details.</p>
+      : null} />;
 
   return (
     <section className={`pane canvas ${visible ? "show" : ""}`}>
@@ -748,19 +770,21 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       </div>
       <nav className="ctabs" role="tablist">
         {tabs.map((t) => (
-          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => setTab(t)}>
-            {{ preview: "Preview", edit: "Edit", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
-            {t === "review" && reviewDot(review, latest?.id)}
-            {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
-            {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
-            {t === "changes" && changes?.length ? <em className="cnt">{changes.length}</em> : null}
-          </button>
+          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>
         ))}
+        <button className={more.includes(shown) ? "on" : ""} aria-expanded={moreOpen} aria-controls="more-tabs" onClick={() => setMoreOpen(!moreOpen)}>
+          {more.includes(shown) ? tabLabel(shown) : "More"} {moreOpen ? "▴" : "▾"}
+        </button>
       </nav>
+      {moreOpen && (
+        <nav id="more-tabs" className="ctabs more-row" aria-label="More tabs">
+          {more.map((t) => <button key={t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>)}
+        </nav>
+      )}
       <div className="scrolly canvas-body">
         {error && <p className="pad error">{error} <button className="btn ghost" onClick={onReload}>Retry</button></p>}
         {!detail && !error && <p className="pad muted">Loading…</p>}
-        {detail && shown === "preview" && preview}
+        {detail && shown === "preview" && pagePreview}
         {detail && shown === "edit" && (item?.kind === "page"
           ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} onChanged={onChanged} onOpen={onOpen} />
           : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen} />)}
@@ -822,8 +846,45 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   );
 }
 
-function PickablePreview({ detail, selected, onPick, onReload }: {
-  detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void;
+/**
+ * The ask bar on the Page tab: shows which block was clicked and asks what should change. The words go to the chat with
+ * the block as context, so the agent edits that block in the draft; the preview reloads when it's done. Without AI,
+ * or for anyone who'd rather type, "Edit its fields" opens the form.
+ */
+function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
+  label: string; canEdit: boolean; chips: string[]; editor: React.ReactNode; onAsk?: (text: string) => void; onFields: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState(!onAsk);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || !onAsk) return;
+    onAsk(text.trim());
+    setText("");
+  };
+  return (
+    <div className="askbar" role="region" aria-label="Change this block">
+      <div className="askbar-head"><span className="askbar-what">{label}</span>
+        {canEdit && editor && <button className="btn ghost sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "Close the form" : "Edit it myself"}</button>}
+        {canEdit && <button className="btn ghost sm" onClick={onFields}>All fields</button>}</div>
+      {!canEdit ? <p className="small muted">Changing pages needs the author role on this site.</p>
+        : onAsk ? (
+          <>
+            {chips.length > 0 && <div className="qr">{chips.map((c) => <button key={c} type="button" className="chip" onClick={() => onAsk(c)}>{c}</button>)}</div>}
+            <form className="row" onSubmit={submit}>
+              <input value={text} onChange={(e) => setText(e.target.value)} aria-label="What should change in this block"
+                placeholder="Or say what should change here" />
+              <button className="btn pri" disabled={!text.trim()}>Ask</button>
+            </form>
+          </>
+        ) : <p className="small muted">AI isn't set up on this site, so change it in the form below.</p>}
+      {canEdit && editing && editor}
+    </div>
+  );
+}
+
+function PickablePreview({ detail, selected, onPick, onReload, ask }: {
+  detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void; ask?: React.ReactNode;
 }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const frame = useRef<HTMLIFrameElement>(null);
@@ -860,9 +921,11 @@ function PickablePreview({ detail, selected, onPick, onReload }: {
           <button className={device === "mobile" ? "on" : ""} onClick={() => setDevice("mobile")}>Mobile</button>
         </div>
         <button className="btn ghost" onClick={onReload}>Refresh</button>
-        {selected && <span className="meta">Pointing at block {selected}</span>}
+        {selected && !ask && <span className="meta">Pointing at block {selected}</span>}
+        {!selected && ask === null && <span className="meta">Click any part of the page to change it</span>}
         {expired && <span className="meta error">Link expired, refresh</span>}
       </div>
+      {ask}
       <div className="stage" ref={box}>
         <div className="frame" style={{ width: w * scale, height: 900 * scale }}>
           {/* Scripts on (the picker), but an opaque origin: the preview can't reach Studio's cookies or DOM. */}
