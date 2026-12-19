@@ -22,6 +22,8 @@ public enum Permission
     ViewAudit,
     /// <summary>Read and delete what visitors sent through published forms (personal data).</summary>
     ReadFormSubmissions,
+    /// <summary>Read, verify and export proof records.</summary>
+    ReadProof,
 }
 
 /// <summary>The permission matrix from the design: role → permissions, granted per site through groups.</summary>
@@ -33,11 +35,11 @@ public static class RolePermissions
         [Role.Author] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EditContent, Permission.SubmitForApproval,
                          Permission.RequestSchema, Permission.ViewAudit],
         [Role.Approver] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.Approve, Permission.Publish, Permission.ViewAudit,
-                           Permission.ReadFormSubmissions],
+                           Permission.ReadFormSubmissions, Permission.ReadProof],
         [Role.Developer] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.ManageSchemas, Permission.ManageComponents,
                             Permission.ViewAudit],
         [Role.Admin] = [Permission.ReadPublished, Permission.ReadDrafts, Permission.EmergencyPublishActions, Permission.CreateSections,
-                        Permission.ManageIdentity, Permission.ManageSites, Permission.ViewAudit, Permission.ReadFormSubmissions],
+                        Permission.ManageIdentity, Permission.ManageSites, Permission.ViewAudit, Permission.ReadFormSubmissions, Permission.ReadProof],
     };
 
     public static bool Grants(Role role, Permission p) => Matrix[role].Contains(p);
@@ -158,6 +160,7 @@ public sealed class CallerContext
         Permission.ManageSites => "manage sites",
         Permission.ViewAudit => "view the audit log",
         Permission.ReadFormSubmissions => "read form submissions",
+        Permission.ReadProof => "read proof records",
         _ => "read published content",
     };
 }

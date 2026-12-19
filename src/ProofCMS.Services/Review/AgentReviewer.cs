@@ -570,7 +570,11 @@ public sealed class AgentReviewer(CmsContext ctx)
             await Audit.WriteAsync(s, ctx, agent, "agent_review", summary, item.SiteId, item.Id, v.Id, ct: ct);
             await s.CommitAsync(ct);
         }
-        if (publishNow) await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, ReviewActors.AiAgentUserId) { VersionIds = [run.VersionId] }, ct);
+        if (publishNow)
+        {
+            var job = await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, ReviewActors.AiAgentUserId) { VersionIds = [run.VersionId] }, ct);
+            await Proof.ProofRecorder.RecordJobAsync(ctx, job, ct: ct);
+        }
         return new ReviewRunResult(run.Id, run.VersionId, run.Outcome, run.Reason, publishNow);
     }
 }

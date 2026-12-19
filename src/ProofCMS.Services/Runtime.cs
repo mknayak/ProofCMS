@@ -173,7 +173,10 @@ public sealed class ScheduledPublisher(CmsContext ctx)
             await s.CommitAsync(ct);
         }
         foreach (var (siteId, items) in bySite)
-            await ctx.Publisher.PublishAsync(new PublishRequest(siteId, items, false, "scheduler") { VersionIds = madeLive.GetValueOrDefault(siteId) ?? [] }, ct);
+        {
+            var job = await ctx.Publisher.PublishAsync(new PublishRequest(siteId, items, false, "scheduler") { VersionIds = madeLive.GetValueOrDefault(siteId) ?? [] }, ct);
+            await Proof.ProofRecorder.RecordJobAsync(ctx, job, ct: ct);
+        }
         return bySite.Sum(b => b.Value.Count);
     }
 }

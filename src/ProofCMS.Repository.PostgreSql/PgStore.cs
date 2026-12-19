@@ -47,6 +47,7 @@ internal sealed class PgStoreSession : IStoreSession
         FormSubmissions = new PgFormSubmissions(db);
         Themes = new PgSiteThemes(db);
         Packages = new PgSitePackages(db);
+        Proofs = new PgProofs(db);
     }
 
     public ISiteRepository Sites { get; }
@@ -72,6 +73,7 @@ internal sealed class PgStoreSession : IStoreSession
     public IFormSubmissionRepository FormSubmissions { get; }
     public ISiteThemeRepository Themes { get; }
     public ISitePackageRepository Packages { get; }
+    public IProofRepository Proofs { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -1167,4 +1169,74 @@ internal sealed class PgReviewConfigs(Db db) : IReviewConfigRepository
     public async Task<IReadOnlyList<ReviewAlert>> ListAlertsAsync(string siteId, bool openOnly, CancellationToken ct = default) =>
         await db.QueryAsync($"SELECT {AlertCols} FROM review_alert WHERE site_id = @s AND (NOT @open OR dismissed_at IS NULL) ORDER BY created_at DESC LIMIT 100",
             new { s = siteId, open = openOnly }, MapAlert, ct);
+}
+
+internal sealed class PgProofs(Db db) : IProofRepository
+{
+    private static ProofRecord Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Seq = r.Long("seq"), Kind = r.Str("kind"), ItemId = r.StrN("item_id"),
+        VersionId = r.StrN("version_id"), AboutRecordId = r.StrN("about_record_id"), Approval = r.StrN("approval"), Title = r.Str("title"),
+        Body = r.Str("body"), Hash = r.Str("hash"), PrevHash = r.StrN("prev_hash"), KeyId = r.Str("key_id"), Signature = r.Str("signature"),
+        Rebuilt = r.Bool("rebuilt"), CreatedAt = r.Dto("created_at"),
+    };
+
+    private static ProofKey MapKey(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), PublicKey = r.Str("public_key"), PrivateKeyProtected = r.Str("private_key_protected"),
+        CreatedAt = r.Dto("created_at"), RetiredAt = r.DtoN("retired_at"),
+    };
+
+    public Task LockAsync(string name, CancellationToken ct = default) =>
+        db.ExecAsync("SELECT pg_advisory_xact_lock(hashtext(@k))", new { k = "proof:" + name }, ct);
+
+    public Task<ProofRecord?> GetLastAsync(string siteId, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM proof_record WHERE site_id=@s ORDER BY seq DESC LIMIT 1", new { s = siteId }, Map, ct);
+
+    public Task<ProofRecord?> GetAsync(string id, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM proof_record WHERE id=@id", new { id }, Map, ct);
+
+    public Task<ProofRecord?> GetBySeqAsync(string siteId, long seq, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM proof_record WHERE site_id=@s AND seq=@seq", new { s = siteId, seq }, Map, ct);
+
+    public Task<ProofRecord?> GetLatestForVersionAsync(string versionId, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM proof_record WHERE version_id=@v AND kind IN ('published','rolled_back') ORDER BY seq DESC LIMIT 1", new { v = versionId }, Map, ct);
+
+    public async Task<IReadOnlyList<ProofRecord>> ListForVersionAsync(string versionId, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM proof_record WHERE version_id=@v ORDER BY seq", new { v = versionId }, Map, ct);
+
+    public async Task<IReadOnlyList<ProofRecord>> ListAsync(ProofQuery q, CancellationToken ct = default) =>
+        await db.QueryAsync(
+            """
+            SELECT * FROM proof_record
+            WHERE site_id=@s AND (@i::text IS NULL OR item_id=@i) AND (@k::text IS NULL OR kind=@k) AND (@a::text IS NULL OR approval=@a)
+              AND (@from::timestamptz IS NULL OR created_at >= @from) AND (@to::timestamptz IS NULL OR created_at < @to)
+              AND (@before::bigint IS NULL OR seq < @before)
+            ORDER BY seq DESC LIMIT @take
+            """,
+            new { s = q.SiteId, i = q.ItemId, k = q.Kind, a = q.Approval, from = q.From, to = q.To, before = q.BeforeSeq, take = q.Take }, Map, ct);
+
+    public async Task<IReadOnlyList<ProofRecord>> ListChainAsync(string siteId, long fromSeq, int take, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM proof_record WHERE site_id=@s AND seq >= @from ORDER BY seq LIMIT @take", new { s = siteId, from = fromSeq, take }, Map, ct);
+
+    public Task AddAsync(ProofRecord x, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO proof_record (id, site_id, seq, kind, item_id, version_id, about_record_id, approval, title, body, hash, prev_hash, key_id, signature, rebuilt, created_at)
+        VALUES (@id, @s, @seq, @kind, @i, @v, @about, @approval, @title, @body, @hash, @prev, @key, @sig, @rebuilt, @at)
+        """,
+        new
+        {
+            id = x.Id, s = x.SiteId, seq = x.Seq, kind = x.Kind, i = x.ItemId, v = x.VersionId, about = x.AboutRecordId, approval = x.Approval,
+            title = x.Title, body = x.Body, hash = x.Hash, prev = x.PrevHash, key = x.KeyId, sig = x.Signature, rebuilt = x.Rebuilt, at = x.CreatedAt,
+        }, ct);
+
+    public Task<ProofKey?> GetActiveKeyAsync(CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM proof_key WHERE retired_at IS NULL", new { }, MapKey, ct);
+
+    public async Task<IReadOnlyList<ProofKey>> ListKeysAsync(CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM proof_key ORDER BY created_at", new { }, MapKey, ct);
+
+    public Task AddKeyAsync(ProofKey k, CancellationToken ct = default) => db.ExecAsync(
+        "INSERT INTO proof_key (id, public_key, private_key_protected, created_at, retired_at) VALUES (@id, @pub, @priv, @at, @ret)",
+        new { id = k.Id, pub = k.PublicKey, priv = k.PrivateKeyProtected, at = k.CreatedAt, ret = k.RetiredAt }, ct);
 }

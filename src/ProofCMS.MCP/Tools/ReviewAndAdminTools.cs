@@ -293,6 +293,23 @@ public sealed class ReviewRecordTools(IHttpContextAccessor http, IStore store, C
 
 }
 
+/// <summary>Proof records: the signed record of every version that went live, and later events about it. Read-only.
+/// On the Approver endpoint (and /mcp for anyone who may read proofs); the Admin endpoint is at its tool budget.</summary>
+[McpServerToolType, ToolProfile(Role.Approver)]
+public sealed class ProofTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "get_proof", ReadOnly = true), Description("The proof record of a live page: what went live, what it was asked to do (the brief), who or what wrote it, each factual claim and what backed it (key fact, source passage, general knowledge, or not traced), the review with scores and checks, and who or what approved it and how they confirmed. Also its hash, the previous record's hash, the signing key and whether it verifies, and later events (unpublished, spot checks). Use it to answer \"why is this page live?\". reference: a record number (PR-0042), a record id, a version id, or a page (its live version's record).")]
+    public Task<string> GetProof(string site, string reference) => Read(c => new ProofCMS.Services.Proof.GetProof(ctx).ExecuteAsync(c, site, reference));
+
+    [McpServerTool(Name = "list_proofs", ReadOnly = true), Description("A site's proof records, newest first. Filters: kind (published, rolled_back, unpublished, spot_check), approval (auto = published on its own under a rule, people = approved by people), item (a page), from/to (ISO 8601). Page with before (the next value returned).")]
+    public Task<string> ListProofs(string site, string? kind = null, string? approval = null, string? item = null, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        long? before = null, int take = 50) =>
+        Read(c => new ProofCMS.Services.Proof.ListProofs(ctx).ExecuteAsync(c, site, kind, approval, item, from, to, before, take));
+
+    [McpServerTool(Name = "verify_proof", ReadOnly = true), Description("Checks proof records: that each record's content matches its hash, its signature verifies with the published key, and it links to the record before it. Pass record (PR-0042, an id, or a page) for one record; leave it out to check the site's whole chain. Names every record that fails and why.")]
+    public Task<string> VerifyProof(string site, string? record = null) => Read(c => new ProofCMS.Services.Proof.VerifyProof(ctx).ExecuteAsync(c, site, record));
+}
+
 /// <summary>What visitors sent through published forms. Personal data, so only Approvers and Admins see it, and every read is audited.</summary>
 [McpServerToolType, ToolProfile(Role.Approver, Role.Admin)]
 public sealed class FormSubmissionTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
