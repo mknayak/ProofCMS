@@ -14,7 +14,7 @@ namespace ProofCMS.Tests;
 public class McpEndpointTests
 {
     private static IReadOnlySet<Role> Roles(params Role[] r) => new HashSet<Role>(r);
-    private static readonly IReadOnlySet<Role> Everyone = Roles(Role.Author, Role.Approver, Role.Developer, Role.Admin);
+    private static readonly IReadOnlySet<Role> Everyone = Roles(Role.Author, Role.Approver, Role.Developer, Role.Admin, Role.Auditor);
 
     /// <summary>Tools merged into broader ones; no endpoint or skill may mention them.</summary>
     private static readonly string[] Retired =
