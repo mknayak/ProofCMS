@@ -64,6 +64,8 @@ public sealed class CallerContext
     public string AuthMethod { get; init; } = "unknown";
     /// <summary>Last passkey or TOTP check of the underlying sign-in session.</summary>
     public DateTimeOffset? StepUpAt { get; init; }
+    /// <summary>Which check <see cref="StepUpAt"/> was (passkey, totp, or the sign-in method), when known.</summary>
+    public string? StepUpMethod { get; init; }
     /// <summary>The sign-in session behind an OAuth token. The step-up link names it, so the check reaches this connection
     /// even when the person confirms in another browser or after signing in again.</summary>
     public string? SessionId { get; init; }
@@ -98,7 +100,7 @@ public sealed class CallerContext
         return new CallerContext
         {
             UserId = UserId, Email = Email, Name = Name, Agent = Agent, GlobalRoles = GlobalRoles, SiteRoles = map,
-            RestrictedToSiteId = RestrictedToSiteId, AuthMethod = AuthMethod, StepUpAt = StepUpAt, SessionId = SessionId,
+            RestrictedToSiteId = RestrictedToSiteId, AuthMethod = AuthMethod, StepUpAt = StepUpAt, StepUpMethod = StepUpMethod, SessionId = SessionId,
             StepUpExempt = StepUpExempt, IsServiceKey = IsServiceKey,
         };
     }
@@ -197,7 +199,7 @@ public static class CallerFactory
     /// <summary>Builds a caller from a user and their groups.</summary>
     public static CallerContext Build(User user, IEnumerable<Group> groups, string? agent, string? restrictedToSiteId = null,
         string authMethod = "unknown", DateTimeOffset? stepUpAt = null, bool stepUpExempt = false, bool isServiceKey = false,
-        Func<string, bool>? siteAllowed = null, string? sessionId = null)
+        Func<string, bool>? siteAllowed = null, string? sessionId = null, string? stepUpMethod = null)
     {
         var global = new HashSet<Role>();
         var perSite = new Dictionary<string, HashSet<Role>>();
@@ -217,7 +219,7 @@ public static class CallerFactory
             GlobalRoles = global,
             SiteRoles = perSite.ToDictionary(k => k.Key, v => (IReadOnlySet<Role>)v.Value),
             RestrictedToSiteId = restrictedToSiteId,
-            AuthMethod = authMethod, StepUpAt = stepUpAt, StepUpExempt = stepUpExempt, IsServiceKey = isServiceKey,
+            AuthMethod = authMethod, StepUpAt = stepUpAt, StepUpMethod = stepUpAt is null ? null : stepUpMethod, StepUpExempt = stepUpExempt, IsServiceKey = isServiceKey,
             SessionId = sessionId,
         };
     }

@@ -55,7 +55,7 @@ export type ItemSummary = {
 export type TreeNode = { item: ItemSummary; childCount: number; children?: TreeNode[] | null };
 export type VersionSummary = { id: string; versionNo: number; state: string; locale: string; createdBy: string; updatedAt: string; title?: string | null; submitNote?: string | null; stateLabel?: string | null };
 /** Agent review (get_review). */
-export type ReviewCheck = { name: string; passed: boolean; evidence: string; source?: string | null; path?: string | null; deterministic?: boolean };
+export type ReviewCheck = { name: string; passed: boolean; evidence: string; source?: string | null; path?: string | null; deterministic?: boolean; quote?: string | null };
 export type DimensionView = { dimension: "intent" | "brand" | "policy" | "ui"; passed: boolean; score?: number | null; threshold?: number | null; skipped: boolean; error?: string | null; checks: ReviewCheck[]; note?: string | null };
 export type ReviewView = {
   runId: string; versionId: string; versionNo: number; status: "running" | "completed" | "failed";

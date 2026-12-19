@@ -1214,7 +1214,7 @@ function Dimension({ d }: { d: DimensionView }) {
       {d.checks.map((c, i) => (
         <div key={i} className={`chk ${c.passed ? "ok" : "bad"}`}>
           <span className="ic">{c.passed ? "✓" : "✕"}</span>
-          <div>{c.name}<small>{c.evidence}{c.source ? ` · source: ${c.source}` : ""}{c.path ? <> · <code>{c.path}</code></> : null}</small></div>
+          <div>{c.name}<small>{c.evidence}{c.source ? ` · source: ${c.source}` : ""}{c.path ? <> · <code>{c.path}</code></> : null}</small>{c.quote && <q className="small muted">{c.quote}</q>}</div>
         </div>
       ))}
     </section>

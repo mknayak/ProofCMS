@@ -212,7 +212,11 @@ public sealed class SignIn(AuthContext ctx)
         if (session.StepUpAt is not { } at || ctx.Clock.UtcNow - at > ctx.Options.StepUpWindow)
             throw new CmsException(ErrorCode.StepUpRequired, "Confirm it's you first.", "Use your passkey or authenticator code on this page.");
         if (target is null) return; // the link names this browser's own sign-in, which is already confirmed
-        target.StepUpAt = target.StepUpAt is { } t && t > at ? t : at;
+        if (target.StepUpAt is not { } t || t <= at)
+        {
+            target.StepUpAt = at;
+            target.StepUpMethod = session.StepUpMethod ?? session.Method;
+        }
         await s.Auth.UpdateSessionAsync(target, ct);
         await s.Audit.AddAsync(new AuditEntry { At = ctx.Clock.UtcNow, UserId = user.Id, Agent = "browser", Action = "step_up",
             Summary = "Confirmed identity for an assistant connection with a recent sign-in." }, ct);
@@ -237,10 +241,12 @@ public sealed class SignIn(AuthContext ctx)
     {
         var now = ctx.Clock.UtcNow;
         session.StepUpAt = now;
+        session.StepUpMethod = method;
         await s.Auth.UpdateSessionAsync(session, ct);
         if (target is not null)
         {
             target.StepUpAt = now;
+            target.StepUpMethod = method;
             await s.Auth.UpdateSessionAsync(target, ct);
         }
         await s.Audit.AddAsync(new AuditEntry { At = now, UserId = user.Id, Agent = "browser", Action = "step_up",

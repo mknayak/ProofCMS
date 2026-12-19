@@ -112,6 +112,18 @@ internal static class Events
     };
 }
 
+internal static class EventStamp
+{
+    /// <summary>Records on a workflow event how the actor signed in and their last passkey or authenticator check, for the proof record.</summary>
+    public static VersionEvent By(this VersionEvent e, CallerContext caller)
+    {
+        e.AuthMethod = caller.AuthMethod;
+        e.StepUpAt = caller.StepUpAt;
+        e.StepUpMethod = caller.StepUpAt is null ? null : caller.StepUpMethod;
+        return e;
+    }
+}
+
 internal static class Audit
 {
     public static Task WriteAsync(IStoreSession s, CmsContext ctx, CallerContext caller, string action, string summary,
@@ -120,7 +132,7 @@ internal static class Audit
         s.Audit.AddAsync(new AuditEntry
         {
             At = ctx.Clock.UtcNow, UserId = caller.UserId, Agent = caller.Agent, Action = action, SiteId = siteId,
-            ItemId = itemId, VersionId = versionId, Summary = summary, Flagged = flagged,
+            ItemId = itemId, VersionId = versionId, Summary = summary, Flagged = flagged, AuthMethod = caller.AuthMethod,
             Diff = diff is null || diff.Count == 0 ? null : JsonSerializer.Serialize(diff.Take(50), Json.Options),
         }, ct);
 }

@@ -116,7 +116,7 @@ internal static class Sessions
         var session = new AuthSession
         {
             UserId = user.Id, SecretHash = Secrets.Hash(secret), Method = method, CreatedAt = now, ExpiresAt = now + ctx.Options.SessionLifetime,
-            StepUpAt = stepUp ? now : null, UserAgent = userAgent?.Length > 200 ? userAgent[..200] : userAgent,
+            StepUpAt = stepUp ? now : null, StepUpMethod = stepUp ? method : null, UserAgent = userAgent?.Length > 200 ? userAgent[..200] : userAgent,
         };
         await s.Auth.AddSessionAsync(session, ct);
         user.FailedAttempts = 0;

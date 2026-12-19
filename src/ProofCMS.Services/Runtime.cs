@@ -35,7 +35,8 @@ public sealed class Authenticator(IStore store, IClock clock, CmsOptions options
             var strict = await StrictSitesAsync(s0, ct);
             var method = valid.Session.Method;
             return CallerFactory.Build(valid.User, g0, agent, null, method, valid.Session.StepUpAt,
-                siteAllowed: site => !strict.Contains(site) || MeetsStrict(method), sessionId: valid.Session.Id);
+                siteAllowed: site => !strict.Contains(site) || MeetsStrict(method), sessionId: valid.Session.Id,
+                stepUpMethod: valid.Session.StepUpMethod ?? method);
         }
         await using var s = await store.OpenAsync(ct);
         var key = await s.Identity.GetApiKeyByPrefixAsync(prefix, ct);
@@ -139,6 +140,7 @@ public sealed class ScheduledPublisher(CmsContext ctx)
     public async Task<int> RunDueAsync(CancellationToken ct = default)
     {
         var bySite = new Dictionary<string, HashSet<string>>();
+        var madeLive = new Dictionary<string, List<string>>();
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
             var due = await s.Versions.ListScheduledDueAsync(ctx.Clock.UtcNow, ct);
@@ -149,10 +151,14 @@ public sealed class ScheduledPublisher(CmsContext ctx)
                 if (item is null) continue;
                 var actor = new CallerContext { UserId = v.ApprovedBy ?? "system", Agent = "scheduler", AuthMethod = "system", StepUpExempt = true };
                 if (v.State == VersionState.Approved)
+                {
                     await PublishFlow.MakeLiveAsync(ctx, s, actor, item, v, WorkflowAction.Publish, "scheduled publish", ct);
+                    if (!madeLive.TryGetValue(item.SiteId, out var live)) madeLive[item.SiteId] = live = [];
+                    live.Add(v.Id);
+                }
                 else if (v.State == VersionState.Published && item.LiveVersionId == v.Id)
                 {
-                    var evt = VersionWorkflow.Apply(v, WorkflowAction.Unpublish, actor.UserId, actor.Agent, "scheduled unpublish", ctx.Clock.UtcNow);
+                    var evt = VersionWorkflow.Apply(v, WorkflowAction.Unpublish, actor.UserId, actor.Agent, "scheduled unpublish", ctx.Clock.UtcNow).By(actor);
                     v.UnpublishAt = null;
                     await s.Versions.UpdateAsync(v, ct);
                     await s.Versions.AddEventAsync(evt, ct);
@@ -167,7 +173,7 @@ public sealed class ScheduledPublisher(CmsContext ctx)
             await s.CommitAsync(ct);
         }
         foreach (var (siteId, items) in bySite)
-            await ctx.Publisher.PublishAsync(new PublishRequest(siteId, items, false, "scheduler"), ct);
+            await ctx.Publisher.PublishAsync(new PublishRequest(siteId, items, false, "scheduler") { VersionIds = madeLive.GetValueOrDefault(siteId) ?? [] }, ct);
         return bySite.Sum(b => b.Value.Count);
     }
 }

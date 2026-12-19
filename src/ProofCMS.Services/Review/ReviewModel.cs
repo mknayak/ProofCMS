@@ -18,7 +18,7 @@ public sealed record ReviewModelRequest(ReviewDimension Dimension, string System
 /// <summary>Model by job: small for brand and terminology judgement, large for intent and policy and for re-checking borderline scores.</summary>
 public enum ModelTier { Large, Small }
 
-public sealed record ModelCheck(string Name, bool Passed, string Evidence, string? Source = null, string? Reasoning = null);
+public sealed record ModelCheck(string Name, bool Passed, string Evidence, string? Source = null, string? Reasoning = null, string? Quote = null);
 
 /// <summary>Tokens one scorer call used, as the provider reported them.</summary>
 public sealed record ReviewUsage(int Input, int Output, int CacheRead = 0, int CacheWrite = 0)
@@ -89,7 +89,8 @@ public static class ReviewModelReply
             var passed = c["passed"] is JsonValue v && v.TryGetValue<bool>(out var b) && b; // anything but an explicit true fails
             checks.Add(new ModelCheck(Trim(name, 200), passed, Trim(c["evidence"]?.ToString() ?? "", 600),
                 c["source"]?.ToString() is { Length: > 0 } src ? Trim(src, 200) : null,
-                c["reasoning"]?.ToString() is { Length: > 0 } why ? Trim(why, 800) : null));
+                c["reasoning"]?.ToString() is { Length: > 0 } why ? Trim(why, 800) : null,
+                c["quote"]?.ToString() is { Length: > 0 } quote ? Trim(quote, 300) : null));
         }
         if (checks.Count == 0) throw new ReviewModelUnavailableException("the scorer's reply listed no usable checks");
         return new ReviewModelResult(Math.Clamp(score, 0, 100), checks, obj["summary"]?.ToString());
@@ -119,7 +120,7 @@ public static class ReviewPrompts
 {
     private const string OutputRules = """
         Reply with ONE JSON object and nothing else:
-        {"score": <0-100>, "checks": [{"name": "<short check name>", "passed": true|false, "evidence": "<one sentence quoting or pointing at the draft>", "source": "<source name, policy checks only>", "reasoning": "<1-2 sentences, ONLY for a failed or borderline check>"}], "summary": "<one sentence>"}
+        {"score": <0-100>, "checks": [{"name": "<short check name>", "passed": true|false, "evidence": "<one sentence quoting or pointing at the draft>", "source": "<source name, policy checks only>", "quote": "<policy claims that pass on a source only: the exact words from that source, under 200 characters, that support the claim>", "reasoning": "<1-2 sentences, ONLY for a failed or borderline check>"}], "summary": "<one sentence>"}
         Every check must be judged on its own; do not let a strong check excuse a weak one.
         Leave out "reasoning" for checks that clearly pass; give it for every failed check and any check you nearly failed.
         When you are unsure, set passed to false and say what a person should look at.
@@ -209,7 +210,7 @@ public static class ReviewPrompts
             You review web content for a CMS before it is published without a human. Your job: is everything in the draft correct and safe to say?
             Write one check per factual claim in the draft (prices, numbers, dates, product capabilities, comparisons, legal or medical
             statements, quotes), named "Claim: <the claim, shortened>". When a provided source supports a claim, put that source's name in
-            "source". {(m.GeneralKnowledge ? GeneralKnowledgeRule : StrictSourceRule)} Opinions and calls to action are not claims.
+            "source" and copy the words from that source that support it, exactly as written, into "quote". {(m.GeneralKnowledge ? GeneralKnowledgeRule : StrictSourceRule)} Opinions and calls to action are not claims.
             Also write: "Privacy and personal data" (fails on personal data about identifiable people), "Internal information" (fails on internal
             names, systems, figures or plans that look unintended for the public), "Legal and IP" (licences, trademarks, required disclaimers), and
             "Contradicts sources" (fails if the draft says the opposite of a source).

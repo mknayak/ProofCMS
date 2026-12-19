@@ -40,7 +40,11 @@ public static class Keys
     public static string ThemeAsset(string site, string theme, string hash, string path) => $"{site}/html/assets/theme/{theme}/{hash}/{path}";
 }
 
-public sealed record PublishRequest(string SiteId, IReadOnlyCollection<string> ItemIds, bool FullRebuild, string RequestedBy);
+public sealed record PublishRequest(string SiteId, IReadOnlyCollection<string> ItemIds, bool FullRebuild, string RequestedBy)
+{
+    /// <summary>The versions this publish makes live, recorded on the job so each live version links to the job and snapshot.</summary>
+    public IReadOnlyCollection<string> VersionIds { get; init; } = [];
+}
 
 public interface IPublisher
 {

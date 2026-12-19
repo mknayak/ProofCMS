@@ -246,7 +246,8 @@ public sealed class AgentReviewer(CmsContext ctx)
         // Code before AI: key facts settle claims they cover; passages are retrieved for the rest.
         var (factResults, uncovered) = StandardsChecks.KeyFacts(std, plan.ClaimSentences, now);
         foreach (var f in factResults)
-            policyRules.Add(new ReviewCheck($"Key fact: {Shorten(f.Claim, 80)}", f.Passed, f.Evidence, f.Fact.Source, Deterministic: true));
+            policyRules.Add(new ReviewCheck($"Key fact: {Shorten(f.Claim, 80)}", f.Passed, f.Evidence, f.Fact.Source, Deterministic: true,
+                Quote: f.Passed ? $"{f.Fact.Fact}: {f.Fact.Value}{(f.Fact.Unit is null ? "" : " " + f.Fact.Unit)}" : null));
         var allPassages = std.Passages.Concat(sources.SelectMany(x => StandardsPreparer.Split(x.Item1, x.Item2))).ToList();
         List<(string, string)> selected;
         if (plan.Policy == ReviewScopeKind.Changed)
@@ -414,7 +415,7 @@ public sealed class AgentReviewer(CmsContext ctx)
         var brand = Dim(ReviewDimension.Brand, plan.Brand, () => ReviewPrompts.Brand(p.Material, plan.Brand), p.BrandRules);
         var policy = Dim(ReviewDimension.Policy, plan.Policy, () => ReviewPrompts.Policy(p.Material, plan.Policy), p.PolicyRules);
         await Task.WhenAll(brand, policy);
-        return [intent, brand.Result, policy.Result, p.Policy.IsOn(ReviewDimension.UI) ? p.Ui : Off(ReviewDimension.UI)];
+        return [intent, brand.Result, ClaimQuotes.Verify(policy.Result, p.Material.Sources), p.Policy.IsOn(ReviewDimension.UI) ? p.Ui : Off(ReviewDimension.UI)];
     }
 
     private async Task<DimensionResult> ModelDimensionAsync(ReviewModelRequest request, ReviewPolicy policy, IReadOnlyList<ReviewCheck> rules,
@@ -443,7 +444,7 @@ public sealed class AgentReviewer(CmsContext ctx)
             lock (log) log.Run.Add((request.Dimension.ToString(), scope, result.Model ?? ctx.ReviewModel.Name + (request.Tier == ModelTier.Small ? " (small)" : "")));
             var nearBand = threshold is int t && Math.Abs(result.Score - t) <= 5;
             var checks = result.Checks.Select(c => new ReviewCheck(c.Name, c.Passed, c.Evidence, c.Source,
-                Reasoning: !c.Passed || nearBand ? c.Reasoning : null)).Concat(rules).ToList();
+                Reasoning: !c.Passed || nearBand ? c.Reasoning : null, Quote: c.Passed ? c.Quote : null)).Concat(rules).ToList();
             return new DimensionResult(request.Dimension, checks, result.Score, threshold, Note: $"Scope: {scope}.");
         }
         catch (ReviewModelUnavailableException ex)
@@ -514,7 +515,7 @@ public sealed class AgentReviewer(CmsContext ctx)
             }
 
             var agent = AgentCaller(item.SiteId);
-            var evt = VersionWorkflow.Apply(v, decision.Action, agent.UserId, agent.Agent, decision.Reason, now);
+            var evt = VersionWorkflow.Apply(v, decision.Action, agent.UserId, agent.Agent, decision.Reason, now).By(agent);
             run.Outcome = decision.Outcome;
             run.Reason = decision.Reason;
             run.SpotCheck = decision.SpotCheck;
@@ -569,7 +570,32 @@ public sealed class AgentReviewer(CmsContext ctx)
             await Audit.WriteAsync(s, ctx, agent, "agent_review", summary, item.SiteId, item.Id, v.Id, ct: ct);
             await s.CommitAsync(ct);
         }
-        if (publishNow) await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, ReviewActors.AiAgentUserId), ct);
+        if (publishNow) await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, ReviewActors.AiAgentUserId) { VersionIds = [run.VersionId] }, ct);
         return new ReviewRunResult(run.Id, run.VersionId, run.Outcome, run.Reason, publishNow);
     }
+}
+
+/// <summary>
+/// The scorer says which source backs each claim it passes and quotes it. Code keeps a quote only when those words are in that
+/// source (spacing and case aside), so a proof record never shows a passage the source doesn't contain.
+/// </summary>
+public static class ClaimQuotes
+{
+    public static DimensionResult Verify(DimensionResult policy, IReadOnlyList<(string Name, string Text)> sources)
+    {
+        if (policy.Checks.All(c => c.Quote is null || c.Deterministic)) return policy;
+        var checks = policy.Checks.Select(c => c.Quote is null || c.Deterministic ? c : c with { Quote = Backed(c, sources) ? c.Quote : null }).ToList();
+        return policy with { Checks = checks };
+    }
+
+    private static bool Backed(ReviewCheck c, IReadOnlyList<(string Name, string Text)> sources)
+    {
+        if (c.Source is null || c.Quote is null) return false;
+        var quote = Norm(c.Quote.TrimEnd('…'));
+        if (quote.Length < 8) return false;
+        return sources.Any(s => string.Equals(s.Name.Trim(), c.Source.Trim(), StringComparison.OrdinalIgnoreCase) && Norm(s.Text).Contains(quote, StringComparison.Ordinal));
+    }
+
+    private static string Norm(string s) =>
+        System.Text.RegularExpressions.Regex.Replace(s.Replace('\u2019', '\'').Replace('\u201C', '"').Replace('\u201D', '"'), @"\s+", " ").Trim().ToLowerInvariant();
 }
