@@ -6,6 +6,8 @@ import cookieParser from "cookie-parser";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { Task } from "./agent.js";
 import { config, serverUrl } from "./config.js";
+import { proofPrintHtml } from "./proofPrint.js";
+import { zip } from "./zip.js";
 import { newId, sign, unsign } from "./crypto.js";
 import { ApiKeySource, Credential, finishSignIn, SignInExpired, startSignIn, stepUpUrl, type TokenSource } from "./auth.js";
 import { ProofCms, ProofCmsError, STUDIO_AGENT, type WhoAmI } from "./proofcms.js";
@@ -403,6 +405,37 @@ app.get("/api/audit", need, wrap(async (req, res) => {
     site: String(req.query.site ?? ""), user_email: str("user"), item: str("item"), agent: str("agent"),
     take: Math.min(Math.max(Number(req.query.take) || 100, 1), 500),
   }));
+}));
+
+/** Proof exports, audited by ProofCMS: one record as JSON, a period as a ZIP, or the print view of one record. */
+type ExportFile = { name: string; content: string };
+type ExportResult = { site: string; title: string; fileName: string; people: string; records: number; files: ExportFile[] };
+const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 120) || "proof-export";
+
+app.get("/api/proof/export", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  const record = str("record");
+  const format = record ? (req.query.format === "zip" ? "zip" : "json") : "zip";
+  const people = req.query.people === "ids" ? "ids" : "names";
+  const out = await once<ExportResult>(S(res), "export_proofs", {
+    site: String(req.query.site ?? ""), record, month: str("month"), from: str("from"), to: str("to"), section: str("section"), people, format,
+  });
+  res.setHeader("Content-Disposition", `attachment; filename="${safeName(out.fileName)}"`);
+  res.setHeader("Cache-Control", "no-store");
+  if (format === "json") return res.type("application/json").send(out.files[0]?.content ?? "{}");
+  res.type("application/zip").send(zip(out.files));
+}));
+
+app.get("/api/proof/print", need, wrap(async (req, res) => {
+  const site = String(req.query.site ?? ""), ref = String(req.query.ref ?? "");
+  const people = req.query.people === "ids" ? "ids" : "names";
+  // The export call writes "printed PR-0042" to the audit log (and refuses ids to anyone but an Admin); the view needs integrity too.
+  const out = await once<ExportResult>(S(res), "export_proofs", { site, record: ref, people, format: "print" });
+  const view = await once<any>(S(res), "get_proof", { site, reference: ref });
+  if (people === "ids") view.record = JSON.parse(out.files[0].content).record_with_ids;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'");
+  res.type("html").send(proofPrintHtml(view, people));
 }));
 
 /** The page types an author can create (page schemas). */

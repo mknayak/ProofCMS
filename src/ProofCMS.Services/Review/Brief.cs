@@ -36,7 +36,7 @@ public sealed record ContentBrief
 
     public string ToJson() => JsonSerializer.Serialize(this, Opts);
 
-    public bool IsEmpty => string.IsNullOrWhiteSpace(Purpose) && (KeyPoints is null || KeyPoints.Count == 0) && string.IsNullOrWhiteSpace(Audience)
+    [JsonIgnore] public bool IsEmpty => string.IsNullOrWhiteSpace(Purpose) && (KeyPoints is null || KeyPoints.Count == 0) && string.IsNullOrWhiteSpace(Audience)
                            && string.IsNullOrWhiteSpace(CallToAction) && (Sources is null || Sources.Count == 0);
 
     /// <summary>What must be filled in before agents can score intent.</summary>

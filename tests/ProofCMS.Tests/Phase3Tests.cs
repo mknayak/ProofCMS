@@ -200,7 +200,7 @@ public sealed class WebhookTests
         Assert.StartsWith("whsec_", secret);
         await Assert.ThrowsAsync<CmsException>(() => hooks.CreateAsync(cms.Admin, "demo", "https://hooks.example.com/x", ["page.deleted"], WriteOptions.Default));
 
-        // Approving and publishing a change queues version.approved, item.published and site.published.
+        // Approving and publishing a change queues version.approved, item.published, site.published and proof.recorded.
         var hits = await new SearchContent(cms.Ctx).ExecuteAsync(cms.Admin, new SearchContentInput("whole site", Site: "demo"));
         var quote = hits.Single(h => h.Schema == "Testimonial").ItemId;
         await new UpdateDraft(cms.Ctx).ExecuteAsync(cms.Admin, new UpdateDraftInput(quote, J("""{ "quote": "Hooks fire." }""")), WriteOptions.Default);
@@ -210,8 +210,9 @@ public sealed class WebhookTests
         var sender = new FakeSender();
         sender.Responses.Enqueue(500); // the first delivery fails once
         var dispatcher = new WebhookDispatcher(cms.Store, cms.Clock, cms.Ctx.Secrets, sender);
-        Assert.Equal(4, await dispatcher.RunDueAsync());
+        Assert.Equal(5, await dispatcher.RunDueAsync());
         var events = sender.Sent.Select(x => x.Headers["X-ProofCMS-Event"]).ToList();
+        Assert.Contains(WebhookEvents.ProofRecorded, events);
         Assert.Contains(WebhookEvents.VersionSubmitted, events);
         Assert.Contains(WebhookEvents.VersionApproved, events);
         Assert.Contains(WebhookEvents.ItemPublished, events);

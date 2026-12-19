@@ -312,6 +312,13 @@ public sealed class ProofTools(IHttpContextAccessor http, IStore store, CmsConte
     [ShownOn(Role.Approver, Role.Auditor)]
     [McpServerTool(Name = "proof_trust", ReadOnly = true), Description("How far to trust the AI on a site over the last N days (default 30), from proof records: how many changes went live, how many published on their own, how many people sent back, spot checks and how often people disagreed with the AI (with each disagreement), changes per week by path, and who wrote what went live (AI clients and people).")]
     public Task<string> ProofTrust(string site, int days = 30) => Read(c => new ProofCMS.Services.Proof.ProofTrust(ctx).ExecuteAsync(c, site, days));
+
+    // Approvers export from Studio (/mcp); their endpoint is at its tool budget.
+    [ShownOn(Role.Auditor)]
+    [McpServerTool(Name = "export_proofs", ReadOnly = true), Description("Exports proof records for an auditor or an archive, and writes the export to the audit log. One record (record: PR-0042, an id or a page; format json, print or zip), or a period as the files of a ZIP (month: 2026-12, or from/to; optional section: a path such as /web/blog): one file per record with the exact signed text, index.csv, keys.json and a README on checking them offline. people: names (default) or ids (Admins only, for exports that leave the company; the signature covers the text with names, so an ids copy can't be checked against it). Returns the files; Studio packs them.")]
+    public Task<string> ExportProofs(string site, string? record = null, string? month = null, DateTimeOffset? from = null, DateTimeOffset? to = null,
+        string? section = null, string people = "names", string format = "zip") =>
+        Read(c => new ProofCMS.Services.Proof.ExportProofs(ctx).ExecuteAsync(c, site, record, month, from, to, section, people, format));
 }
 
 /// <summary>The audit log: Admins and Auditors (Auditors see every entry on their site, read-only).</summary>
