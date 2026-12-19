@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, runAction } from "./api";
 import {
-  backedBy, confirmedWith, DIMENSION_LABELS, howApproved, PROOF_FILTERS, readOnlyUntil, shortHash, signedExport,
+  backedBy, confirmedWith, DIMENSION_LABELS, howApproved, PROOF_FILTERS, readOnlyUntil, shortHash, recentMonths,
   type ProofList, type ProofSummary, type ProofVerification, type ProofView,
 } from "./proofs";
 
@@ -14,9 +14,14 @@ const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefi
 const q = (o: Record<string, string | number | undefined>) =>
   Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
 
-export function ProofRecords({ site, auditor, until, canSpotCheck, openRecord, onOpenPage }: {
-  site: string; auditor: boolean; until?: string | null; canSpotCheck: boolean; openRecord?: string | null; onOpenPage?: (itemId: string, name: string) => void;
+export function ProofRecords({ site, auditor, until, canSpotCheck, canIds, openRecord, onOpenPage }: {
+  site: string; auditor: boolean; until?: string | null; canSpotCheck: boolean; canIds?: boolean; openRecord?: string | null;
+  onOpenPage?: (itemId: string, name: string) => void;
 }) {
+  const months = useMemo(() => recentMonths(), []);
+  const [month, setMonth] = useState(months[0].value);
+  const [ids, setIds] = useState(false);
+  const people = canIds && ids ? "ids" : "names";
   const [filter, setFilter] = useState("all");
   const [rows, setRows] = useState<ProofSummary[]>([]);
   const [next, setNext] = useState<number | null>(null);
@@ -45,7 +50,7 @@ export function ProofRecords({ site, auditor, until, canSpotCheck, openRecord, o
     setChecking(false);
   };
 
-  if (open) return <ProofRecord site={site} reference={open} canSpotCheck={canSpotCheck && !auditor} onBack={() => { setOpen(null); void load(); }}
+  if (open) return <ProofRecord site={site} reference={open} canSpotCheck={canSpotCheck && !auditor} people={people} onBack={() => { setOpen(null); void load(); }}
     onOpen={setOpen} onOpenPage={auditor ? undefined : onOpenPage} />;
 
   return (
@@ -60,8 +65,20 @@ export function ProofRecords({ site, auditor, until, canSpotCheck, openRecord, o
         {auditor && <p className="banner-ro" role="note">{readOnlyUntil(until)}</p>}
         {chain && <p className={chain.ok ? "verified" : "error"} role="status">{chain.summary}
           {!chain.ok && <ul>{chain.problems.slice(0, 10).map((p) => <li key={p.record + p.problem}><b>{p.record}</b>: {p.problem}</li>)}</ul>}</p>}
-        <div className="seg sm proof-filters" role="group" aria-label="Show">
-          {PROOF_FILTERS.map((f) => <button key={f.key} className={filter === f.key ? "on" : ""} onClick={() => setFilter(f.key)}>{f.label}</button>)}
+        <div className="proof-tools">
+          <div className="seg sm proof-filters" role="group" aria-label="Show">
+            {PROOF_FILTERS.map((f) => <button key={f.key} className={filter === f.key ? "on" : ""} onClick={() => setFilter(f.key)}>{f.label}</button>)}
+          </div>
+          <span className="sp" />
+          <span className="export">
+            <select aria-label="Month to download" value={month} onChange={(e) => setMonth(e.target.value)}>
+              {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+            <a className="btn ghost sm" href={`/api/proof/export?${q({ site, month, people })}`} download>
+              Download {months.find((m) => m.value === month)?.label.split(" ")[0]} as a ZIP</a>
+          </span>
+          {canIds && <label className="check small" title="For an export that leaves the company. The signature covers the names, so a copy with ids can't be checked against it.">
+            <input type="checkbox" checked={ids} onChange={(e) => setIds(e.target.checked)} /> Ids in place of names</label>}
         </div>
         {err && <p className="error" role="alert">{err}</p>}
         <table className="ac-table proof-table">
@@ -85,8 +102,8 @@ export function ProofRecords({ site, auditor, until, canSpotCheck, openRecord, o
   );
 }
 
-export function ProofRecord({ site, reference, canSpotCheck, onBack, onOpen, onOpenPage, compact }: {
-  site: string; reference: string; canSpotCheck: boolean; onBack?: () => void; onOpen?: (record: string) => void;
+export function ProofRecord({ site, reference, canSpotCheck, people = "names", onBack, onOpen, onOpenPage, compact }: {
+  site: string; reference: string; canSpotCheck: boolean; people?: "names" | "ids"; onBack?: () => void; onOpen?: (record: string) => void;
   onOpenPage?: (itemId: string, name: string) => void; compact?: boolean;
 }) {
   const [view, setView] = useState<ProofView | null>(null);
@@ -119,12 +136,6 @@ export function ProofRecord({ site, reference, canSpotCheck, onBack, onOpen, onO
     try { setVerify(await api<ProofVerification>(`/api/proof/verify?${q({ site, record: view.summary.record })}`)); } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([signedExport(view)], { type: "application/json" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `${view.summary.record}.json` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   const doSpot = async (verdict: "agree" | "disagree") => {
     if (verdict === "disagree" && !note.trim()) { setSpot("disagree"); return; }
     setBusy(true); setSpotMsg("");
@@ -145,7 +156,8 @@ export function ProofRecord({ site, reference, canSpotCheck, onBack, onOpen, onO
       {!isEvent && <p className="proof-summary">{r.summary}</p>}
       <div className="acts flat">
         <button className="btn" disabled={busy} onClick={doVerify}>Verify signature</button>
-        <button className="btn ghost" onClick={download}>Export JSON</button>
+        <a className="btn ghost" href={`/api/proof/export?${q({ site, record: view.summary.record, people })}`} download>Export JSON</a>
+        <a className="btn ghost" href={`/api/proof/print?${q({ site, ref: view.summary.record, people })}`} target="_blank" rel="noopener">Print</a>
         {onOpenPage && live.item_id && <button className="btn ghost" onClick={() => onOpenPage(live.item_id, live.title ?? "")}>Open the page</button>}
       </div>
       {verify && (verify.ok

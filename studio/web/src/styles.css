@@ -580,3 +580,6 @@ a { color: inherit; }
   .askbar input { min-height: 44px; border-radius: 22px; }
   .toast { bottom: 76px; }
 }
+.proof-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.proof-tools .export { display: inline-flex; gap: 6px; align-items: center; }
+.proof-tools select { min-height: 32px; padding: 4px 8px; }

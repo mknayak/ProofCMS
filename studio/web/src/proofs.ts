@@ -81,12 +81,15 @@ export function readOnlyUntil(until?: string | null): string {
 }
 
 /** The signed record as a file: the exact text that was signed, with its signature and key, so it can be checked offline. */
-export function signedExport(view: ProofView): string {
-  return JSON.stringify({
-    format: "proofcms.proof/1+signature", record: view.summary.record, body: view.body, hash: view.integrity.hash,
-    signature: view.integrity.signature, algorithm: view.integrity.algorithm, key_id: view.integrity.keyId,
-    keys_url: "/.well-known/proofcms-proof-keys",
-  }, null, 2);
+/** The months an export offers, newest first: this month and the 11 before it, in UTC like the records. */
+export function recentMonths(now = new Date(), count = 12): Array<{ value: string; label: string }> {
+  const out: Array<{ value: string; label: string }> = [];
+  for (let n = 0; n < count; n++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - n, 1));
+    out.push({ value: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
+      label: d.toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) });
+  }
+  return out;
 }
 
 export type AuditRow = {

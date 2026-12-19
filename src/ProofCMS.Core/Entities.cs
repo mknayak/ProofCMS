@@ -490,9 +490,12 @@ public static class WebhookEvents
     public const string VersionAutoApproved = "version.auto_approved";
     public const string SchemaPromoted = "schema.promoted";
     public const string FormSubmitted = "form.submitted";
+    /// <summary>A proof record was written: the exact signed text, its hash and signature, for copying into an archive.</summary>
+    public const string ProofRecorded = "proof.recorded";
     public const string Ping = "ping";
     public static readonly IReadOnlyList<string> All =
-        [SitePublished, ItemPublished, ItemUnpublished, VersionSubmitted, VersionApproved, VersionRejected, VersionReturned, VersionAutoApproved, SchemaPromoted, FormSubmitted];
+        [SitePublished, ItemPublished, ItemUnpublished, VersionSubmitted, VersionApproved, VersionRejected, VersionReturned, VersionAutoApproved, SchemaPromoted, FormSubmitted,
+         ProofRecorded];
 }
 
 /// <summary>

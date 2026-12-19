@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { auditWho, backedBy, confirmedWith, howApproved, readOnlyUntil, signedExport, willRecord, type ProofSummary } from "./proofs";
+import { auditWho, backedBy, confirmedWith, howApproved, readOnlyUntil, recentMonths, willRecord, type ProofSummary } from "./proofs";
 
 const base: ProofSummary = { id: "prf_1", record: "PR-0042", seq: 42, kind: "published", title: "RAG", summary: "", recordedAt: "2026-12-19T10:00:00Z", rebuilt: false };
 
@@ -32,11 +32,12 @@ test("an auditor's banner names the end date", () => {
   assert.match(readOnlyUntil(null), /^Read-only access\./);
 });
 
-test("the signed export carries the exact signed text", () => {
-  const out = JSON.parse(signedExport({ summary: base, record: {}, body: "{\"a\":1}", later: [],
-    integrity: { hash: "h", keyId: "k", algorithm: "ES256", signature: "s", verified: true } }));
-  assert.equal(out.body, "{\"a\":1}");
-  assert.equal(out.key_id, "k");
+test("the export offers this month and the eleven before it", () => {
+  const months = recentMonths(new Date("2026-12-19T10:00:00Z"));
+  assert.equal(months.length, 12);
+  assert.deepEqual(months[0], { value: "2026-12", label: "December 2026" });
+  assert.deepEqual(months[1], { value: "2026-11", label: "November 2026" });
+  assert.deepEqual(months[11], { value: "2026-01", label: "January 2026" });
 });
 
 test("audit log names the AI client only when one did the work", () => {

@@ -397,7 +397,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </div>
         </>
       ) : mode === "proof" ? (
-        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove} openRecord={proofOpen}
+        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove} canIds={isSiteAdmin} openRecord={proofOpen}
           onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
       ) : mode === "trust" ? (
         <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />

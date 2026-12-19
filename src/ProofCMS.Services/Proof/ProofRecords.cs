@@ -169,6 +169,14 @@ public static class ProofRecorder
         record.Hash = ProofFormat.Hash(record.Body);
         record.Signature = Convert.ToBase64String(signer.SignData(Encoding.UTF8.GetBytes(record.Body), HashAlgorithmName.SHA256));
         await s.Proofs.AddAsync(record, ct);
+        // Same transaction as the record (the outbox), so an archive never gets a record that wasn't kept, or misses one that was.
+        await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, siteId, WebhookEvents.ProofRecorded, new JsonObject
+        {
+            ["record"] = record.Number, ["id"] = record.Id, ["seq"] = record.Seq, ["kind"] = record.Kind, ["approval"] = record.Approval,
+            ["title"] = record.Title, ["item_id"] = record.ItemId, ["version_id"] = record.VersionId, ["recorded_at"] = now.ToString("O"),
+            ["rebuilt"] = rebuilt, ["hash"] = record.Hash, ["previous_hash"] = record.PrevHash, ["key_id"] = key.Id,
+            ["algorithm"] = ProofFormat.Algorithm, ["signature"] = record.Signature, ["body"] = record.Body,
+        }, ct);
         return record;
     }
 
@@ -326,7 +334,7 @@ internal static class ProofAssembler
                 },
                 ["replaced"] = previous is null ? null : new JsonObject { ["record"] = previous.Number, ["record_id"] = previous.Id, ["version_id"] = previous.VersionId },
             },
-            ["what_was_asked"] = Json.ParseObject(version.Brief),
+            ["what_was_asked"] = AskedFor(version.Brief),
             ["who_wrote_it"] = new JsonObject
             {
                 ["writers"] = writers,
@@ -340,6 +348,14 @@ internal static class ProofAssembler
             ["review"] = review,
             ["decision"] = decision,
         };
+    }
+
+    /// <summary>The brief as stored, without the computed IsEmpty flag that older versions saved with it.</summary>
+    private static JsonObject AskedFor(string? brief)
+    {
+        var o = Json.ParseObject(brief);
+        o.Remove("IsEmpty");
+        return o;
     }
 
     private static string Shape(ReviewOutcome o) => JsonNamingPolicy.SnakeCaseLower.ConvertName(o.ToString());
