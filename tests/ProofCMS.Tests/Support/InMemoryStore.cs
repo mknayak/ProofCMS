@@ -61,6 +61,8 @@ public sealed class InMemoryStore : IStore
         public Dictionary<string, OAuthCode> Codes = new();
         public Dictionary<string, OAuthToken> Tokens = new();
         public List<ExternalLogin> External = new();
+        public Dictionary<string, ProofRecord> Proofs = new();
+        public Dictionary<string, ProofKey> ProofKeys = new();
         public long Seq;
 
         public Data Clone() => new()
@@ -105,6 +107,8 @@ public sealed class InMemoryStore : IStore
             Codes = Codes.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Tokens = Tokens.ToDictionary(k => k.Key, v => v.Value.Clone()),
             External = External.ToList(),
+            Proofs = Proofs.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            ProofKeys = ProofKeys.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Seq = Seq,
         };
     }
@@ -113,7 +117,7 @@ public sealed class InMemoryStore : IStore
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
         IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
-        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository
+        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -138,6 +142,7 @@ public sealed class InMemoryStore : IStore
         public IReviewConfigRepository ReviewConfigs => this;
         public IFormSubmissionRepository FormSubmissions => this;
         public ISiteThemeRepository Themes => this;
+        public IProofRepository Proofs => this;
         public ISitePackageRepository Packages => this;
 
         Task<IReadOnlyList<SitePackage>> ISitePackageRepository.ListAsync(string siteId, CancellationToken ct) =>
@@ -419,6 +424,36 @@ public sealed class InMemoryStore : IStore
 
         // Auth
         private static Task Done => Task.CompletedTask;
+
+        // ---- proof records (append-only, like the database table)
+        Task IProofRepository.LockAsync(string name, CancellationToken ct) => Done;
+        Task<ProofRecord?> IProofRepository.GetLastAsync(string siteId, CancellationToken ct) =>
+            R(d.Proofs.Values.Where(p => p.SiteId == siteId).OrderByDescending(p => p.Seq).FirstOrDefault()?.Clone());
+        Task<ProofRecord?> IProofRepository.GetAsync(string id, CancellationToken ct) => R(d.Proofs.GetValueOrDefault(id)?.Clone());
+        Task<ProofRecord?> IProofRepository.GetBySeqAsync(string siteId, long seq, CancellationToken ct) =>
+            R(d.Proofs.Values.FirstOrDefault(p => p.SiteId == siteId && p.Seq == seq)?.Clone());
+        Task<ProofRecord?> IProofRepository.GetLatestForVersionAsync(string versionId, CancellationToken ct) =>
+            R(d.Proofs.Values.Where(p => p.VersionId == versionId && p.Kind is "published" or "rolled_back").OrderByDescending(p => p.Seq).FirstOrDefault()?.Clone());
+        Task<IReadOnlyList<ProofRecord>> IProofRepository.ListForVersionAsync(string versionId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ProofRecord>>(d.Proofs.Values.Where(p => p.VersionId == versionId).OrderBy(p => p.Seq).Select(p => p.Clone()).ToList());
+        Task<IReadOnlyList<ProofRecord>> IProofRepository.ListAsync(ProofQuery q, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ProofRecord>>(d.Proofs.Values
+                .Where(p => p.SiteId == q.SiteId && (q.ItemId is null || p.ItemId == q.ItemId) && (q.Kind is null || p.Kind == q.Kind)
+                            && (q.Approval is null || p.Approval == q.Approval) && (q.From is null || p.CreatedAt >= q.From)
+                            && (q.To is null || p.CreatedAt < q.To) && (q.BeforeSeq is null || p.Seq < q.BeforeSeq))
+                .OrderByDescending(p => p.Seq).Take(q.Take).Select(p => p.Clone()).ToList());
+        Task<IReadOnlyList<ProofRecord>> IProofRepository.ListChainAsync(string siteId, long fromSeq, int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ProofRecord>>(d.Proofs.Values.Where(p => p.SiteId == siteId && p.Seq >= fromSeq).OrderBy(p => p.Seq).Take(take).Select(p => p.Clone()).ToList());
+        Task IProofRepository.AddAsync(ProofRecord r, CancellationToken ct)
+        {
+            if (d.Proofs.Values.Any(p => p.SiteId == r.SiteId && p.Seq == r.Seq)) throw new InvalidOperationException("duplicate proof seq");
+            d.Proofs[r.Id] = r.Clone();
+            return Done;
+        }
+        Task<ProofKey?> IProofRepository.GetActiveKeyAsync(CancellationToken ct) => R(d.ProofKeys.Values.FirstOrDefault(k => k.RetiredAt is null)?.Clone());
+        Task<IReadOnlyList<ProofKey>> IProofRepository.ListKeysAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ProofKey>>(d.ProofKeys.Values.OrderBy(k => k.CreatedAt).Select(k => k.Clone()).ToList());
+        Task IProofRepository.AddKeyAsync(ProofKey k, CancellationToken ct) { d.ProofKeys[k.Id] = k.Clone(); return Done; }
         // ---- webhooks
         Task<IReadOnlyList<Webhook>> IWebhookRepository.ListAsync(string siteId, CancellationToken ct) =>
             L(d.Webhooks.Values.Where(h => h.SiteId == siteId).OrderBy(h => h.CreatedAt).Select(h => h.Clone()));

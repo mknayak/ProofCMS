@@ -8,7 +8,8 @@ using ProofCMS.Services.Authoring;
 
 namespace ProofCMS.Services.Shared;
 
-public sealed record SiteRoles(string Site, string Name, IReadOnlyList<string> Roles);
+/// <param name="Until">When the caller's access to this site ends, if every group giving it has an end date.</param>
+public sealed record SiteRoles(string Site, string Name, IReadOnlyList<string> Roles, DateTimeOffset? Until = null);
 public sealed record WhoAmIResult(string UserId, string Email, string Name, string? Agent, IReadOnlyList<string> GlobalRoles, IReadOnlyList<SiteRoles> Sites);
 
 public sealed class WhoAmI(CmsContext ctx)
@@ -20,7 +21,8 @@ public sealed class WhoAmI(CmsContext ctx)
         foreach (var site in await s.Sites.ListAsync(ct))
         {
             var roles = caller.RolesFor(site.Id);
-            if (roles.Count > 0) sites.Add(new SiteRoles(site.Key, site.Name, roles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList()));
+            if (roles.Count > 0) sites.Add(new SiteRoles(site.Key, site.Name, roles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(),
+                caller.SiteAccessUntil.TryGetValue(site.Id, out var until) ? until : null));
         }
         return new WhoAmIResult(caller.UserId, caller.Email, caller.Name, caller.Agent,
             caller.GlobalRoles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(), sites);

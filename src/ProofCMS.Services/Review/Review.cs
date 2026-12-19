@@ -262,6 +262,7 @@ public sealed class Publish(CmsContext ctx)
             await s.CommitAsync(ct);
         }
         var job = await ctx.Publisher.PublishAsync(new PublishRequest(siteId, itemIds, false, caller.UserId) { VersionIds = versionIds }, ct);
+        await Proof.ProofRecorder.RecordJobAsync(ctx, job, ct: ct);
         return new WriteResult<PublishOutcome>(PublishFlow.Describe(job, labels, sw), false, PublishFlow.Outcome(job, labels, sw));
     }
 
@@ -278,6 +279,7 @@ public sealed class Unpublish(CmsContext ctx)
         var sw = Stopwatch.StartNew();
         Item item;
         string label;
+        string liveId;
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
             item = await Load.ItemAsync(s, caller, input.Item, emergency ? Permission.EmergencyPublishActions : Permission.Publish, ct, input.Site);
@@ -292,6 +294,7 @@ public sealed class Unpublish(CmsContext ctx)
                     "Remove it from those pages (and publish them) first; only an Admin can force this.");
             }
             var live = await s.Versions.GetAsync(item.LiveVersionId, ct) ?? throw CmsException.NotFound("Version", item.LiveVersionId);
+            liveId = live.Id;
             var evt = VersionWorkflow.Apply(live, WorkflowAction.Unpublish, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow).By(caller);
             live.UnpublishAt = null;
             await s.Versions.UpdateAsync(live, ct);
@@ -305,6 +308,12 @@ public sealed class Unpublish(CmsContext ctx)
             await s.CommitAsync(ct);
         }
         var job = await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, caller.UserId), ct);
+        await Proof.ProofRecorder.RecordEventAsync(ctx, item.SiteId, Proof.ProofRecorder.Unpublished, item.Id, liveId, new System.Text.Json.Nodes.JsonObject
+        {
+            ["by"] = caller.Name is { Length: > 0 } n ? n : caller.UserId, ["user_id"] = caller.UserId, ["ai_client"] = caller.Agent,
+            ["at"] = ctx.Clock.UtcNow.ToString("O"), ["reason"] = input.Reason, ["emergency"] = emergency, ["confirmed_with"] = caller.StepUpMethod,
+            ["publish_job"] = job.Id,
+        }, ct);
         return new WriteResult<PublishOutcome>(PublishFlow.Describe(job, [label], sw), false, PublishFlow.Outcome(job, [label], sw));
     }
 }
@@ -347,6 +356,7 @@ public sealed class Rollback(CmsContext ctx)
             await s.CommitAsync(ct);
         }
         var job = await ctx.Publisher.PublishAsync(new PublishRequest(item.SiteId, [item.Id], false, caller.UserId) { VersionIds = [targetId] }, ct);
+        await Proof.ProofRecorder.RecordJobAsync(ctx, job, Proof.ProofRecorder.RolledBack, ct);
         return new WriteResult<PublishOutcome>(PublishFlow.Describe(job, [label], sw), false, PublishFlow.Outcome(job, [label], sw));
     }
 }

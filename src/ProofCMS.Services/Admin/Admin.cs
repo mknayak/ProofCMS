@@ -76,7 +76,7 @@ public sealed class ManageSite(CmsContext ctx)
         await s.Items.AddAsync(data, ct);
         await Channels.ChannelStore.EnsureWebAsync(s, site, now, ct);
         var groups = new List<Group>();
-        foreach (var (role, label) in new[] { (Role.Author, "Authors"), (Role.Approver, "Approvers"), (Role.Developer, "Developers"), (Role.Admin, "Admins") })
+        foreach (var (role, label) in new[] { (Role.Author, "Authors"), (Role.Approver, "Approvers"), (Role.Developer, "Developers"), (Role.Admin, "Admins"), (Role.Auditor, "Auditors") })
         {
             var g = new Group { SiteId = site.Id, Name = $"{site.Name} {label}", Roles = [role], MemberIds = CreatorRoles.Contains(role) ? [caller.UserId] : [] };
             await s.Identity.AddGroupAsync(g, ct);
@@ -290,28 +290,36 @@ public sealed class ManageGroups(CmsContext ctx)
     }
 
     public async Task<WriteResult<Group>> UpdateAsync(CallerContext caller, string groupId, IReadOnlyList<string>? addMembers, IReadOnlyList<string>? removeMembers,
-        IReadOnlyList<string>? roles, WriteOptions opts, CancellationToken ct = default)
+        IReadOnlyList<string>? roles, WriteOptions opts, CancellationToken ct = default, DateTimeOffset? until = null)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var g = await s.Identity.GetGroupAsync(groupId, ct) ?? throw CmsException.NotFound("Group", groupId);
+        if (until is { } ends && ends <= ctx.Clock.UtcNow) throw CmsException.Invalid("until is in the past.", "Give the date their access should end, e.g. 2027-03-31.");
+        if (until is not null && (addMembers ?? []).Count == 0) throw CmsException.Invalid("until applies to the people in add_members.", "Pass add_members with it.");
         if (g.SiteId is null) caller.RequireGlobal(Permission.ManageIdentity); else caller.Require(g.SiteId, Permission.ManageIdentity);
         if (!opts.DryRun) ctx.RequireStepUp(caller, "manage_groups");
         var members = g.MemberIds.ToHashSet();
         foreach (var email in addMembers ?? [])
-            members.Add((await s.Identity.GetUserByEmailAsync(email, ct) ?? throw CmsException.NotFound("User", email, "Invite them first with manage_users.")).Id);
+        {
+            var id = (await s.Identity.GetUserByEmailAsync(email, ct) ?? throw CmsException.NotFound("User", email, "Invite them first with manage_users.")).Id;
+            members.Add(id);
+            if (until is { } end) g.MemberUntil[id] = end.ToUniversalTime(); else g.MemberUntil.Remove(id);
+        }
         foreach (var email in removeMembers ?? [])
-            if (await s.Identity.GetUserByEmailAsync(email, ct) is { } u) members.Remove(u.Id);
+            if (await s.Identity.GetUserByEmailAsync(email, ct) is { } u) { members.Remove(u.Id); g.MemberUntil.Remove(u.Id); }
         g.MemberIds = members.Order().ToArray();
+        foreach (var gone in g.MemberUntil.Keys.Where(k => !members.Contains(k)).ToList()) g.MemberUntil.Remove(gone);
         if (roles is not null) g.Roles = ParseRoles(roles);
         await s.Identity.UpdateGroupAsync(g, ct);
-        var summary = $"Updated group {g.Name}: {g.MemberIds.Length} member(s), roles {string.Join(", ", g.Roles)}.";
+        var summary = $"Updated group {g.Name}: {g.MemberIds.Length} member(s), roles {string.Join(", ", g.Roles)}" +
+                      (until is { } u2 ? $"; access for {string.Join(", ", addMembers!)} ends {u2.ToUniversalTime():yyyy-MM-dd HH:mm} UTC." : ".");
         await Audit.WriteAsync(s, ctx, caller, "manage_groups", summary, g.SiteId, ct: ct);
         if (!opts.DryRun) await s.CommitAsync(ct);
         return new WriteResult<Group>(summary, opts.DryRun, g);
     }
 
     private static Role[] ParseRoles(IEnumerable<string> roles) =>
-        roles.Select(r => Enum.TryParse<Role>(r, true, out var role) ? role : throw CmsException.Invalid($"Unknown role '{r}'.", "Roles: visitor, author, approver, developer, admin."))
+        roles.Select(r => Enum.TryParse<Role>(r, true, out var role) ? role : throw CmsException.Invalid($"Unknown role '{r}'.", "Roles: visitor, author, approver, developer, admin, auditor."))
              .Distinct().ToArray();
 }
 
@@ -400,7 +408,8 @@ public sealed class AuditLog(CmsContext ctx)
         else caller.RequireGlobal(Permission.ManageIdentity);
         string? userId = null;
         if (userEmail is not null) userId = (await s.Identity.GetUserByEmailAsync(userEmail, ct))?.Id ?? throw CmsException.NotFound("User", userEmail);
-        var isAdmin = siteId is null || caller.Has(siteId, Permission.ManageIdentity) || caller.Has(siteId, Permission.Approve) || caller.Has(siteId, Permission.ManageSchemas);
+        var isAdmin = siteId is null || caller.Has(siteId, Permission.ManageIdentity) || caller.Has(siteId, Permission.Approve) || caller.Has(siteId, Permission.ManageSchemas)
+                      || caller.Has(siteId, Permission.ReadProof); // Auditors see every entry on their site
         if (!isAdmin) userId = caller.UserId; // authors see only their own actions
         return await s.Audit.QueryAsync(new AuditQuery(userId, siteId, item, agent, Math.Clamp(take, 1, 500)), ct);
     }

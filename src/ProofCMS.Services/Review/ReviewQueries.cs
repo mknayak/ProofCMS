@@ -162,21 +162,33 @@ public sealed class RecordSpotCheck(CmsContext ctx)
         if (verdict is not ("agree" or "disagree")) throw CmsException.Invalid("verdict must be agree or disagree.");
         if (verdict == "disagree" && string.IsNullOrWhiteSpace(input.Note))
             throw CmsException.Invalid("Say what the agents missed.", "Pass a note, e.g. \"Pricing claim is out of date\". If it's wrong live, also unpublish or roll back.");
-        await using var s = await ctx.Store.OpenAsync(ct);
-        var run = await s.Reviews.GetAsync(input.RunId, ct) ?? throw CmsException.NotFound("Review", input.RunId, "spot_checks lists them.");
-        caller.Require(run.SiteId, Permission.Approve);
-        if (run.Outcome != ReviewOutcome.AutoApproved) throw CmsException.Conflict("Only auto-approved reviews take spot checks.");
-        run.SpotCheck = true;
-        run.SpotCheckVerdict = verdict;
-        run.SpotCheckNote = input.Note?.Trim();
-        run.SpotCheckBy = caller.UserId;
-        run.SpotCheckAt = ctx.Clock.UtcNow;
-        await s.Reviews.UpdateAsync(run, ct);
-        var summary = $"Spot check on v{run.VersionNo}: {verdict}" + (input.Note is { Length: > 0 } n ? $" ({n.Trim()})." : ".");
-        await Audit.WriteAsync(s, ctx, caller, "spot_check", summary, run.SiteId, run.ItemId, run.VersionId, flagged: verdict == "disagree", ct: ct);
-        var view = ReviewView.From(run, await s.Versions.GetAsync(run.VersionId, ct));
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<ReviewView>(summary, opts.DryRun, view);
+        ReviewRun run;
+        ReviewView view;
+        string summary;
+        await using (var s = await ctx.Store.OpenAsync(ct))
+        {
+            run = await s.Reviews.GetAsync(input.RunId, ct) ?? throw CmsException.NotFound("Review", input.RunId, "spot_checks lists them.");
+            caller.Require(run.SiteId, Permission.Approve);
+            if (run.Outcome != ReviewOutcome.AutoApproved) throw CmsException.Conflict("Only auto-approved reviews take spot checks.");
+            run.SpotCheck = true;
+            run.SpotCheckVerdict = verdict;
+            run.SpotCheckNote = input.Note?.Trim();
+            run.SpotCheckBy = caller.UserId;
+            run.SpotCheckAt = ctx.Clock.UtcNow;
+            await s.Reviews.UpdateAsync(run, ct);
+            summary = $"Spot check on v{run.VersionNo}: {verdict}" + (input.Note is { Length: > 0 } n ? $" ({n.Trim()})." : ".");
+            await Audit.WriteAsync(s, ctx, caller, "spot_check", summary, run.SiteId, run.ItemId, run.VersionId, flagged: verdict == "disagree", ct: ct);
+            view = ReviewView.From(run, await s.Versions.GetAsync(run.VersionId, ct));
+            if (opts.DryRun) return new WriteResult<ReviewView>(summary, true, view);
+            await s.CommitAsync(ct);
+        }
+        // The verdict joins the version's proof as a new record; the review row is never the record.
+        await Proof.ProofRecorder.RecordEventAsync(ctx, run.SiteId, Proof.ProofRecorder.SpotCheck, run.ItemId, run.VersionId, new System.Text.Json.Nodes.JsonObject
+        {
+            ["by"] = caller.Name is { Length: > 0 } who ? who : caller.UserId, ["user_id"] = caller.UserId, ["ai_client"] = caller.Agent,
+            ["at"] = run.SpotCheckAt?.ToString("O"), ["verdict"] = verdict, ["note"] = run.SpotCheckNote, ["review_run"] = run.Id,
+        }, ct);
+        return new WriteResult<ReviewView>(summary, false, view);
     }
 }
 

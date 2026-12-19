@@ -37,6 +37,7 @@ public interface IStoreSession : IAsyncDisposable
     IFormSubmissionRepository FormSubmissions { get; }
     ISiteThemeRepository Themes { get; }
     ISitePackageRepository Packages { get; }
+    IProofRepository Proofs { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -355,4 +356,28 @@ public interface IReviewRunRepository
     Task<IReadOnlyList<ReviewRun>> QueryAsync(ReviewRunQuery query, CancellationToken ct = default);
     /// <summary>Runs still marked running that started before <paramref name="before"/> (a worker died mid-review).</summary>
     Task<IReadOnlyList<ReviewRun>> ListStaleAsync(DateTimeOffset before, CancellationToken ct = default);
+}
+
+public sealed record ProofQuery(string SiteId, string? ItemId = null, string? Kind = null, string? Approval = null,
+    DateTimeOffset? From = null, DateTimeOffset? To = null, long? BeforeSeq = null, int Take = 50);
+
+/// <summary>Proof records are append-only: there is no update or delete.</summary>
+public interface IProofRepository
+{
+    /// <summary>Serialises appends to one chain (or key creation) until the session ends.</summary>
+    Task LockAsync(string name, CancellationToken ct = default);
+    Task<ProofRecord?> GetLastAsync(string siteId, CancellationToken ct = default);
+    Task<ProofRecord?> GetAsync(string id, CancellationToken ct = default);
+    Task<ProofRecord?> GetBySeqAsync(string siteId, long seq, CancellationToken ct = default);
+    /// <summary>The newest record of this version going live (published or rolled_back).</summary>
+    Task<ProofRecord?> GetLatestForVersionAsync(string versionId, CancellationToken ct = default);
+    Task<IReadOnlyList<ProofRecord>> ListForVersionAsync(string versionId, CancellationToken ct = default);
+    /// <summary>Newest first.</summary>
+    Task<IReadOnlyList<ProofRecord>> ListAsync(ProofQuery query, CancellationToken ct = default);
+    /// <summary>Chain order, from <paramref name="fromSeq"/>.</summary>
+    Task<IReadOnlyList<ProofRecord>> ListChainAsync(string siteId, long fromSeq, int take, CancellationToken ct = default);
+    Task AddAsync(ProofRecord record, CancellationToken ct = default);
+    Task<ProofKey?> GetActiveKeyAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<ProofKey>> ListKeysAsync(CancellationToken ct = default);
+    Task AddKeyAsync(ProofKey key, CancellationToken ct = default);
 }

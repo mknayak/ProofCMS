@@ -211,7 +211,8 @@ public sealed class Snapshot
 
 // ---------- Identity ----------
 
-public enum Role { Visitor, Author, Approver, Developer, Admin }
+/// <summary>Auditor: read-only per site. Proof records, trust numbers and the audit log; no drafts, no changes.</summary>
+public enum Role { Visitor, Author, Approver, Developer, Admin, Auditor }
 
 public sealed class User
 {
@@ -236,7 +237,14 @@ public sealed class Group
     public string Name { get; set; } = "";
     public Role[] Roles { get; set; } = [];
     public string[] MemberIds { get; set; } = [];
-    public Group Clone() => (Group)MemberwiseClone();
+    /// <summary>Members whose access through this group ends at a set time (user id → when), e.g. an outside auditor.</summary>
+    public Dictionary<string, DateTimeOffset> MemberUntil { get; set; } = new();
+    public Group Clone()
+    {
+        var c = (Group)MemberwiseClone();
+        c.MemberUntil = new Dictionary<string, DateTimeOffset>(MemberUntil);
+        return c;
+    }
 }
 
 public enum ApiKeyKind { Personal, Service }
@@ -587,6 +595,56 @@ public sealed class WebhookDelivery
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
     public WebhookDelivery Clone() => (WebhookDelivery)MemberwiseClone();
+}
+
+// ---------- Proof records ----------
+
+/// <summary>
+/// One link in a site's proof chain: a frozen record of a version going live (published, rolled_back), or a later event about one
+/// (unpublished, spot_check). <see cref="Body"/> is the record as stored (format proofcms.proof/1): it names the previous record's
+/// hash and the signing key, so <see cref="Hash"/> (SHA-256 of the body) and <see cref="Signature"/> (ES256 over the body) cover the chain.
+/// The table refuses updates and deletes.
+/// </summary>
+public sealed class ProofRecord
+{
+    public string Id { get; set; } = Ids.New("prf");
+    public string SiteId { get; set; } = "";
+    /// <summary>1, 2, 3… per site, in chain order.</summary>
+    public long Seq { get; set; }
+    /// <summary>published, rolled_back, unpublished or spot_check.</summary>
+    public string Kind { get; set; } = "";
+    public string? ItemId { get; set; }
+    public string? VersionId { get; set; }
+    /// <summary>For an event: the record of the version it is about.</summary>
+    public string? AboutRecordId { get; set; }
+    /// <summary>auto (published on its own under a rule) or people, for records of a version going live.</summary>
+    public string? Approval { get; set; }
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "{}";
+    public string Hash { get; set; } = "";
+    public string? PrevHash { get; set; }
+    public string KeyId { get; set; } = "";
+    public string Signature { get; set; } = "";
+    /// <summary>Built later from stored history for a version that went live before proof records existed.</summary>
+    public bool Rebuilt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public ProofRecord Clone() => (ProofRecord)MemberwiseClone();
+    /// <summary>The number people read and quote: PR-0001.</summary>
+    public string Number => $"PR-{Seq:0000}";
+}
+
+/// <summary>A deployment's proof signing key (ECDSA P-256). The public key is published so anyone can check records offline.</summary>
+public sealed class ProofKey
+{
+    /// <summary>Key id, e.g. 2026-12-19-k7f2.</summary>
+    public string Id { get; set; } = "";
+    /// <summary>SubjectPublicKeyInfo, base64.</summary>
+    public string PublicKey { get; set; } = "";
+    /// <summary>PKCS#8 private key, encrypted with the host's secret protector.</summary>
+    public string PrivateKeyProtected { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? RetiredAt { get; set; }
+    public ProofKey Clone() => (ProofKey)MemberwiseClone();
 }
 
 // ---------- Agent review ----------

@@ -191,6 +191,14 @@ foreach (var endpoint in McpEndpoint.Every) app.MapMcp(endpoint.Path);
 app.MapProofCmsAuth();
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
+// The public keys that sign proof records, so anyone can check an exported record without trusting this server.
+app.MapGet("/.well-known/proofcms-proof-keys", async (CmsContext ctx, HttpResponse res, CancellationToken ct) =>
+{
+    res.Headers.AccessControlAllowOrigin = "*";
+    res.Headers.CacheControl = "public, max-age=300";
+    var keys = await new ProofCMS.Services.Proof.ProofPublicKeys(ctx).ExecuteAsync(ct);
+    return Results.Json(new { format = ProofCMS.Services.Proof.ProofFormat.Name, keys });
+});
 
 // ---- Signed previews (noindex, 30-minute links from get_preview).
 // With ?pick=1 (Studio's canvas) the page gets a small script: hovering outlines a block, clicking posts its id to the parent frame

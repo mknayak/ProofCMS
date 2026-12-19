@@ -245,6 +245,17 @@ Design: [ProofCMS: Change-Aware Review and Standards](https://claude.ai/artifact
 
 **Deployment vs site config.** appsettings (`ProofCMS:Review`) holds what the platform decides: the API key, `Model`, `SmallModel`, timeouts and `Guardrails` (`MinThreshold` 50, `MaxTokenBudget` 100000, `RequireSecondAdmin` true, and the defaults a site starts with: `DefaultMinorEditWords`, `DefaultTokenBudget`, `DefaultSpotCheckRate`, `DefaultSharedUsageLimit`). Sites tune inside those limits through versioned configs, because content teams change thresholds, terms and key facts far more often than you deploy, and each change needs a dry run and an audit trail. Set `RequireSecondAdmin` to false only for single-Admin installs; self-approvals are flagged in the audit log.
 
+### Proof records
+
+Design: [ProofCMS proof report: design](https://claude.ai/artifact/429a7wKkpjC8e9u8fz88V6). Every version that goes live gets a **proof record**: a frozen, signed account of what went live, what it was asked to do, who or what wrote it, where each factual claim came from, how it was reviewed and who or what let it through.
+
+- **Frozen at publish.** After each publish job (publish, approve and publish, auto-publish, scheduled publish, rollback), ProofCMS assembles the record from what it stored along the way and keeps it as one JSON document (`proofcms.proof/1`): what went live (page, version, content hash, publish job and snapshot, the record it replaced), the brief, the writers and AI clients with timestamps and who submitted it, each claim marked `key_fact`, `source` (with the source's own words, checked by code to be in it), `general_knowledge` or `not_traced`, the review (four dimensions, scores against thresholds, each check's evidence, the model, the rule and standards versions), and the decision (the rule and path, each approver with time, comment and how they confirmed, or the AI Agent under a rule). Records never hold prompts or conversations.
+- **Chained and signed.** Each record names the site's previous record by hash and is signed (ES256) with the deployment's key, made on first use and kept encrypted like other secrets. Unpublishes and spot checks are added as their own records, pointing at the record they're about; nothing is edited. The `proof_record` table refuses updates and deletes.
+- **Checkable without ProofCMS.** The public keys are at `/.well-known/proofcms-proof-keys` (key id, SPKI and PEM). A record's hash is SHA-256 of its stored text, and its signature covers that text.
+- **Who reads them:** Authors, Approvers, Admins and Auditors (the prototype's Proof menu). **Tools** (Approver and Auditor endpoints, and `/mcp`, which Studio uses): `get_proof` (by number `PR-0042`, id, version or page), `list_proofs` (filters: kind, auto or people, page, dates) and `verify_proof` (one record, or the site's whole chain, naming every record that fails and why).
+- **Auditor role.** A read-only role per site: proof records (open, verify, list) and the site's whole audit log, never drafts or changes. Every site has an empty *Auditors* group (migration 0012 adds one to existing sites). `manage_groups` action `update` with `until` ends an outside auditor's access on a set date; `whoami` shows it per site.
+- **Pages live before proof records existed** get a record built from stored history and marked rebuilt after the fact: the Worker does this at start and hourly, and also fills any record that failed to write.
+
 ### Forms
 
 The starter **Form** component (`Forms.StarterSchema`, seeded on new sites and allowed in LandingPage's `main` zone) builds any form from data: `title`, `intro`, `submit_label`, `success_message` and a list of `fields`, each with `name`, `label`, `type` (text, email, tel, url, textarea, select, radio, checkbox, date, number, hidden), `required`, `placeholder`, `help`, `options` (select, radio), `max_length` and `value` (hidden fields' fixed value).
@@ -303,9 +314,10 @@ sign-in (OAuth discovery at `/.well-known/oauth-protected-resource/<path>`), and
 | Endpoint | Tools | Skills |
 |---|---|---|
 | `/author/mcp` | ~30: reading, pages, items, media, blocks, briefs, submit | `page-authoring`, `reusable-content`, `submit-for-review` |
-| `/approver/mcp` | ~28: queue, review, comment, approve/reject, publish, rollback, spot checks, forms | `approve-submissions`, `spot-checks` |
+| `/approver/mcp` | ~31: queue, review, comment, approve/reject, publish, rollback, spot checks, forms, proof records | `approve-submissions`, `spot-checks` |
 | `/developer/mcp` | ~20: schemas, components, zones, channels | `schemas-and-components`, `channels` |
 | `/admin/mcp` | ~32: sites, people, keys, webhooks, review rules, audit, incidents, forms | `site-setup`, `review-rules`, `incident-response` |
+| `/auditor/mcp` | 6: proof records, audit log | `check-proof-records` |
 | `/mcp` | everything your roles allow (Studio uses it) | the skills of all your roles |
 | `/public/mcp/{site}` | read-only, published content, no sign-in | – |
 

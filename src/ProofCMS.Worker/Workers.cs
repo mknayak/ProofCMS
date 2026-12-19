@@ -173,3 +173,24 @@ public sealed class SafeWebhookSender : ProofCMS.Services.Webhooks.IWebhookSende
 
     public void Dispose() => _http.Dispose();
 }
+
+/// <summary>Adds proof records for live versions that have none (went live before proof records existed, or a write failed): at start, then hourly.</summary>
+public sealed class ProofBackfillWorker(ProofCMS.Services.Proof.ProofBackfill backfill, ILogger<ProofBackfillWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
+        do
+        {
+            try
+            {
+                foreach (var r in await backfill.RunAsync(stoppingToken))
+                    if (r.Rebuilt > 0) log.LogInformation("Rebuilt {Count} proof record(s) on {Site}", r.Rebuilt, r.Site);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "Proof backfill failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}
