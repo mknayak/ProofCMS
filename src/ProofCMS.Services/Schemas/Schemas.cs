@@ -10,6 +10,8 @@ namespace ProofCMS.Services.Schemas;
 
 public sealed record SaveSchemaInput(string? Site, string Key, string Name, string Kind, JsonObject Json);
 public sealed record SchemaImpact(bool Breaking, IReadOnlyList<string> Changes, int ItemsUsingSchema);
+/// <summary>The schema a package installed, as the base a site's same-key extension is flattened onto.</summary>
+internal sealed record PackageBase(JsonObject Schema, string Package, string Version);
 public sealed record SavedSchema(string SchemaId, string Key, string VersionId, int VersionNo, string Status, SchemaImpact Impact, JsonObject Outline);
 
 /// <summary>
@@ -27,7 +29,9 @@ public sealed class SaveSchemaDraft(CmsContext ctx)
     }
 
     /// <summary>The save inside a session the caller commits (packages install several schemas in one transaction).</summary>
-    internal async Task<(string Summary, SavedSchema Saved)> RunAsync(IStoreSession s, CallerContext caller, SaveSchemaInput input, CancellationToken ct)
+    /// <param name="packageBase">During a package upgrade, the package's new version of the schema: the site's own fields go on top of it.</param>
+    internal async Task<(string Summary, SavedSchema Saved)> RunAsync(IStoreSession s, CallerContext caller, SaveSchemaInput input, CancellationToken ct,
+        PackageBase? packageBase = null)
     {
         Site? site = null;
         if (input.Site is null) caller.RequireGlobal(Permission.ManageSchemas);
@@ -39,8 +43,18 @@ public sealed class SaveSchemaDraft(CmsContext ctx)
         if (SchemaExtension.BaseKey(source) is string baseKey)
         {
             if (site is null) throw CmsException.Invalid("Only site schemas can use x-extends.", "Global schemas are the bases sites extend.");
-            var (baseSchema, baseVersion) = await SchemaAccess.GlobalBaseAsync(s, baseKey, kind, ct);
-            source = SchemaExtension.Flatten(SchemaExtension.Own(source), Json.ParseObject(baseVersion.Json), baseSchema.Key, baseVersion.VersionNo);
+            if (baseKey == input.Key)
+            {
+                // Extending a package's schema under its own key, so the package's theme and lists still find it.
+                var pb = packageBase ?? await SchemaAccess.PackageBaseAsync(s, site, input.Key, ct);
+                source = SchemaExtension.Flatten(SchemaExtension.Own(source), pb.Schema, input.Key,
+                    new JsonObject { ["key"] = input.Key, ["package"] = pb.Package, ["version"] = pb.Version });
+            }
+            else
+            {
+                var (baseSchema, baseVersion) = await SchemaAccess.GlobalBaseAsync(s, baseKey, kind, ct);
+                source = SchemaExtension.Flatten(SchemaExtension.Own(source), Json.ParseObject(baseVersion.Json), baseSchema.Key, baseVersion.VersionNo);
+            }
         }
         if (kind != SchemaKind.Component && source["x-placement"] is not null)
             throw CmsException.Invalid("Only component schemas have an x-placement.", "Remove x-placement, or save this as a component.");
@@ -225,6 +239,19 @@ internal static class SchemaAccess
         if (b.CurrentVersionId is null) throw CmsException.Invalid($"x-extends: '{key}' has not been promoted yet.");
         var v = await s.Schemas.GetVersionAsync(b.CurrentVersionId, ct) ?? throw CmsException.NotFound("Schema version", b.CurrentVersionId);
         return (b, v);
+    }
+
+    /// <summary>The schema an installed package gave this site under <paramref name="key"/>, as it is in the package's files.</summary>
+    public static async Task<PackageBase> PackageBaseAsync(IStoreSession s, Site site, string key, CancellationToken ct)
+    {
+        foreach (var p in await s.Packages.ListAsync(site.Id, ct))
+        {
+            if (p.Status != PackageStatus.Installed || !p.Schemas.Contains(key, StringComparer.Ordinal)) continue;
+            if (Json.ParseObject(p.Files)[$"schemas/{key}.json"]?.ToString() is string text && Json.ParseObject(text)["schema"] is JsonObject schema)
+                return new PackageBase(schema.DeepClone().AsObject(), p.Name, p.Version);
+        }
+        throw CmsException.Invalid($"x-extends: '{key}' names this schema itself, and no package installed on {site.Key} provides it.",
+            "Extend a package's schema under its own key, or a global schema under a new key.");
     }
 
     /// <summary>

@@ -38,6 +38,11 @@ the Developer role on the site.
 - A minor or patch version may only add (new schemas, new optional fields, new zones). Removing a field or schema, changing a
   type or making a field required needs a new major version, and if items use the schema, `accept_breaking=true` after the person
   has seen the plan.
+- A site adds its own fields to a package's schema by saving it under the same key with `"x-extends"` naming that key, e.g.
+  `save_schema_draft` key `BlogPost` with `{ "x-extends": "BlogPost", "properties": { "reading_time": { "type": "integer" } } }`.
+  The package's fields can't be redefined. The key stays the same, so the package's theme and lists keep working, and an upgrade
+  puts the site's fields back on top of the new version. An upgrade that adds a field the site already added is refused: rename
+  or remove the site's field first.
 - Uninstall is refused while items use the package's schemas or another schema places them. It deprecates the schemas (they are
   kept), switches the prompts off and keeps the theme. Installing again takes them back.
 - `skills/` folders aren't supported yet (the blog package's `blogging` skill ships with ProofCMS instead), and

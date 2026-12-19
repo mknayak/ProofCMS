@@ -234,9 +234,11 @@ public sealed class SchemaDocument
 }
 
 /// <summary>
-/// Site schemas that extend a global one: <c>{ "x-extends": "Article", "properties": { ... } }</c>.
+/// Site schemas that extend a global one: <c>{ "x-extends": "Article", "properties": { ... } }</c>, saved under a new key. A site can
+/// also extend a schema that one of its packages installed, under that schema's own key (<c>BlogPost</c> extending <c>BlogPost</c>),
+/// so the package's theme and lists keep working.
 /// The stored version is flattened (base + own), so validation and publishing never chase bases at runtime.
-/// The site's own part is kept under <c>x-own</c>, so a new global version can be re-applied to every site that extends it.
+/// The site's own part is kept under <c>x-own</c>, so a new global or package version can be re-applied on top of it.
 /// Sites may add properties, required fields and zones (or more components in a base zone), never remove or redefine the base's.
 /// </summary>
 public static class SchemaExtension
@@ -251,7 +253,14 @@ public static class SchemaExtension
     /// <summary>The site's own part of a flattened document (or the document itself if it was never flattened).</summary>
     public static JsonObject Own(JsonObject json) => (json["x-own"] as JsonObject)?.DeepClone().AsObject() ?? json.DeepClone().AsObject();
 
-    public static JsonObject Flatten(JsonObject own, JsonObject baseJson, string baseKey, int baseVersion)
+    public static JsonObject Flatten(JsonObject own, JsonObject baseJson, string baseKey, int baseVersion) =>
+        Flatten(own, baseJson, baseKey, new JsonObject { ["key"] = baseKey, ["version"] = baseVersion });
+
+    /// <summary>
+    /// Merges the site's own part onto a base. <paramref name="reference"/> is what the result's x-extends records:
+    /// <c>{ key, version }</c> for a global base, <c>{ key, package, version }</c> for a package's schema extended under its own key.
+    /// </summary>
+    public static JsonObject Flatten(JsonObject own, JsonObject baseJson, string baseKey, JsonObject reference)
     {
         if (SchemaExtension.BaseKey(baseJson) is not null)
             throw CmsException.Invalid($"'{baseKey}' itself extends another schema; extend one level only.");
@@ -296,7 +305,7 @@ public static class SchemaExtension
 
         var ownCopy = own.DeepClone().AsObject();
         ownCopy["x-extends"] = baseKey;
-        merged["x-extends"] = new JsonObject { ["key"] = baseKey, ["version"] = baseVersion };
+        merged["x-extends"] = reference.DeepClone();
         merged["x-own"] = ownCopy;
         return merged;
     }

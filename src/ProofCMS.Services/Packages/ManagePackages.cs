@@ -60,7 +60,7 @@ public sealed class ManagePackages(CmsContext ctx)
         var steps = new List<PackageStep>();
         var previousFiles = record is null ? null : Json.ParseObject(record.Files);
         foreach (var schema in package.Schemas)
-            steps.Add(await ApplySchemaAsync(s, caller, st, schema, adopted.Contains(schema.Key) ? previousFiles : null, ct));
+            steps.Add(await ApplySchemaAsync(s, caller, st, package, schema, adopted.Contains(schema.Key) ? previousFiles : null, ct));
         steps.AddRange(await ApplyPromptsAsync(s, st, package, [], ct));
         if (await ApplyThemeAsync(s, caller, st, package, ct) is { } themeStep) steps.Add(themeStep);
 
@@ -106,7 +106,7 @@ public sealed class ManagePackages(CmsContext ctx)
         var steps = new List<PackageStep>();
         foreach (var schema in package.Schemas)
         {
-            var step = await ApplySchemaAsync(s, caller, st, schema, owned.Contains(schema.Key) ? previousFiles : null, ct);
+            var step = await ApplySchemaAsync(s, caller, st, package, schema, owned.Contains(schema.Key) ? previousFiles : null, ct);
             steps.Add(step);
             if (step.Breaking && !major)
                 problems.Add($"{schema.Key}: {string.Join("; ", step.Changes ?? [])}. A {(package.Version.Minor > from.Minor ? "minor" : "patch")} version may only add; make it a major version ({from.Major + 1}.0.0).");
@@ -284,8 +284,8 @@ public sealed class ManagePackages(CmsContext ctx)
     /// Saves and promotes one schema. <paramref name="previousFiles"/> is the package version the site has, so a schema whose file didn't
     /// change is left alone (no new version); null means the schema is new to the site.
     /// </summary>
-    private async Task<PackageStep> ApplySchemaAsync(IStoreSession s, CallerContext caller, Site st, PackageSchema schema, JsonObject? previousFiles,
-        CancellationToken ct)
+    private async Task<PackageStep> ApplySchemaAsync(IStoreSession s, CallerContext caller, Site st, ContentPackage package, PackageSchema schema,
+        JsonObject? previousFiles, CancellationToken ct)
     {
         var existing = await s.Schemas.GetByKeyAsync(st.Id, schema.Key, ct);
         if (existing is { SiteId: not null } && previousFiles?[$"schemas/{schema.Key}.json"] is JsonValue prev && prev.TryGetValue<string>(out var prevText)
@@ -300,7 +300,27 @@ public sealed class ManagePackages(CmsContext ctx)
             }
             return new PackageStep("schema", schema.Key, "unchanged");
         }
-        var (_, saved) = await new SaveSchemaDraft(ctx).RunAsync(s, caller, new SaveSchemaInput(st.Key, schema.Key, schema.Name, schema.Kind, (JsonObject)schema.Schema.DeepClone()), ct);
+        // A site that added its own fields to this schema (x-extends under the same key) keeps them: they go on top of the new version.
+        var json = (JsonObject)schema.Schema.DeepClone();
+        PackageBase? packageBase = null;
+        List<string> kept = [];
+        if (existing is { SiteId: not null, CurrentVersionId: not null } && await s.Schemas.GetVersionAsync(existing.CurrentVersionId, ct) is { } current
+            && Json.ParseObject(current.Json) is var currentJson && SchemaExtension.BaseKey(currentJson) == schema.Key)
+        {
+            json = SchemaExtension.Own(currentJson);
+            packageBase = new PackageBase((JsonObject)schema.Schema.DeepClone(), package.Name, package.Version.ToString());
+            kept = (json["properties"] as JsonObject)?.Select(p => p.Key).ToList() ?? [];
+        }
+        SavedSchema saved;
+        try
+        {
+            (_, saved) = await new SaveSchemaDraft(ctx).RunAsync(s, caller, new SaveSchemaInput(st.Key, schema.Key, schema.Name, schema.Kind, json), ct, packageBase);
+        }
+        catch (CmsException e) when (packageBase is not null)
+        {
+            throw CmsException.Invalid($"{schema.Key}: {st.Key} adds its own fields to it, and they don't fit {package.Name} {package.Version}'s version: {e.Message}",
+                "Rename or remove the site's clashing fields (save_schema_draft with x-extends), then upgrade again.", e.Details);
+        }
         var impact = saved.Impact;
         // Breaking changes are judged by the caller once the whole plan is known (and nothing commits if it refuses), so promote here
         // regardless: that way one call reports every schema's impact.
@@ -312,7 +332,8 @@ public sealed class ManagePackages(CmsContext ctx)
             await s.Schemas.UpdateAsync(promoted, ct);
         }
         var items = impact.Breaking ? (await ItemCountsAsync(s, st.Id, new HashSet<string> { saved.SchemaId }, ct)).GetValueOrDefault(saved.SchemaId) : 0;
-        return new PackageStep("schema", schema.Key, existing is null ? "add" : "update", impact.Breaking, impact.Changes, items);
+        var changes = kept.Count == 0 ? impact.Changes : [.. impact.Changes, $"Kept {st.Key}'s own fields: {string.Join(", ", kept)}."];
+        return new PackageStep("schema", schema.Key, existing is null ? "add" : "update", impact.Breaking, changes, items);
     }
 
     private static async Task<List<PackageStep>> ApplyPromptsAsync(IStoreSession s, Site st, ContentPackage package, IReadOnlyCollection<string> previous, CancellationToken ct)

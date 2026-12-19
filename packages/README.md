@@ -19,7 +19,8 @@ my-package/
   README.md               notes for people
 ```
 
-A minor or patch version may only add; a major version may change or remove schemas. The developer `packages` skill
+A minor or patch version may only add; a major version may change or remove schemas. A site can add its own fields to a
+package's schema (`x-extends` naming the schema's own key), and an upgrade keeps them. The developer `packages` skill
 (`src/ProofCMS.MCP/Skills/developer/packages/SKILL.md`) has the full rules.
 
 Changing a schema here changes what new installs get. Sites that already have the package keep their version until a developer
