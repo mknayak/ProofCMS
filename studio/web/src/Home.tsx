@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { QueueEntry } from "./Approval";
 import type { ProofList, ProofSummary } from "./proofs";
+import { useChangeSets } from "./ChangeSets";
+import { inSets } from "./changeSets";
 
 // ------------------------------------------------------------------------------------------------------------------
 // Each role's Home, as the prototype shows it. Authors: "What do you need to get done" with the ways in. Approvers: the
@@ -10,8 +12,9 @@ import type { ProofList, ProofSummary } from "./proofs";
 // ------------------------------------------------------------------------------------------------------------------
 
 /** "What do you need to get done, Manas?" Asks the AI when there is one; otherwise looks the words up in All content. */
-export function AuthorHero({ name, aiReady, onAsk, onSearch, onBrowse, onNew }: {
+export function AuthorHero({ name, aiReady, onAsk, onSearch, onBrowse, onNew, onChangeEverywhere }: {
   name: string; aiReady: boolean; onAsk: (text: string) => void; onSearch: (q: string) => void; onBrowse: () => void; onNew?: () => void;
+  onChangeEverywhere?: () => void;
 }) {
   const [text, setText] = useState("");
   const go = () => { const t = text.trim(); if (!t) return; if (aiReady) onAsk(t); else onSearch(t); setText(""); };
@@ -25,6 +28,7 @@ export function AuthorHero({ name, aiReady, onAsk, onSearch, onBrowse, onNew }: 
       </form>
       <div className="hero-cards">
         <button className="hero-card" onClick={onBrowse}><b>Browse the content tree</b><span>Every page and folder, and where each one stands.</span></button>
+        {onChangeEverywhere && <button className="hero-card" onClick={onChangeEverywhere}><b>Change something everywhere</b><span>A name, price or link on every page, as one change set.</span></button>}
         {onNew && <button className="hero-card" onClick={onNew}><b>+ New page</b><span>Pick a page type{aiReady ? ", or describe the page and let AI draft it" : ""}.</span></button>}
       </div>
     </section>
@@ -55,16 +59,27 @@ export function AgentDone({ site, since, onOpenRecord }: { site: string; since: 
 }
 
 /** The approver's Home: only what the rules say needs a person, then a spot check of something the AI published on its own. */
-export function ApproverHome({ queue, spots, onReview, onSpotChecks }: {
-  queue: QueueEntry[]; spots: any | null; onReview: (itemId: string) => void; onSpotChecks: () => void;
+export function ApproverHome({ site, tick, queue: all, spots, onReview, onReviewSet, onSpotChecks }: {
+  site: string; tick: number; queue: QueueEntry[]; spots: any | null; onReview: (itemId: string) => void; onReviewSet: (id: string) => void; onSpotChecks: () => void;
 }) {
+  const { sets } = useChangeSets(site, tick);
+  const hidden = inSets(sets);
+  const queue = all.filter((q) => !hidden.has(q.version.id));
+  const total = queue.length + sets.length;
   const open: any[] = spots?.open ?? [];
   return (
     <div className="home role-home">
       <div className="scrolly home-body">
-        <h1>{queue.length ? `${queue.length} ${queue.length === 1 ? "change needs" : "changes need"} your decision` : "Nothing needs your decision"}</h1>
+        <h1>{total ? `${total} ${total === 1 ? "change needs" : "changes need"} your decision` : "Nothing needs your decision"}</h1>
         <p className="muted">Everything else went live on its own because it passed the rules. You only see what the rules say needs a person.</p>
         <section className="home-list">
+          {sets.map((x) => (
+            <button key={x.id} className="home-line" onClick={() => onReviewSet(x.id)}>
+              <b>{x.title}</b>
+              <span className="muted">Change set of {x.items.length} items from {x.createdByName ?? x.createdBy}. {x.why}</span>
+              <span className="go">Review ›</span>
+            </button>
+          ))}
           {queue.map((q) => (
             <button key={q.version.id} className="home-line" onClick={() => onReview(q.item.id)}>
               <b>{q.item.name}</b>
@@ -73,7 +88,7 @@ export function ApproverHome({ queue, spots, onReview, onSpotChecks }: {
               <span className="go">Review ›</span>
             </button>
           ))}
-          {queue.length === 0 && <p className="home-line muted">Nothing waits on you.</p>}
+          {total === 0 && <p className="home-line muted">Nothing waits on you.</p>}
         </section>
         {open.length > 0 && (
           <section className="home-card spot-card">

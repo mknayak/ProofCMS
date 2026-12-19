@@ -417,6 +417,50 @@ app.get("/api/audit", need, wrap(async (req, res) => {
   }));
 }));
 
+/** Change something everywhere: find the text, then send the places kept as one change set; decide a set as a whole. */
+app.get("/api/change-sets", need, wrap(async (req, res) => {
+  const status = ["pending", "published", "sent_back", "withdrawn", "all"].includes(String(req.query.status)) ? String(req.query.status) : "pending";
+  res.json(await once(S(res), "change_set", { action: "list", site: String(req.query.site ?? ""), status }));
+}));
+
+app.get("/api/change-set", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "change_set", { action: "get", id: String(req.query.id ?? "") }));
+}));
+
+app.post("/api/find-everywhere", need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  res.json(await once(S(res), "find_everywhere", { site: String(b.site ?? ""), find: String(b.find ?? ""), replace: String(b.replace ?? ""), match_case: b.matchCase !== false }));
+}));
+
+/** Writes: errors come back with ProofCMS's own message, and a step-up link when it asks for a passkey. */
+async function changeSetWrite(res: Response, args: Record<string, unknown>) {
+  try {
+    res.json(await once(S(res), "change_set", { ...args, idempotency_key: newId("cs") }));
+  } catch (e) {
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
+    throw e;
+  }
+}
+
+app.post("/api/change-sets", need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const items = Array.isArray(b.items) ? b.items.filter((x: unknown) => typeof x === "string").slice(0, 500) : [];
+  const leftOut: Record<string, string> = {};
+  if (b.leftOut && typeof b.leftOut === "object") for (const [k, v] of Object.entries(b.leftOut)) if (typeof v === "string" && v.trim()) leftOut[k] = v.trim().slice(0, 300);
+  await changeSetWrite(res, {
+    action: "create", site: String(b.site ?? ""), find: String(b.find ?? ""), replace: String(b.replace ?? ""), items,
+    title: typeof b.title === "string" && b.title.trim() ? b.title.trim() : undefined, note: typeof b.note === "string" && b.note.trim() ? b.note.trim() : undefined,
+    left_out: Object.keys(leftOut).length ? leftOut : undefined, match_case: b.matchCase !== false,
+  });
+}));
+
+app.post("/api/change-sets/:id/decide", need, wrap(async (req, res) => {
+  const action = String(req.body?.action ?? "");
+  if (!["approve", "send_back", "withdraw"].includes(action)) return res.status(400).json({ error: "approve, send_back or withdraw." });
+  await changeSetWrite(res, { action, id: String(req.params.id), note: typeof req.body?.note === "string" && req.body.note.trim() ? req.body.note.trim() : undefined });
+}));
+
 /** Proof exports, audited by ProofCMS: one record as JSON, a period as a ZIP, or the print view of one record. */
 type ExportFile = { name: string; content: string };
 type ExportResult = { site: string; title: string; fileName: string; people: string; records: number; files: ExportFile[] };
@@ -495,7 +539,7 @@ app.post("/api/edit", need, wrap(async (req, res) => {
 /** A tool error for people: "InvalidArgument: The URL is taken.\nFix: Free alternatives: …" becomes "The URL is taken. Free alternatives: …" (field problems go separately). */
 function errorText(message: string): string {
   return message.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("- "))
-    .map((l, i) => (i === 0 ? l.replace(/^[A-Z][A-Za-z]+: /, "") : l.replace(/^Fix: /, ""))).join(" ");
+    .map((l, i) => (i === 0 ? l.replace(/^An error occurred invoking '[a-z_]+': /, "").replace(/^[A-Z][A-Za-z]+: /, "") : l.replace(/^Fix: /, ""))).join(" ");
 }
 
 function problemsOf(message: string): Array<{ path: string; message: string }> {

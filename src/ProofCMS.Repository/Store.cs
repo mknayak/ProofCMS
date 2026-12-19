@@ -38,6 +38,7 @@ public interface IStoreSession : IAsyncDisposable
     ISiteThemeRepository Themes { get; }
     ISitePackageRepository Packages { get; }
     IProofRepository Proofs { get; }
+    IChangeSetRepository ChangeSets { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -380,4 +381,16 @@ public interface IProofRepository
     Task<ProofKey?> GetActiveKeyAsync(CancellationToken ct = default);
     Task<IReadOnlyList<ProofKey>> ListKeysAsync(CancellationToken ct = default);
     Task AddKeyAsync(ProofKey key, CancellationToken ct = default);
+}
+
+public interface IChangeSetRepository
+{
+    Task<ContentChangeSet?> GetAsync(string id, CancellationToken ct = default);
+    /// <summary>The pending change set holding this version, if any.</summary>
+    Task<ContentChangeSet?> GetPendingForVersionAsync(string versionId, CancellationToken ct = default);
+    /// <summary>The change set this version was sent in, whatever became of it.</summary>
+    Task<ContentChangeSet?> GetForVersionAsync(string versionId, CancellationToken ct = default);
+    Task<IReadOnlyList<ContentChangeSet>> ListAsync(string siteId, ChangeSetStatus? status, int take, CancellationToken ct = default);
+    Task AddAsync(ContentChangeSet set, CancellationToken ct = default);
+    Task UpdateAsync(ContentChangeSet set, CancellationToken ct = default);
 }

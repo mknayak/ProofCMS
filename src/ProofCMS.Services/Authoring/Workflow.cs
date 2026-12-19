@@ -77,10 +77,12 @@ public sealed class SubmitForApproval(CmsContext ctx)
 /// <summary>withdraw_submission: pulls a pending submission back to draft.</summary>
 public sealed class WithdrawSubmission(CmsContext ctx)
 {
-    public async Task<WriteResult<VersionSummary>> ExecuteAsync(CallerContext caller, string itemOrVersion, WriteOptions opts, string? site = null, CancellationToken ct = default)
+    public async Task<WriteResult<VersionSummary>> ExecuteAsync(CallerContext caller, string itemOrVersion, WriteOptions opts, string? site = null, CancellationToken ct = default,
+        string? changeSet = null)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var (item, version) = await Load.TargetAsync(s, caller, itemOrVersion, Permission.SubmitForApproval, i => i.LatestVersionId, ct, site);
+        await Review.ChangeSetGuard.EnsureNotInSetAsync(s, version, changeSet, "be withdrawn", ct);
         var evt = VersionWorkflow.Apply(version, WorkflowAction.Withdraw, caller.UserId, caller.Agent, "withdrawn", ctx.Clock.UtcNow).By(caller);
         await s.Versions.UpdateAsync(version, ct);
         await s.Versions.AddEventAsync(evt, ct);

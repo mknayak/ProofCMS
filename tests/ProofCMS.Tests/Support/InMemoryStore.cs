@@ -63,6 +63,7 @@ public sealed class InMemoryStore : IStore
         public List<ExternalLogin> External = new();
         public Dictionary<string, ProofRecord> Proofs = new();
         public Dictionary<string, ProofKey> ProofKeys = new();
+        public Dictionary<string, ContentChangeSet> ChangeSets = new();
         public long Seq;
 
         public Data Clone() => new()
@@ -109,6 +110,7 @@ public sealed class InMemoryStore : IStore
             External = External.ToList(),
             Proofs = Proofs.ToDictionary(k => k.Key, v => v.Value.Clone()),
             ProofKeys = ProofKeys.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            ChangeSets = ChangeSets.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Seq = Seq,
         };
     }
@@ -117,7 +119,7 @@ public sealed class InMemoryStore : IStore
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
         IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
-        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository
+        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository, IChangeSetRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -143,6 +145,7 @@ public sealed class InMemoryStore : IStore
         public IFormSubmissionRepository FormSubmissions => this;
         public ISiteThemeRepository Themes => this;
         public IProofRepository Proofs => this;
+        public IChangeSetRepository ChangeSets => this;
         public ISitePackageRepository Packages => this;
 
         Task<IReadOnlyList<SitePackage>> ISitePackageRepository.ListAsync(string siteId, CancellationToken ct) =>
@@ -424,6 +427,18 @@ public sealed class InMemoryStore : IStore
 
         // Auth
         private static Task Done => Task.CompletedTask;
+
+        // ---- change sets
+        Task<ContentChangeSet?> IChangeSetRepository.GetAsync(string id, CancellationToken ct) => R(d.ChangeSets.GetValueOrDefault(id)?.Clone());
+        Task<ContentChangeSet?> IChangeSetRepository.GetPendingForVersionAsync(string versionId, CancellationToken ct) =>
+            R(d.ChangeSets.Values.FirstOrDefault(c => c.Status == ChangeSetStatus.Pending && c.VersionIds.Contains(versionId))?.Clone());
+        Task<ContentChangeSet?> IChangeSetRepository.GetForVersionAsync(string versionId, CancellationToken ct) =>
+            R(d.ChangeSets.Values.Where(c => c.VersionIds.Contains(versionId)).OrderByDescending(c => c.CreatedAt).FirstOrDefault()?.Clone());
+        Task<IReadOnlyList<ContentChangeSet>> IChangeSetRepository.ListAsync(string siteId, ChangeSetStatus? status, int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ContentChangeSet>>(d.ChangeSets.Values.Where(c => c.SiteId == siteId && (status is null || c.Status == status))
+                .OrderByDescending(c => c.CreatedAt).Take(take).Select(c => c.Clone()).ToList());
+        Task IChangeSetRepository.AddAsync(ContentChangeSet c, CancellationToken ct) { d.ChangeSets[c.Id] = c.Clone(); return Done; }
+        Task IChangeSetRepository.UpdateAsync(ContentChangeSet c, CancellationToken ct) { d.ChangeSets[c.Id] = c.Clone(); return Done; }
 
         // ---- proof records (append-only, like the database table)
         Task IProofRepository.LockAsync(string name, CancellationToken ct) => Done;

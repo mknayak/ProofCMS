@@ -100,7 +100,11 @@ public sealed class AddComment(CmsContext ctx)
     }
 }
 
-public sealed record ApproveInput(string Version, string? Comment = null, bool PublishNow = false, DateTimeOffset? PublishAt = null);
+public sealed record ApproveInput(string Version, string? Comment = null, bool PublishNow = false, DateTimeOffset? PublishAt = null)
+{
+    /// <summary>Set by change_set approve: the set this approval is part of. A version in a pending set can't be approved on its own.</summary>
+    public string? ChangeSet { get; init; }
+}
 public sealed record ApproveResult(VersionSummary Version, PublishOutcome? Publish, int Approvals = 1, int RequiredApprovals = 1)
 {
     /// <summary>True once enough different people have approved; until then the version stays in the approval queue.</summary>
@@ -123,6 +127,7 @@ public sealed class Approve(CmsContext ctx)
         await using (var s = await ctx.Store.OpenAsync(ct))
         {
             (item, version) = await Load.TargetAsync(s, caller, input.Version, Permission.Approve, i => i.LatestVersionId, ct);
+            await ChangeSetGuard.EnsureNotInSetAsync(s, version, input.ChangeSet, "approve", ct);
             ApprovalRules.EnsureCanApprove(version, caller.UserId);
             // Version binding: an agent review result (and so this approval) applies to one exact content version and brief.
             if (await s.Reviews.GetLatestAsync(version.Id, ct) is { Status: ReviewStatus.Completed } reviewed && reviewed.ReviewHash != ReviewHash.For(version))
@@ -189,7 +194,11 @@ public sealed class Approve(CmsContext ctx)
     }
 }
 
-public sealed record RejectInput(string Version, string Reason, IReadOnlyDictionary<string, string>? FieldComments = null);
+public sealed record RejectInput(string Version, string Reason, IReadOnlyDictionary<string, string>? FieldComments = null)
+{
+    /// <summary>Set by change_set send_back: the set this is part of.</summary>
+    public string? ChangeSet { get; init; }
+}
 
 /// <summary>reject: sends the version back to draft with reasons, as comments the author sees in my_work.</summary>
 public sealed class Reject(CmsContext ctx)
@@ -199,6 +208,7 @@ public sealed class Reject(CmsContext ctx)
         if (string.IsNullOrWhiteSpace(input.Reason)) throw CmsException.Invalid("A rejection needs a reason the author can act on.");
         await using var s = await ctx.Store.OpenAsync(ct);
         var (item, version) = await Load.TargetAsync(s, caller, input.Version, Permission.Approve, i => i.LatestVersionId, ct);
+        await ChangeSetGuard.EnsureNotInSetAsync(s, version, input.ChangeSet, "send back", ct);
         var evt = VersionWorkflow.Apply(version, WorkflowAction.Reject, caller.UserId, caller.Agent, input.Reason, ctx.Clock.UtcNow).By(caller);
         version.ApprovedBy = null;
         await s.Versions.UpdateAsync(version, ct);
@@ -407,4 +417,15 @@ internal static class PublishFlow
         job.Status == PublishJobStatus.Succeeded
             ? $"Live in {sw.ElapsedMilliseconds} ms: {string.Join(", ", labels)} ({job.PagesWritten} object(s) written, {job.ObjectsReused} reused)."
             : $"Publish job {job.Id} failed: {job.Error}. The content is marked published; run publish again to retry.";
+}
+
+/// <summary>A version in a pending change set is decided with its set, never on its own.</summary>
+internal static class ChangeSetGuard
+{
+    public static async Task EnsureNotInSetAsync(IStoreSession s, ItemVersion version, string? fromSet, string what, CancellationToken ct)
+    {
+        if (await s.ChangeSets.GetPendingForVersionAsync(version.Id, ct) is { } set && set.Id != fromSet)
+            throw CmsException.Conflict($"v{version.VersionNo} is part of the change set \"{set.Title}\" ({set.VersionIds.Length} items), so it can't {what} on its own.",
+                $"Use change_set with id {set.Id} to {what} the whole set.");
+    }
 }

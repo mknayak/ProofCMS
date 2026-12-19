@@ -1,5 +1,5 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "reviews" | "proof" | "trust" | "audit" | "admin";
+export type Area = "home" | "pages" | "shared" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 

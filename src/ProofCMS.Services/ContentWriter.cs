@@ -184,7 +184,7 @@ internal sealed class ContentWriter(CmsContext ctx, IStoreSession s)
 
     /// <summary>Applies a change to the item's draft, creating the draft if needed.</summary>
     public async Task<WriteResult<VersionSummary>> EditAsync(CallerContext caller, Item item, string action,
-        Func<JsonObject, PageMeta, (JsonObject Fields, PageMeta Meta, string Summary)> change, WriteOptions opts, CancellationToken ct)
+        Func<JsonObject, PageMeta, (JsonObject Fields, PageMeta Meta, string Summary)> change, WriteOptions opts, CancellationToken ct, bool commit = true)
     {
         caller.Require(item.SiteId, Permission.EditContent);
         var (draft, isNew) = await EnsureDraftAsync(caller, item, ct);
@@ -194,7 +194,7 @@ internal sealed class ContentWriter(CmsContext ctx, IStoreSession s)
         var diff = await SaveAsync(item, draft, fields, meta, isNew, schema, ct);
         if (!isNew) await s.Items.UpdateAsync(item, ct); // the change may rename the item (e.g. a page title)
         await Audit.WriteAsync(s, ctx, caller, action, summary, item.SiteId, item.Id, draft.Id, diff, ct: ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
+        if (!opts.DryRun && commit) await s.CommitAsync(ct);
         return new WriteResult<VersionSummary>(summary + (isNew ? $" New draft v{draft.VersionNo} created." : ""), opts.DryRun, Shape.Version(draft), diff);
     }
 }
