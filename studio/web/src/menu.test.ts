@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultTab, menuItems, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultTab, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
   assert.deepEqual(author, ["home", "pages", "shared"]);
   const admin = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0 }).map((m) => m.area);
   assert.deepEqual(admin, ["home", "pages", "shared", "reviews", "admin"]);
+});
+
+test("Proof shows for those who may read records, and an Auditor sees only that", () => {
+  const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, canReadProof: true }).map((m) => m.area);
+  assert.deepEqual(author, ["home", "pages", "shared", "proof"]);
+  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, auditorOnly: true }).map((m) => m.area), ["proof"]);
+  assert.ok(isAuditorOnly(["auditor"]));
+  assert.ok(!isAuditorOnly(["auditor", "author"]));
+  assert.ok(readsProof(["approver"]));
+  assert.ok(!readsProof(["developer"]));
 });
 
 test("counts show only when something waits", () => {
@@ -29,7 +39,7 @@ test("the menu follows an opened item into its tree", () => {
 
 test("a page opens on itself, with Fields, Changes, History and Checks beside it", () => {
   assert.equal(defaultTab("page"), "preview");
-  assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks"]);
+  assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks", "proof"]);
   assert.deepEqual(workspaceTabs("page", true).more, ["submit", "review", "brief", "blocks", "json"]);
 });
 

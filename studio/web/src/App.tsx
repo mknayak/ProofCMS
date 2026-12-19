@@ -9,7 +9,8 @@ import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultTab, menuItems, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultTab, isAuditorOnly, menuItems, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { ProofRecords, ProofTab } from "./Proof";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -78,8 +79,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const canApprove = roles.includes("approver") || roles.includes("admin");
   const isSiteAdmin = roles.includes("admin");
   const canCreate = roles.includes("author") || roles.includes("admin");
-  const [area, setArea] = useState<Area>("home");
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : "author";
+  const canReadProof = readsProof(roles);
+  const auditorOnly = isAuditorOnly(roles);
+  const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
+  const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" ? "proof" : "author";
   // With no AI key there's no chat: the editor, review and approval all work without a model.
   const aiReady = me.aiReady !== false;
   const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
@@ -114,7 +118,10 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   openRef.current = openItem;
 
   useEffect(() => { if (site) writeStore("studio.site", site); }, [site]);
-  useEffect(() => { if ((area === "reviews" && !canApprove) || (area === "admin" && !isSiteAdmin)) setArea("home"); }, [canApprove, isSiteAdmin, area]);
+  useEffect(() => {
+    if (auditorOnly) { if (area !== "proof") setArea("proof"); return; }
+    if ((area === "reviews" && !canApprove) || (area === "admin" && !isSiteAdmin) || (area === "proof" && !canReadProof)) setArea("home");
+  }, [canApprove, isSiteAdmin, canReadProof, auditorOnly, area]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
   const refreshWork = useCallback(() => {
@@ -314,7 +321,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </header>
 
       <div className="shell">
-      {site && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} work={work}
+      {site && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work}
         onArea={(a) => { setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } }} />}
       <div className="area">
       {!site ? (
@@ -355,6 +362,9 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               onAsk={aiReady ? (text) => { setPane("chat"); void send(text); } : undefined} onSettled={afterChange} onChanged={afterChange} onOpen={(id) => open(id)} />
           </div>
         </>
+      ) : mode === "proof" ? (
+        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove}
+          onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
       ) : mode === "admin" ? (
         <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (
@@ -388,11 +398,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 // workspace on the /web and /data trees; Reviews is the approver's queue; Admin is the site's settings and rules.
 // ------------------------------------------------------------------------------------------------------------------
 
-function SideMenu({ area, canApprove, isSiteAdmin, work, onArea }: {
-  area: Area; canApprove: boolean; isSiteAdmin: boolean; work: any; onArea: (a: Area) => void;
+function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, work, onArea }: {
+  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; work: any; onArea: (a: Area) => void;
 }) {
   const w = work?.work;
-  const items = menuItems({ canApprove, isSiteAdmin, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, mine: workCount(w), queue: work?.queue?.length ?? 0 });
   return (
     <nav className="side" aria-label="Studio">
       {items.map((m) => (
@@ -798,6 +808,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {detail && shown === "review" && <ReviewPanel status={review} latestNo={latest?.versionNo} />}
         {detail && shown === "brief" && <BriefView status={review} />}
         {detail && shown === "checks" && <ChecksView data={checks ?? null} />}
+        {detail && item && shown === "proof" && <ProofTab site={item.site} itemId={item.id} live={!!live} />}
         {detail && shown === "json" && <CopyBlock text={JSON.stringify({ fields: detail.fields, meta: detail.meta }, null, 2)} />}
         {detail && shown === "history" && (
           <ul className="hist">

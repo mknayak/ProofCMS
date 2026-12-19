@@ -44,6 +44,7 @@ Every part of Studio is one click away in the menu on the left (a row across the
 | **Shared content** | The same workspace on shared content (`/data`) that many pages reuse |
 | **Reviews** | Approvers and Admins: the approval queue, with how many are waiting |
 | **Admin** | Site Admins: AI review history, rules, standards, workflow rules and insights |
+| **Proof** | Authors, Approvers, Admins and Auditors: the signed proof record of every version that went live, with filters, Verify signature, Verify every record and Export JSON (the exact signed text). Approvers can spot-check a page the AI published on its own from its record. An Auditor sees only this, read-only, with the date their access ends |
 
 Opening an item moves the menu to the tree it lives in, so a page opened from Home shows under Pages and a shared item under Shared content.
 
@@ -53,7 +54,7 @@ Opening an item moves the menu to the tree it lives in, so a page opened from Ho
 |---|---|---|
 | **Navigator** (left) | Seeing what exists: the page tree (`/web`) under Pages or shared content (`/data`) under Shared content, and search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
 | **Chat** (middle, only with an AI key) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
-| **Canvas** (right) | Proof | **Page** (the preview), **Fields**, **Changes**, **History** and **Checks**, with **More** for Submit, AI review, Brief, Zones and blocks and JSON, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
+| **Canvas** (right) | Proof | **Page** (the preview), **Fields**, **Changes**, **History**, **Checks** and **Proof** (the live version's proof record), with **More** for Submit, AI review, Brief, Zones and blocks and JSON, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
 
 The preview loads `get_preview`'s signed link with `?pick=1`, which makes ProofCMS add a small picker script (hover outline and a label naming the block, click posts the block id to Studio).
 

@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { runAction, type ReviewView } from "./api";
 import { approvalsLine, isLastApproval } from "./approvals";
+import { willRecord } from "./proofs";
 
 export type QueueEntry = {
   item: { id: string; name: string; url?: string | null; path: string };
@@ -103,6 +104,12 @@ export function Decision({ site, q, onDone }: { site: string; q: QueueEntry; onD
           placeholder="What to change, or a word on why it's good to go. Needed to send it back." />
       </label>
       {blocked && <p className="small muted">{blocked}</p>}
+      {!blocked && (
+        <div className="record-will" aria-label="What the proof record will say">
+          <b>What the proof record will say</b>
+          <ul>{willRecord(q).map((l) => <li key={l}>{l}</li>)}</ul>
+        </div>
+      )}
       <div className="acts flat">
         {confirmSend ? (
           <>
@@ -117,7 +124,7 @@ export function Decision({ site, q, onDone }: { site: string; q: QueueEntry; onD
           </>
         )}
       </div>
-      <p className="small muted">{last ? `Approving publishes v${q.version.versionNo} at ${where} and asks you to confirm it's you with a passkey or authenticator.` : "Your approval is recorded, and it goes live once the others approve."}</p>
+      <p className="small muted">{last ? `Approving publishes v${q.version.versionNo} at ${where}.` : "Your approval is recorded, and it goes live once the others approve."} Approving asks for your passkey. The proof record keeps who approved and how they confirmed it.</p>
       {err && <p className="error small" role="alert">{err}</p>}
       {stepUp !== null && (
         <StepUpDialog url={stepUp} text={last ? `${name} goes live at ${where} as soon as you confirm.` : "Your approval is recorded once you confirm."}

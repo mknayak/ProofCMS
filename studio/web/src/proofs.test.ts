@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { backedBy, confirmedWith, howApproved, readOnlyUntil, signedExport, willRecord, type ProofSummary } from "./proofs";
+
+const base: ProofSummary = { id: "prf_1", record: "PR-0042", seq: 42, kind: "published", title: "RAG", summary: "", recordedAt: "2026-12-19T10:00:00Z", rebuilt: false };
+
+test("the list says how each record went live", () => {
+  assert.equal(howApproved({ ...base, approval: "auto" }), "Published on its own");
+  assert.equal(howApproved({ ...base, approval: "people" }), "Approved by people");
+  assert.equal(howApproved({ ...base, kind: "spot_check", about: "PR-0041" }), "Spot check of PR-0041");
+  assert.equal(howApproved({ ...base, kind: "unpublished" }), "Taken down");
+});
+
+test("claims and confirmations read as plain words", () => {
+  assert.deepEqual(backedBy("source"), { text: "Backed by a source", ok: true });
+  assert.equal(backedBy("not_traced").ok, false);
+  assert.equal(confirmedWith("passkey"), "with passkey");
+  assert.equal(confirmedWith("totp"), "with authenticator code");
+  assert.equal(confirmedWith("sso:entra"), "with single sign-on (entra)");
+});
+
+test("an approver sees what their decision adds to the record", () => {
+  const last = willRecord({ approvals: 1, requiredApprovals: 2, approvedByNames: ["Alex Tan"], className: "Policy and legal" });
+  assert.match(last[0], /Approved by 2 of 2 people under the Policy and legal rule/);
+  assert.match(last[2], /Alex Tan, you/);
+  const first = willRecord({ approvals: 0, requiredApprovals: 2 });
+  assert.match(first[0], /1 of 2/);
+});
+
+test("an auditor's banner names the end date", () => {
+  assert.match(readOnlyUntil("2027-03-31T16:00:00Z"), /^Read-only access until /);
+  assert.match(readOnlyUntil(null), /^Read-only access\./);
+});
+
+test("the signed export carries the exact signed text", () => {
+  const out = JSON.parse(signedExport({ summary: base, record: {}, body: "{\"a\":1}", later: [],
+    integrity: { hash: "h", keyId: "k", algorithm: "ES256", signature: "s", verified: true } }));
+  assert.equal(out.body, "{\"a\":1}");
+  assert.equal(out.key_id, "k");
+});

@@ -368,6 +368,30 @@ app.get("/api/content", need, wrap(async (req, res) => {
   }));
 }));
 
+/**
+ * Proof records: the signed record of every version that went live (list_proofs, get_proof, verify_proof). Read-only; ProofCMS checks
+ * who may read them (Authors, Approvers, Admins and Auditors). No model is involved.
+ */
+app.get("/api/proofs", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  const kind = ["published", "rolled_back", "unpublished", "spot_check"].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
+  const approval = ["auto", "people"].includes(String(req.query.approval)) ? String(req.query.approval) : undefined;
+  const before = Number(req.query.before);
+  res.json(await once(S(res), "list_proofs", {
+    site: String(req.query.site ?? ""), kind, approval, item: str("item"), from: str("from"), to: str("to"),
+    before: Number.isInteger(before) && before > 0 ? before : undefined, take: Math.min(Math.max(Number(req.query.take) || 50, 1), 200),
+  }));
+}));
+
+app.get("/api/proof", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "get_proof", { site: String(req.query.site ?? ""), reference: String(req.query.ref ?? "") }));
+}));
+
+app.get("/api/proof/verify", need, wrap(async (req, res) => {
+  const record = typeof req.query.record === "string" && req.query.record ? req.query.record : undefined;
+  res.json(await once(S(res), "verify_proof", { site: String(req.query.site ?? ""), record }));
+}));
+
 /** The page types an author can create (page schemas). */
 app.get("/api/page-types", need, wrap(async (req, res) => {
   res.json(await once(S(res), "list_schemas", { site: String(req.query.site ?? ""), kind: "page" }));
