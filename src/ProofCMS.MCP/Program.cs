@@ -392,14 +392,20 @@ app.Run();
 static class PreviewPicker
 {
     public const string Script = """
-<style>[data-block],[data-include]{cursor:pointer}.lc-pick-hover{outline:2px dashed #e4002b!important;outline-offset:-2px}.lc-pick-on{outline:2px solid #e4002b!important;outline-offset:-2px}</style>
+<style>[data-block],[data-include]{cursor:pointer}.lc-pick-hover{outline:2px dashed #e4002b!important;outline-offset:-2px}.lc-pick-on{outline:2px solid #e4002b!important;outline-offset:-2px}
+#lc-pick-tag{position:absolute;z-index:2147483647;pointer-events:none;background:#111;color:#fff;font:600 12px/1.6 system-ui,sans-serif;padding:1px 8px;border-radius:0 0 4px 0;display:none}</style>
 <script>(function(){
-  var last=null;
+  var last=null,tag=document.createElement('div');tag.id='lc-pick-tag';
   function blk(e){return e.target&&e.target.closest?e.target.closest('[data-block],[data-include]'):null}
-  document.addEventListener('mouseover',function(e){var b=blk(e);if(last&&last!==b)last.classList.remove('lc-pick-hover');if(b){b.classList.add('lc-pick-hover');last=b}});
+  function typeOf(b){return (b.className.match(/\blc-(?!block\b|pick)([a-z0-9_-]+)/)||[])[1]||''}
+  function name(b){var t=typeOf(b).replace(/[-_]+/g,' ');t=t?t.charAt(0).toUpperCase()+t.slice(1):'Block';return (b.hasAttribute('data-include')?'Shared: ':'')+t+' \u00b7 click to change'}
+  document.addEventListener('mouseover',function(e){var b=blk(e);if(last&&last!==b)last.classList.remove('lc-pick-hover');
+    if(!b){tag.style.display='none';return}b.classList.add('lc-pick-hover');last=b;
+    if(!tag.parentNode)document.body.appendChild(tag);var r=b.getBoundingClientRect();tag.textContent=name(b);
+    tag.style.left=(r.left+window.scrollX)+'px';tag.style.top=(r.top+window.scrollY)+'px';tag.style.display='block'});
   document.addEventListener('click',function(e){var b=blk(e);if(!b)return;e.preventDefault();e.stopPropagation();
     document.querySelectorAll('.lc-pick-on').forEach(function(x){x.classList.remove('lc-pick-on')});b.classList.add('lc-pick-on');
-    var type=(b.className.match(/\blc-(?!block\b|pick)([a-z0-9_-]+)/)||[])[1]||'';
+    var type=typeOf(b);
     var text=(b.innerText||'').replace(/\s+/g,' ').trim().slice(0,80);
     parent.postMessage({source:'proofcms-preview',kind:'block',block:b.getAttribute('data-block'),include:b.getAttribute('data-include'),type:type,text:text},'*')},true);
 })();</script>
