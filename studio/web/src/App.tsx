@@ -5,6 +5,7 @@ import {
 import { AdminConsole, type Tab as AdminTab } from "./AdminConsole";
 import { AdminOverview, AgentDone, ApproverHome, AuthorHero, lastVisit } from "./Home";
 import { ChangeEverywhere, ChangeSetReview, useChangeSets } from "./ChangeSets";
+import { FormsScreen, MediaScreen } from "./Library";
 import { inSets } from "./changeSets";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
@@ -87,7 +88,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const auditorOnly = isAuditorOnly(roles);
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" ? area : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
   const [reviewPick, setReviewPick] = useState<string | null>(null);
   const [setPick, setSetPick] = useState<string | null>(null);
@@ -406,6 +407,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
       ) : mode === "trust" ? (
         <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />
+      ) : mode === "media" ? (
+        <MediaScreen site={site} onOpen={(id, name) => { open(id, { label: name }); setPane("canvas"); }} />
+      ) : mode === "forms" ? (
+        <FormsScreen site={site} onOpen={(id, name) => { open(id, { label: name }); setPane("canvas"); }}
+          onAsk={aiReady ? (text) => { setArea("pages"); setPane("chat"); void send(text); } : undefined} />
       ) : mode === "change" ? (
         <ChangeEverywhere site={site} onDone={() => afterChange()} onOpen={(id, name) => open(id, { label: name })} />
       ) : mode === "audit" ? (

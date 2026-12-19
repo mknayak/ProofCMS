@@ -56,7 +56,9 @@ app.all("/mcp-proxy/:id", express.raw({ type: "*/*", limit: "4mb" }), async (req
   }
 });
 
-app.use(express.json({ limit: "256kb" }));
+// Bodies are small, except a media upload (a file, base64), which has its own limit on its route.
+const smallJson = express.json({ limit: "256kb" });
+app.use((req, res, next) => (req.path === "/api/media/upload" ? next() : smallJson(req, res, next)));
 app.use(cookieParser());
 
 const COOKIE = "proofcms_studio";
@@ -415,6 +417,35 @@ app.get("/api/audit", need, wrap(async (req, res) => {
     site: String(req.query.site ?? ""), user_email: str("user"), item: str("item"), agent: str("agent"),
     take: Math.min(Math.max(Number(req.query.take) || 100, 1), 500),
   }));
+}));
+
+/** Media and Forms screens. */
+app.get("/api/media", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "media_library", { site: String(req.query.site ?? "") }));
+}));
+
+app.post("/api/media/upload", express.json({ limit: "15mb" }), need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  if (typeof b.content !== "string" || !b.content) return res.status(400).json({ error: "Pick a file to upload." });
+  try {
+    res.json(await once(S(res), "upload_media", {
+      site: String(b.site ?? ""), file_name: String(b.fileName ?? "upload"), content_base64: b.content, alt: str(b.alt), name: str(b.name),
+      idempotency_key: newId("up"),
+    }));
+  } catch (e) {
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
+    throw e;
+  }
+}));
+
+app.get("/api/forms", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "forms_overview", { site: String(req.query.site ?? "") }));
+}));
+
+app.get("/api/form-entries", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  res.json(await once(S(res), "list_form_submissions", { site: String(req.query.site ?? ""), form: str("form"), block_id: str("block"), take: 500 }));
 }));
 
 /** Change something everywhere: find the text, then send the places kept as one change set; decide a set as a whole. */
