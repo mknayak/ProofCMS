@@ -87,7 +87,7 @@ public sealed class ProofTrust(CmsContext ctx)
     }
 
     /// <summary>The names AI clients and the review agent use. Studio, the CLI and seed scripts are how people work, not AI.</summary>
-    private static bool IsAiClient(string? client) =>
+    public static bool IsAiClient(string? client) =>
         client is { Length: > 0 } c && !c.Equals("Studio", StringComparison.OrdinalIgnoreCase) && !c.Equals("bootstrap", StringComparison.OrdinalIgnoreCase)
         && !c.Equals("browser", StringComparison.OrdinalIgnoreCase) && !c.Equals("scheduler", StringComparison.OrdinalIgnoreCase) && !c.Equals("test", StringComparison.OrdinalIgnoreCase);
 

@@ -356,7 +356,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           top={homeKind === "admin"
             ? <AdminOverview site={site} siteName={sites.find((s) => s.site === site)?.name ?? site} waiting={work?.queue?.length ?? 0}
                 onReviews={() => setArea("reviews")} onProof={() => setArea("proof")} onAudit={() => setArea("audit")} onTrust={() => setArea("trust")}
-                onRules={() => { setAdminStart("rules"); setArea("admin"); }} />
+                onRules={() => { setAdminStart("rules"); setArea("admin"); }} onAgents={() => { setAdminStart("agents"); setArea("admin"); }} />
             : <AuthorHero name={firstName(me.user.name, me.user.email)} aiReady={aiReady}
                 onAsk={(text) => { setArea("pages"); setPane("chat"); void send(text); }} onSearch={(q) => setHomeSearch({ q, n: Date.now() })}
                 onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />}
