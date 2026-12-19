@@ -4,14 +4,14 @@ import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, 
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
-  assert.deepEqual(author, ["home", "pages", "shared"]);
+  assert.deepEqual(author, ["home", "pages", "shared", "media", "forms"]);
   const admin = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0 }).map((m) => m.area);
-  assert.deepEqual(admin, ["home", "pages", "shared", "reviews", "trust", "audit", "admin"]);
+  assert.deepEqual(admin, ["home", "pages", "shared", "media", "forms", "reviews", "trust", "audit", "admin"]);
 });
 
 test("Proof shows for those who may read records, and an Auditor sees only that", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, canReadProof: true }).map((m) => m.area);
-  assert.deepEqual(author, ["home", "pages", "shared", "proof"]);
+  assert.deepEqual(author, ["home", "pages", "shared", "media", "forms", "proof"]);
   assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, auditorOnly: true }).map((m) => m.area), ["proof", "trust", "audit"]);
   assert.ok(isAuditorOnly(["auditor"]));
   assert.ok(!isAuditorOnly(["auditor", "author"]));
