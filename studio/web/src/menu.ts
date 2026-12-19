@@ -60,3 +60,22 @@ export function workspaceTabs(kind: string, canSubmit: boolean): { main: CanvasT
 export function defaultTab(kind: string): CanvasTab {
   return kind === "page" ? "preview" : "edit";
 }
+
+/** Which Home someone lands on, as the prototype shows each role. Admins get the site's week; approvers who don't write get the
+ *  decisions waiting on them; everyone else who writes gets "What do you need to get done". Auditors have no Home. */
+export type HomeKind = "author" | "approver" | "admin" | "none";
+export function homeFor(roles: string[]): HomeKind {
+  if (isAuditorOnly(roles)) return "none";
+  if (roles.includes("admin")) return "admin";
+  if (roles.includes("approver") && !roles.includes("author")) return "approver";
+  return "author";
+}
+
+/** The phone layout starts below this width (the prototype's Mobile board). */
+export const PHONE_MAX = 720;
+
+/** First name for a greeting: the first word of the name, or the part of the email before @. */
+export function firstName(name?: string | null, email?: string | null): string {
+  const n = (name ?? "").trim().split(/\s+/)[0];
+  return n || (email ?? "").split("@")[0] || "there";
+}

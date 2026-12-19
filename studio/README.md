@@ -35,11 +35,11 @@ Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx pla
 
 ## The left menu
 
-Every part of Studio is one click away in the menu on the left (a row across the top on narrow screens):
+Every part of Studio is one click away in the menu on the left. The ☰ button hides it on a computer; on a phone (under 720px wide) it opens the menu as a drawer, the workspace switches between **List**, **Chat** and **View** from a bar at the bottom, an opened page fills the screen with a back button, and editing a picked block opens as a sheet from the bottom. Between 720 and 980px the menu is a row across the top:
 
 | Menu | What's there |
 |---|---|
-| **Home** | My work and All content, as below. Its count is how many of your pages need something from you |
+| **Home** | Different for each role, as in the prototype. Authors: "What do you need to get done" (asks the AI, or searches pages with no AI key), Browse the content tree and New page, then My work and All content as below, with what AI agents published on their own since your last visit (from the proof records). Approvers who don't write: the changes waiting on their decision and a spot check. Admins: the site's week in four numbers (waiting for a person, went live on their own, sent back, spot checks where people disagreed), each opening where it comes from, above My work and All content. The menu count is how many of your pages need something from you |
 | **Pages** | The workspace on the page tree (`/web`): navigator, chat and canvas |
 | **Shared content** | The same workspace on shared content (`/data`) that many pages reuse |
 | **Reviews** | Approvers and Admins: the approval queue, with how many are waiting |

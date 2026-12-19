@@ -394,7 +394,7 @@ app.get("/api/proof/verify", need, wrap(async (req, res) => {
 
 app.get("/api/trust", need, wrap(async (req, res) => {
   const days = Number(req.query.days);
-  res.json(await once(S(res), "proof_trust", { site: String(req.query.site ?? ""), days: [30, 90].includes(days) ? days : 30 }));
+  res.json(await once(S(res), "proof_trust", { site: String(req.query.site ?? ""), days: [7, 30, 90].includes(days) ? days : 30 }));
 }));
 
 app.get("/api/audit", need, wrap(async (req, res) => {

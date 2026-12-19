@@ -2,14 +2,15 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
-import { AdminConsole } from "./AdminConsole";
+import { AdminConsole, type Tab as AdminTab } from "./AdminConsole";
+import { AdminOverview, AgentDone, ApproverHome, AuthorHero, lastVisit } from "./Home";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultTab, isAuditorOnly, menuItems, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { ProofRecords, ProofTab } from "./Proof";
 import { AuditLogView, Trust } from "./Trust";
 
@@ -86,6 +87,18 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
   const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
+  const [reviewPick, setReviewPick] = useState<string | null>(null);
+  const [adminStart, setAdminStart] = useState<AdminTab | undefined>(undefined);
+  const [homeSearch, setHomeSearch] = useState<{ q: string; n: number } | null>(null);
+  const homeKind = homeFor(roles);
+  const since = useMemo(() => (site ? lastVisit(site) : ""), [site]);
+  // The menu: a column on a computer that can be hidden; a drawer on a phone.
+  const narrow = useNarrow(PHONE_MAX);
+  const [menuShown, setMenuShown] = useState(() => readStore("studio.menu") !== "0");
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => { writeStore("studio.menu", menuShown ? "1" : "0"); }, [menuShown]);
+  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  const goArea = (a: Area) => { setDrawer(false); setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } };
   // With no AI key there's no chat: the editor, review and approval all work without a model.
   const aiReady = me.aiReady !== false;
   const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
@@ -312,7 +325,12 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   return (
     <div className={`studio ${mode}`}>
       <header className="top">
+        {narrow && mode === "author" && !home && pane === "canvas" && detail
+          ? <button className="icon-btn burger" aria-label="Back to the list" onClick={() => setPane("nav")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+          : <button className="icon-btn burger" aria-label={narrow ? "Open the menu" : "Show or hide the menu"} aria-expanded={narrow ? drawer : menuShown}
+              onClick={() => (narrow ? setDrawer(true) : setMenuShown((v) => !v))}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>}
         <span className="brand">ProofCMS <b>Studio</b></span>
+        {narrow && mode === "author" && !home && pane === "canvas" && detail && <span className="top-title">{detail.item.name}</span>}
         <select aria-label="Site" value={site} disabled={!site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setArea("home"); setShowNew(false); }}>
           {!site && <option value="">No accessible sites</option>}
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
@@ -324,19 +342,32 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </header>
 
       <div className="shell">
-      {site && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work}
-        onArea={(a) => { setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } }} />}
+      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work}
+        onArea={goArea} />}
       <div className="area">
       {!site ? (
         <div className="center">No sites are available to your account. Ask an administrator for access.</div>
+      ) : mode === "author" && home && homeKind === "approver" ? (
+        <ApproverHome queue={work?.queue ?? []} spots={work?.spots ?? null}
+          onReview={(id) => { setReviewPick(id); setArea("reviews"); }} onSpotChecks={() => setArea("reviews")} />
       ) : mode === "author" && home ? (
-        <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} onOpen={(id, name) => open(id, { label: name })}
-          onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />
+        <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} search={homeSearch} onOpen={(id, name) => open(id, { label: name })}
+          onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined}
+          top={homeKind === "admin"
+            ? <AdminOverview site={site} siteName={sites.find((s) => s.site === site)?.name ?? site} waiting={work?.queue?.length ?? 0}
+                onReviews={() => setArea("reviews")} onProof={() => setArea("proof")} onAudit={() => setArea("audit")} onTrust={() => setArea("trust")}
+                onRules={() => { setAdminStart("rules"); setArea("admin"); }} />
+            : <AuthorHero name={firstName(me.user.name, me.user.email)} aiReady={aiReady}
+                onAsk={(text) => { setArea("pages"); setPane("chat"); void send(text); }} onSearch={(q) => setHomeSearch({ q, n: Date.now() })}
+                onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />}
+          extra={canReadProof && since ? <AgentDone site={site} since={since} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} /> : null} />
       ) : mode === "author" ? (
         <>
-          <nav className="mtabs">
+          <nav className={`mtabs ${narrow ? "bottom" : ""}`} aria-label="Views">
             {((aiReady ? ["nav", "chat", "canvas"] : ["nav", "canvas"]) as Pane[]).map((p) => (
-              <button key={p} className={pane === p ? "on" : ""} onClick={() => setPane(p)}>{{ nav: "Navigator", chat: "Chat", canvas: "Canvas" }[p]}</button>
+              <button key={p} className={pane === p ? "on" : ""} aria-current={pane === p ? "page" : undefined} onClick={() => setPane(p)}>
+                {narrow ? <><ViewIcon kind={p} />{{ nav: "List", chat: "Chat", canvas: "View" }[p]}</> : { nav: "Navigator", chat: "Chat", canvas: "Canvas" }[p]}
+              </button>
             ))}
           </nav>
           <div className={`panes ${navCollapsed ? "nav-collapsed" : ""} ${aiReady ? "" : "no-ai"}`}>
@@ -373,15 +404,31 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       ) : mode === "audit" ? (
         <AuditLogView site={site} auditor={auditorOnly} until={siteUntil} />
       ) : mode === "admin" ? (
-        <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => open(id, { label: name })} />
+        <AdminConsole site={site} meId={me.user.id} start={adminStart} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (
-        <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} onAct={act}
+        <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} pick={reviewPick} onAct={act}
           onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
           onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
       </div>
       </div>
 
+      {narrow && drawer && site && (
+        <>
+          <button className="scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />
+          <aside className="drawer" aria-label="Menu">
+            <div className="drawer-head">
+              <span className="brand">ProofCMS <b>Studio</b></span>
+              <span className="who"><b>{me.user.name || me.user.email}</b><span className="muted small">{roles.join(", ")} · {sites.find((s) => s.site === site)?.name ?? site}</span></span>
+            </div>
+            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work} onArea={goArea} />
+            <div className="drawer-foot">
+              <button className="btn ghost" onClick={() => { setDrawer(false); setShowSettings(true); }}>Settings</button>
+              <button className="btn ghost" onClick={onSignOut}>Sign out</button>
+            </div>
+          </aside>
+        </>
+      )}
       {notice && (
         <div className={`toast ${notice.tone ?? ""}`} role="status">
           {notice.text}
@@ -1043,11 +1090,12 @@ function ConfirmButton({ label, confirm, onYes, primary, danger }: { label: stri
 // Approver: a review screen, not a conversation.
 // ------------------------------------------------------------------------------------------------------------------
 
-function Approver({ site, queue, spots, onAct, onDone, onAskAi }: {
-  site: string; queue: QueueEntry[]; spots: any | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>;
+function Approver({ site, queue, spots, pick, onAct, onDone, onAskAi }: {
+  site: string; queue: QueueEntry[]; spots: any | null; pick?: string | null; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>;
   onDone: (message: string) => void; onAskAi?: (item: string) => void;
 }) {
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(pick ?? null);
+  useEffect(() => { if (pick) setSel(pick); }, [pick]);
   const [review, setReview] = useState<any>(null);
   const [err, setErr] = useState("");
   const current = queue.find((q) => q.item.id === sel) ?? queue[0];
@@ -1494,3 +1542,24 @@ function short(v: unknown): string {
 
 function readStore(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writeStore(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage may be unavailable */ } }
+
+/** True while the window is narrower than `px` (the phone layout). */
+function useNarrow(px: number): boolean {
+  const query = `(max-width: ${px - 0.02}px)`;
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [query]);
+  return narrow;
+}
+
+/** The phone's bottom bar icons, as in the prototype. */
+function ViewIcon({ kind }: { kind: Pane }) {
+  const d = kind === "nav" ? "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" : kind === "chat" ? "M4 5h16v11H9l-5 4z" : "M6 3h9l4 4v14H6zM9 12h7M9 16h7";
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
+}
