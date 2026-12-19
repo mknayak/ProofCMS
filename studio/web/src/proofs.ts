@@ -88,3 +88,16 @@ export function signedExport(view: ProofView): string {
     keys_url: "/.well-known/proofcms-proof-keys",
   }, null, 2);
 }
+
+export type AuditRow = {
+  id: number; at: string; userId: string; userName?: string | null; agent?: string | null; action: string; outcome: string; summary?: string | null;
+  flagged: boolean; authMethod?: string | null;
+};
+
+/** Who did it, in the audit log: the person's name, and the AI client when one did the work for them. Studio, the CLI and ProofCMS's own jobs aren't AI. */
+export function auditWho(r: AuditRow): string {
+  const name = r.userName || r.userId;
+  const people = ["studio", "browser", "bootstrap", "scheduler", "test", "proof"];
+  if (!r.agent || people.includes(r.agent.toLowerCase()) || name === r.agent || name === "ProofCMS") return name;
+  return `${name} via ${r.agent}`;
+}

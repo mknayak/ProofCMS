@@ -511,3 +511,15 @@ a { color: inherit; }
 .linkish { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
 .record-will { margin: 10px 0; padding: 10px 12px; border-radius: 6px; background: var(--soft); font-size: 13.5px; }
 .record-will ul { margin: 4px 0 0; padding-left: 18px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.weeks { display: flex; align-items: flex-end; gap: 14px; height: 160px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.wk { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; font-size: 12px; }
+.wk-bar { width: 100%; max-width: 56px; min-height: 2px; display: flex; flex-direction: column-reverse; border-radius: 4px 4px 0 0; overflow: hidden; }
+.wk-bar i, .legend i { display: block; }
+.wk-bar i.auto, .legend i.auto { background: #5b3fd6; }
+.wk-bar i.people, .legend i.people { background: var(--ink); }
+.wk small { color: var(--mute); }
+.legend { display: flex; gap: 16px; margin-top: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; }
+.audit-table td small { display: block; color: var(--mute); }

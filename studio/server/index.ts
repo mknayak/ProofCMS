@@ -392,6 +392,19 @@ app.get("/api/proof/verify", need, wrap(async (req, res) => {
   res.json(await once(S(res), "verify_proof", { site: String(req.query.site ?? ""), record }));
 }));
 
+app.get("/api/trust", need, wrap(async (req, res) => {
+  const days = Number(req.query.days);
+  res.json(await once(S(res), "proof_trust", { site: String(req.query.site ?? ""), days: [30, 90].includes(days) ? days : 30 }));
+}));
+
+app.get("/api/audit", need, wrap(async (req, res) => {
+  const str = (k: string) => (typeof req.query[k] === "string" && (req.query[k] as string).trim() ? (req.query[k] as string).trim() : undefined);
+  res.json(await once(S(res), "audit_log", {
+    site: String(req.query.site ?? ""), user_email: str("user"), item: str("item"), agent: str("agent"),
+    take: Math.min(Math.max(Number(req.query.take) || 100, 1), 500),
+  }));
+}));
+
 /** The page types an author can create (page schemas). */
 app.get("/api/page-types", need, wrap(async (req, res) => {
   res.json(await once(S(res), "list_schemas", { site: String(req.query.site ?? ""), kind: "page" }));

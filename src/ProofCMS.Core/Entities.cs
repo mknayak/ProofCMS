@@ -285,6 +285,8 @@ public sealed class AuditEntry
     public bool Flagged { get; set; }
     /// <summary>How the caller signed in, when known.</summary>
     public string? AuthMethod { get; set; }
+    /// <summary>The person's name, filled in by audit_log for reading; not stored.</summary>
+    public string? UserName { get; set; }
 }
 
 public sealed record OutboxMessage(long Id, string Kind, string Payload, DateTimeOffset CreatedAt);

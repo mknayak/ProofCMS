@@ -411,6 +411,19 @@ public sealed class AuditLog(CmsContext ctx)
         var isAdmin = siteId is null || caller.Has(siteId, Permission.ManageIdentity) || caller.Has(siteId, Permission.Approve) || caller.Has(siteId, Permission.ManageSchemas)
                       || caller.Has(siteId, Permission.ReadProof); // Auditors see every entry on their site
         if (!isAdmin) userId = caller.UserId; // authors see only their own actions
-        return await s.Audit.QueryAsync(new AuditQuery(userId, siteId, item, agent, Math.Clamp(take, 1, 500)), ct);
+        var rows = await s.Audit.QueryAsync(new AuditQuery(userId, siteId, item, agent, Math.Clamp(take, 1, 500)), ct);
+        var names = new Dictionary<string, string>();
+        foreach (var r in rows)
+        {
+            if (!names.TryGetValue(r.UserId, out var n))
+                names[r.UserId] = n = r.UserId switch
+                {
+                    ReviewActors.AiAgentUserId => ReviewActors.AiAgentName,
+                    "system" or "scheduler" => "ProofCMS",
+                    _ => (await s.Identity.GetUserAsync(r.UserId, ct))?.Name is { Length: > 0 } name ? name : r.UserId,
+                };
+            r.UserName = n;
+        }
+        return rows;
     }
 }

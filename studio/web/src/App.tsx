@@ -11,6 +11,7 @@ import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
 import { areaForPath, defaultTab, isAuditorOnly, menuItems, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { ProofRecords, ProofTab } from "./Proof";
+import { AuditLogView, Trust } from "./Trust";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -83,7 +84,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const auditorOnly = isAuditorOnly(roles);
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" ? "proof" : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" ? area : "author";
+  const [proofOpen, setProofOpen] = useState<string | null>(null);
   // With no AI key there's no chat: the editor, review and approval all work without a model.
   const aiReady = me.aiReady !== false;
   const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
@@ -119,8 +121,9 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 
   useEffect(() => { if (site) writeStore("studio.site", site); }, [site]);
   useEffect(() => {
-    if (auditorOnly) { if (area !== "proof") setArea("proof"); return; }
-    if ((area === "reviews" && !canApprove) || (area === "admin" && !isSiteAdmin) || (area === "proof" && !canReadProof)) setArea("home");
+    if (auditorOnly) { if (!["proof", "trust", "audit"].includes(area)) setArea("proof"); return; }
+    if ((area === "reviews" && !canApprove) || ((area === "admin" || area === "audit") && !isSiteAdmin) || (area === "proof" && !canReadProof)
+      || (area === "trust" && !canApprove)) setArea("home");
   }, [canApprove, isSiteAdmin, canReadProof, auditorOnly, area]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
@@ -363,8 +366,12 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </div>
         </>
       ) : mode === "proof" ? (
-        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove}
+        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove} openRecord={proofOpen}
           onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
+      ) : mode === "trust" ? (
+        <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />
+      ) : mode === "audit" ? (
+        <AuditLogView site={site} auditor={auditorOnly} until={siteUntil} />
       ) : mode === "admin" ? (
         <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (

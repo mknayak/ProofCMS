@@ -308,6 +308,10 @@ public sealed class ProofTools(IHttpContextAccessor http, IStore store, CmsConte
     [ShownOn(Role.Approver, Role.Auditor)]
     [McpServerTool(Name = "verify_proof", ReadOnly = true), Description("Checks proof records: that each record's content matches its hash, its signature verifies with the published key, and it links to the record before it. Pass record (PR-0042, an id, or a page) for one record; leave it out to check the site's whole chain. Names every record that fails and why.")]
     public Task<string> VerifyProof(string site, string? record = null) => Read(c => new ProofCMS.Services.Proof.VerifyProof(ctx).ExecuteAsync(c, site, record));
+
+    [ShownOn(Role.Approver, Role.Auditor)]
+    [McpServerTool(Name = "proof_trust", ReadOnly = true), Description("How far to trust the AI on a site over the last N days (default 30), from proof records: how many changes went live, how many published on their own, how many people sent back, spot checks and how often people disagreed with the AI (with each disagreement), changes per week by path, and who wrote what went live (AI clients and people).")]
+    public Task<string> ProofTrust(string site, int days = 30) => Read(c => new ProofCMS.Services.Proof.ProofTrust(ctx).ExecuteAsync(c, site, days));
 }
 
 /// <summary>The audit log: Admins and Auditors (Auditors see every entry on their site, read-only).</summary>

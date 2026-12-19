@@ -44,7 +44,9 @@ Every part of Studio is one click away in the menu on the left (a row across the
 | **Shared content** | The same workspace on shared content (`/data`) that many pages reuse |
 | **Reviews** | Approvers and Admins: the approval queue, with how many are waiting |
 | **Admin** | Site Admins: AI review history, rules, standards, workflow rules and insights |
-| **Proof** | Authors, Approvers, Admins and Auditors: the signed proof record of every version that went live, with filters, Verify signature, Verify every record and Export JSON (the exact signed text). Approvers can spot-check a page the AI published on its own from its record. An Auditor sees only this, read-only, with the date their access ends |
+| **Proof** | Authors, Approvers, Admins and Auditors: the signed proof record of every version that went live, with filters, Verify signature, Verify every record and Export JSON (the exact signed text). Approvers can spot-check a page the AI published on its own from its record. An Auditor sees only this, Trust and Audit log, read-only, with the date their access ends |
+| **Trust** | Approvers, Admins and Auditors: how far to trust the AI over the last 30 or 90 days, from the proof records (`proof_trust`): changes that went live, how many published on their own, how many people sent back, spot checks where people disagreed, changes per week by path, each disagreement (opens its record) and who wrote what went live |
+| **Audit log** | Admins and Auditors: every action by people, AI agents and ProofCMS (`audit_log`), with who, what and when, read-only |
 
 Opening an item moves the menu to the tree it lives in, so a page opened from Home shows under Pages and a shared item under Shared content.
 
