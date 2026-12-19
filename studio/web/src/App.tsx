@@ -8,6 +8,7 @@ import { EditPanel } from "./schema-form/EditPanel";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
+import { areaForPath, menuItems, workCount, type Area } from "./menu";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -68,6 +69,7 @@ type ChatItem =
 type Notice = { text: string; tone?: "error" | "ok"; stepUp?: string };
 type Pane = "nav" | "chat" | "canvas";
 
+
 function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const sites = me.sites;
   const [site, setSite] = useState(() => selectSite(sites, readStore("studio.site")));
@@ -75,12 +77,13 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const canApprove = roles.includes("approver") || roles.includes("admin");
   const isSiteAdmin = roles.includes("admin");
   const canCreate = roles.includes("author") || roles.includes("admin");
-  const [mode, setMode] = useState<"author" | "approver" | "admin">("author");
+  const [area, setArea] = useState<Area>("home");
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : "author";
   // With no AI key there's no chat: the editor, review and approval all work without a model.
   const aiReady = me.aiReady !== false;
   const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
-  // Authors land on their home (My work and All content); opening a page shows it in the workspace.
-  const [home, setHome] = useState(true);
+  // Everyone lands on Home (My work and All content); opening a page shows it in the workspace.
+  const home = area === "home";
   const [showNew, setShowNew] = useState(false);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [work, setWork] = useState<any>(null);
@@ -110,7 +113,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   openRef.current = openItem;
 
   useEffect(() => { if (site) writeStore("studio.site", site); }, [site]);
-  useEffect(() => { if (!canApprove || (mode === "admin" && !isSiteAdmin)) setMode("author"); }, [canApprove, isSiteAdmin, mode]);
+  useEffect(() => { if ((area === "reviews" && !canApprove) || (area === "admin" && !isSiteAdmin)) setArea("home"); }, [canApprove, isSiteAdmin, area]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
   const refreshWork = useCallback(() => {
@@ -139,7 +142,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   }, [site]);
 
   const open = useCallback((item: string, opts?: { point?: boolean; label?: string }) => {
-    setHome(false);
+    setArea((a) => (a === "shared" ? "shared" : "pages"));
     setOpenItem(item);
     setTaskChanges(null);
     void loadItem(item);
@@ -148,9 +151,10 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     setPane("canvas");
   }, [loadItem, switchChat]);
 
-  // When the item loads, give the item pointer its real name and URL.
+  // When the item loads, give the item pointer its real name and URL, and show the tree it lives in.
   useEffect(() => {
     if (!detail) return;
+    setArea((a) => areaForPath(a, detail.item.path ?? ""));
     setPointers((p) => p.map((x) => (x.key.startsWith("item:") ? itemPointer(detail.item.id, label(detail.item), detail) : x)));
   }, [detail]);
 
@@ -236,7 +240,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     setSaved(null);
     body = { ...body, item: chatItemRef.current, continue: cont };
     setBusy(true);
-    setMode("author");
+    setArea((a) => (a === "shared" ? "shared" : "pages"));
     setPane("chat");
     try {
       const { id, usage: u } = await api<{ id: string; usage?: UsageStatus }>("/api/tasks", { body: { site, ...body } });
@@ -297,31 +301,25 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     <div className={`studio ${mode}`}>
       <header className="top">
         <span className="brand">ProofCMS <b>Studio</b></span>
-        <select aria-label="Site" value={site} disabled={!site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setHome(true); setShowNew(false); }}>
+        <select aria-label="Site" value={site} disabled={!site} onChange={(e) => { setSite(e.target.value); void closeTask(); setChat([]); setSaved(null); setChatItem(null); setDetail(null); setOpenItem(null); setPointers([]); setArea("home"); setShowNew(false); }}>
           {!site && <option value="">No accessible sites</option>}
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
-        {mode === "author" && !home && <button className="btn ghost" onClick={() => { setHome(true); refreshWork(); setTreeTick((n) => n + 1); }}>‹ All pages</button>}
         <span className="sp" />
-        {canApprove && (
-          <div className="seg" role="group" aria-label="View">
-            <button className={mode === "author" ? "on" : ""} onClick={() => setMode("author")}>Author</button>
-            <button className={mode === "approver" ? "on" : ""} onClick={() => setMode("approver")}>
-              Approver{work?.queue?.length ? ` (${work.queue.length})` : ""}
-            </button>
-            {isSiteAdmin && <button className={mode === "admin" ? "on" : ""} onClick={() => setMode("admin")}>Admin</button>}
-          </div>
-        )}
         <button className="btn ghost hide-sm" onClick={() => setShowSettings(true)}>Settings</button>
         <button className="av" title={`${me.user.email} · Settings`} aria-label="Account and settings" onClick={() => setShowSettings(true)}>{(me.user.name || me.user.email || "?").slice(0, 1).toUpperCase()}</button>
         <button className="btn ghost hide-sm" onClick={onSignOut}>Sign out</button>
       </header>
 
+      <div className="shell">
+      {site && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} work={work}
+        onArea={(a) => { setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } }} />}
+      <div className="area">
       {!site ? (
         <div className="center">No sites are available to your account. Ask an administrator for access.</div>
       ) : mode === "author" && home ? (
         <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} onOpen={(id, name) => open(id, { label: name })}
-          onChat={() => { setHome(false); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />
+          onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined} />
       ) : mode === "author" ? (
         <>
           <nav className="mtabs">
@@ -330,7 +328,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             ))}
           </nav>
           <div className={`panes ${navCollapsed ? "nav-collapsed" : ""} ${aiReady ? "" : "no-ai"}`}>
-            <Navigator site={site} work={work} tick={treeTick} openItem={openItem} openPath={detail?.item.path ?? null} visible={pane === "nav"}
+            <Navigator site={site} view={area === "shared" ? "content" : "pages"} tick={treeTick} openItem={openItem} openPath={detail?.item.path ?? null} visible={pane === "nav"}
               collapsed={navCollapsed} onCollapse={setNavCollapsed} onOpen={(id, name) => open(id, { label: name })} />
             {aiReady && <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
               <div className="ph">
@@ -356,12 +354,14 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </div>
         </>
       ) : mode === "admin" ? (
-        <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => { setMode("author"); open(id, { label: name }); }} />
+        <AdminConsole site={site} meId={me.user.id} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (
         <Approver site={site} queue={work?.queue ?? []} spots={work?.spots ?? null} onAct={act}
           onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
           onAskAi={aiReady ? (item) => startTask({ text: `Review the submission for ${item}: summarise what changed, the check results and which live pages are affected. Don't approve until I say so.` }) : undefined} />
       )}
+      </div>
+      </div>
 
       {notice && (
         <div className={`toast ${notice.tone ?? ""}`} role="status">
@@ -382,29 +382,50 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 }
 
 // ------------------------------------------------------------------------------------------------------------------
-// Navigator: read-only. Three views (pages, content, my work), one line per item, a status dot instead of a badge.
-// Clicking opens the item in the canvas and points at it in chat.
+// Left menu: one place for every part of Studio. Home has My work and All content; Pages and Shared content are the
+// workspace on the /web and /data trees; Reviews is the approver's queue; Admin is the site's settings and rules.
 // ------------------------------------------------------------------------------------------------------------------
 
-type NavView = "pages" | "content" | "mine";
+function SideMenu({ area, canApprove, isSiteAdmin, work, onArea }: {
+  area: Area; canApprove: boolean; isSiteAdmin: boolean; work: any; onArea: (a: Area) => void;
+}) {
+  const w = work?.work;
+  const items = menuItems({ canApprove, isSiteAdmin, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  return (
+    <nav className="side" aria-label="Studio">
+      {items.map((m) => (
+        <button key={m.area} className={area === m.area ? "on" : ""} aria-current={area === m.area ? "page" : undefined} onClick={() => onArea(m.area)}>
+          <span className="grow">{m.label}</span>
+          {m.count ? <em className="cnt">{m.count}</em> : null}
+        </button>
+      ))}
+    </nav>
+  );
+}
 
-function Navigator({ site, work, tick, openItem, openPath, visible, collapsed, onCollapse, onOpen }: {
-  site: string; work: any; tick: number; openItem: string | null; openPath: string | null; visible: boolean;
+// ------------------------------------------------------------------------------------------------------------------
+// Navigator: read-only. The left menu picks the tree (Pages: /web, Shared content: /data); one line per item, a status
+// dot instead of a badge. Clicking opens the item in the canvas and points at it in chat. My work is on Home.
+// ------------------------------------------------------------------------------------------------------------------
+
+type NavView = "pages" | "content";
+
+function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, onCollapse, onOpen }: {
+  site: string; view: NavView; tick: number; openItem: string | null; openPath: string | null; visible: boolean;
   collapsed: boolean; onCollapse: (c: boolean) => void; onOpen: (id: string, name: string) => void;
 }) {
-  const [view, setView] = useState<NavView>(() => (readStore("studio.nav") as NavView) || "pages");
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<any[] | null>(null);
   const [roots, setRoots] = useState<Record<string, TreeNode | null>>({});
   const [rootError, setRootError] = useState("");
 
-  useEffect(() => { writeStore("studio.nav", view); }, [view]);
   useEffect(() => {
     if (!site) return;
     setRootError("");
     Promise.all(["/web", "/data"].map((p) => api<TreeNode>(`/api/tree?site=${encodeURIComponent(site)}&path=${p}&depth=2`).catch(() => null)))
       .then(([web, data]) => { setRoots({ web, data }); if (!web && !data) setRootError("Couldn't load the content tree."); });
   }, [site, tick]);
+  useEffect(() => { setQ(""); }, [view]);
   useEffect(() => {
     if (!q.trim()) { setHits(null); return; }
     const t = setTimeout(() => {
@@ -412,45 +433,21 @@ function Navigator({ site, work, tick, openItem, openPath, visible, collapsed, o
     }, 250);
     return () => clearTimeout(t);
   }, [q, site]);
-  // Opening something from chat or search switches to the tab it lives in.
-  useEffect(() => {
-    if (!openPath || view === "mine") return;
-    if (openPath.startsWith("/data") && view !== "content") setView("content");
-    else if (openPath.startsWith("/web") && view !== "pages") setView("pages");
-  }, [openPath]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const mine: Array<[string, string, any[]]> = [
-    ["Returned", "returned", [...(work?.work?.returnedByAgent ?? []), ...(work?.work?.rejected ?? [])]],
-    ["In AI review", "review", work?.work?.inReview ?? []],
-    ["Awaiting approval", "review", work?.work?.pending ?? []],
-    ["Drafts", "draft", work?.work?.drafts ?? []],
-  ];
-  const mineCount = mine.reduce((n, [, , l]) => n + l.length, 0);
-  const returned = mine[0][2].length;
 
   if (collapsed) return (
     <section className={`pane nav-pane rail ${visible ? "show" : ""}`}>
       <button className="rail-btn" aria-label="Show navigator" title="Show navigator" onClick={() => onCollapse(false)}>»</button>
-      {mineCount > 0 && <button className="rail-btn" title={`My work: ${mineCount}`} onClick={() => { setView("mine"); onCollapse(false); }}>
-        <span className={`cnt ${returned ? "err" : ""}`}>{mineCount}</span></button>}
     </section>
   );
 
   return (
     <section className={`pane nav-pane ${visible ? "show" : ""}`}>
       <div className="nav-head">
-        <div className="tabs3" role="tablist" aria-label="Navigator view">
-          {(["pages", "content", "mine"] as NavView[]).map((v) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => { setView(v); setQ(""); }}>
-              {{ pages: "Pages", content: "Content", mine: "Mine" }[v]}
-              {v === "mine" && mineCount > 0 && <em className={`cnt ${returned ? "err" : ""}`}>{mineCount}</em>}
-            </button>
-          ))}
-        </div>
+        <h2 className="grow nav-title">{view === "content" ? "Shared content" : "Pages"}</h2>
         <button className="icon-btn hide-sm" aria-label="Hide navigator" title="Hide navigator" onClick={() => onCollapse(true)}>«</button>
       </div>
       <div className="search">
-        <input type="search" placeholder={view === "content" ? "Search content" : view === "mine" ? "Search everything" : "Search pages"} aria-label="Search"
+        <input type="search" placeholder={view === "content" ? "Search shared content" : "Search pages"} aria-label="Search"
           value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="scrolly tree">
@@ -462,26 +459,13 @@ function Navigator({ site, work, tick, openItem, openPath, visible, collapsed, o
                 on={openItem === h.itemId} onClick={() => onOpen(h.itemId, h.title)} />
             ))}
           </>
-        ) : view === "mine" ? (
-          <>
-            {mineCount === 0 && <p className="note">Nothing in progress. Drafts, submissions and anything sent back to you show up here.</p>}
-            {mine.map(([g, cls, list]) => list.length > 0 && (
-              <div key={g}>
-                <div className={`grp g-${cls}`}>{g} <span className="muted">{list.length}</span></div>
-                {list.map((w: any) => (
-                  <Row key={w.version.id} name={w.item.name} sub={w.item.url ?? w.item.path} stateClass={cls}
-                    note={w.version?.state === "returned" ? "by AI Agent" : w.comments?.length ? `${w.comments.length} comment${w.comments.length > 1 ? "s" : ""}` : undefined}
-                    on={openItem === w.item.id} onClick={() => onOpen(w.item.id, w.item.name)} />
-                ))}
-              </div>
-            ))}
-          </>
         ) : (
           <>
             {rootError && <p className="note error">{rootError}</p>}
             {view === "pages" && roots.web && <Branch site={site} node={roots.web} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
             {view === "content" && roots.data && <Branch site={site} node={roots.data} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
             {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet.</p>}
+            {view === "content" && roots.data?.childCount === 0 && <p className="note">No shared content yet.</p>}
           </>
         )}
       </div>

@@ -33,11 +33,25 @@ Both read ProofCMS directly, with no model. **My work** comes from `my_work`. **
 
 Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx playwright install chromium`.
 
+## The left menu
+
+Every part of Studio is one click away in the menu on the left (a row across the top on narrow screens):
+
+| Menu | What's there |
+|---|---|
+| **Home** | My work and All content, as below. Its count is how many of your pages need something from you |
+| **Pages** | The workspace on the page tree (`/web`): navigator, chat and canvas |
+| **Shared content** | The same workspace on shared content (`/data`) that many pages reuse |
+| **Reviews** | Approvers and Admins: the approval queue, with how many are waiting |
+| **Admin** | Site Admins: AI review history, rules, standards, workflow rules and insights |
+
+Opening an item moves the menu to the tree it lives in, so a page opened from Home shows under Pages and a shared item under Shared content.
+
 ## The three panes
 
 | Pane | What it's for | How |
 |---|---|---|
-| **Navigator** (left) | Seeing what exists: my work, the page tree (`/web`), shared content (`/data`), search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
+| **Navigator** (left) | Seeing what exists: the page tree (`/web`) under Pages or shared content (`/data`) under Shared content, and search | Read-only: `browse_hierarchy`, `search_content`, `my_work`. Opening an item shows it in the canvas and adds it to the chat context |
 | **Chat** (middle, only with an AI key) | Creating and changing things | The agent, as before. Starters and common prompts are ProofCMS's MCP prompt templates. Context chips (the open item, a picked block) travel with the next message as a short `[Studio context]` block |
 | **Canvas** (right) | Proof | Preview, Edit, Zones and blocks, Changes, Checks, JSON, History, from `get_item`, `get_preview`, `check_draft`, `diff_versions`. Clicking a block in the preview (or in Zones and blocks) points at it in chat |
 
@@ -65,11 +79,11 @@ The same view also shows the content tree (`open_content_tree`), a page (`open_p
 
 **Admin settings.** Settings has **You** (your monthly usage) and **AI key and allowances** (global Admin: the application key, the default monthly allowance, and per-user usage with an editable allowance).
 
-**Admin mode.** Site Admins get a third switch, **Admin**, for agent review: **Reviews** (every review, filterable by outcome, change class, failed dimension and period; opening one shows what changed, checks run and skipped and why, scores, evidence, sources, reasoning with an **Explain** button, the rules and standards versions used, tokens, the timeline and the spot-check verdict), **Rules** and **Standards** (edit and *propose* a new version, **Dry run**, **Approve and activate** by a different Admin, **Reject**, **Roll back**, **Export as JSON**) and **Insights** (return rates, AI-free share, tokens, spot-check disagreement and alerts). It calls the same MCP tools through `GET/POST /api/review-admin/:tool` (an allow-list; ProofCMS enforces the permissions).
+**Admin.** Site Admins get **Admin** in the left menu, for agent review: **Reviews** (every review, filterable by outcome, change class, failed dimension and period; opening one shows what changed, checks run and skipped and why, scores, evidence, sources, reasoning with an **Explain** button, the rules and standards versions used, tokens, the timeline and the spot-check verdict), **Rules** and **Standards** (edit and *propose* a new version, **Dry run**, **Approve and activate** by a different Admin, **Reject**, **Roll back**, **Export as JSON**) and **Insights** (return rates, AI-free share, tokens, spot-check disagreement and alerts). It calls the same MCP tools through `GET/POST /api/review-admin/:tool` (an allow-list; ProofCMS enforces the permissions).
 
 **Token allowance.** Usage is counted per user per calendar month (UTC) from the SDK's `modelUsage`: input + output + cache writes, plus cache reads at a tenth (they cost a tenth). At 80% the chat warns; at 100% new chats and messages are refused until the 1st or until an Admin raises that person's allowance.
 
-**Approver view.** Users with the approver (or admin) role get an Author / Approver switch. The approver view is a review screen: the queue (`approval_queue`), check results grouped by check, the diff against live, affected live pages, comments, a note, and the two decisions (`review_submission`, `approve`, `reject`). "Ask AI about it" opens a chat task for the submission.
+**Approver view.** Users with the approver (or admin) role get **Reviews** in the left menu. It is a review screen: the queue (`approval_queue`), check results grouped by check, the diff against live, affected live pages, comments, a note, and the two decisions (`review_submission`, `approve`, `reject`). "Ask AI about it" opens a chat task for the submission.
 
 On screens under 980px the author view shows one pane at a time with tabs.
 
