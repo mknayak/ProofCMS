@@ -1,17 +1,32 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "reviews" | "admin";
+export type Area = "home" | "pages" | "shared" | "reviews" | "proof" | "admin";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 
-/** What the left menu shows: everyone gets Home, Pages and Shared content; Reviews needs approver, Admin a site Admin. */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number }): MenuItem[] {
+/**
+ * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
+ * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
+ */
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean }): MenuItem[] {
+  if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }];
   return [
     { area: "home", label: "Home", count: opts.mine || undefined },
     { area: "pages", label: "Pages" },
     { area: "shared", label: "Shared content" },
     ...(opts.canApprove ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
+    ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
     ...(opts.isSiteAdmin ? [{ area: "admin" as Area, label: "Admin" }] : []),
   ];
+}
+
+/** Roles that may read proof records (the server checks too). */
+export function readsProof(roles: string[]): boolean {
+  return roles.some((r) => r === "author" || r === "approver" || r === "admin" || r === "auditor");
+}
+
+/** Someone whose only role on the site is Auditor: read-only, no drafts. */
+export function isAuditorOnly(roles: string[]): boolean {
+  return roles.includes("auditor") && !roles.some((r) => r === "author" || r === "approver" || r === "developer" || r === "admin");
 }
 
 /** How many things wait on the author, the same groups My work shows. */
@@ -28,15 +43,15 @@ export function areaForPath(area: Area, path: string): Area {
 }
 
 /** The page workspace's tabs. A page opens on itself; the rest of today's canvas sits under More. */
-export type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
+export type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
 
 export const TAB_LABELS: Record<CanvasTab, string> = {
   preview: "Page", edit: "Fields", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
-  changes: "Changes", checks: "Checks", json: "JSON", history: "History",
+  changes: "Changes", checks: "Checks", json: "JSON", history: "History", proof: "Proof",
 };
 
 export function workspaceTabs(kind: string, canSubmit: boolean): { main: CanvasTab[]; more: CanvasTab[] } {
-  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", "changes", "history", "checks"] : ["edit", "changes", "history", "checks"];
+  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", "changes", "history", "checks", "proof"] : ["edit", "changes", "history", "checks", "proof"];
   const more: CanvasTab[] = [...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "json", ...(kind === "page" ? [] : ["preview" as CanvasTab])];
   return { main, more };
 }
