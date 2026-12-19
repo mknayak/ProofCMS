@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, menuItems, workCount } from "./menu";
+import { areaForPath, defaultTab, menuItems, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
@@ -25,4 +25,18 @@ test("the menu follows an opened item into its tree", () => {
   assert.equal(areaForPath("shared", "/web/blog/a"), "pages");
   assert.equal(areaForPath("pages", "/web/blog/a"), "pages");
   assert.equal(areaForPath("home", "/data/footer"), "home");
+});
+
+test("a page opens on itself, with Fields, Changes, History and Checks beside it", () => {
+  assert.equal(defaultTab("page"), "preview");
+  assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks"]);
+  assert.deepEqual(workspaceTabs("page", true).more, ["submit", "review", "brief", "blocks", "json"]);
+});
+
+test("shared content opens on its fields, and Submit shows only when it can be submitted", () => {
+  assert.equal(defaultTab("content"), "edit");
+  const t = workspaceTabs("content", false);
+  assert.ok(!t.main.includes("preview"));
+  assert.ok(!t.more.includes("submit"));
+  assert.ok(t.more.includes("preview"));
 });

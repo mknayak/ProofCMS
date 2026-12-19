@@ -8,7 +8,7 @@ import { EditPanel } from "./schema-form/EditPanel";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, menuItems, workCount, type Area } from "./menu";
+import { areaForPath, defaultTab, menuItems, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -682,7 +682,6 @@ function Composer({ busy, hasTask, pointers, onSend, onDrop }: {
 // Canvas: proof. Preview (pickable), blocks, changes, checks, JSON, history, and one-click actions.
 // ------------------------------------------------------------------------------------------------------------------
 
-type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history";
 
 function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers, onPoint, onAct, onReload, onAsk, onSettled, onChanged, onOpen }: {
   visible: boolean; detail: ItemDetail | null; error: string; openItem: string | null; roles: string[];
@@ -690,8 +689,9 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   onPoint: (p: Pointer) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
   onAsk?: (text: string) => void; onSettled: () => void; onChanged: () => void; onOpen?: (item: string) => void;
 }) {
-  // Authors land on the editor; everyone else on the preview.
-  const [tab, setTab] = useState<CanvasTab>(() => (roles.includes("author") || roles.includes("admin") ? "edit" : "preview"));
+  // A page opens on itself (the Page tab); shared content, which has no page of its own, opens on its fields.
+  const [tab, setTab] = useState<CanvasTab>("preview");
+  const [moreOpen, setMoreOpen] = useState(false);
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
   const item = detail?.item;
   const latest = detail?.latest;
@@ -708,6 +708,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   }, [reviewing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDiff(null); }, [latest?.id, live?.id]);
+  useEffect(() => { if (item) { setTab(defaultTab(item.kind)); setMoreOpen(false); } }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (tab !== "changes" || diff || !latest || !live || latest.id === live.id) return;
     api<any>(`/api/diff?from=${live.id}&to=${latest.id}`).then((d) => setDiff(d?.diff ?? d?.changes ?? (Array.isArray(d) ? d : []))).catch(() => setDiff([]));
@@ -733,8 +734,16 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const state = latest?.state ?? "";
   const selectedBlock = pointers.find((p) => p.key.startsWith("block:"))?.key.slice(6);
   const canSubmit = isAuthor && (state === "draft" || state === "rejected");
-  const tabs: CanvasTab[] = ["preview", "edit", ...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "changes", "checks", "json", "history"];
+  const { main: tabs, more } = workspaceTabs(item?.kind ?? "page", canSubmit);
   const shown = tab === "submit" && !canSubmit ? "review" : tab;
+  const tabLabel = (t: CanvasTab) => TAB_LABELS[t];
+  const badge = (t: CanvasTab) => <>
+    {t === "review" && reviewDot(review, latest?.id)}
+    {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
+    {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
+    {t === "changes" && changes?.length ? <em className="cnt">{changes.length}</em> : null}
+  </>;
+  const pick = (t: CanvasTab) => { setTab(t); setMoreOpen(false); };
   const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
 
   return (
@@ -748,15 +757,17 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       </div>
       <nav className="ctabs" role="tablist">
         {tabs.map((t) => (
-          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => setTab(t)}>
-            {{ preview: "Preview", edit: "Edit", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks", changes: "Changes", checks: "Checks", json: "JSON", history: "History" }[t]}
-            {t === "review" && reviewDot(review, latest?.id)}
-            {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
-            {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
-            {t === "changes" && changes?.length ? <em className="cnt">{changes.length}</em> : null}
-          </button>
+          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>
         ))}
+        <button className={more.includes(shown) ? "on" : ""} aria-expanded={moreOpen} aria-controls="more-tabs" onClick={() => setMoreOpen(!moreOpen)}>
+          {more.includes(shown) ? tabLabel(shown) : "More"} {moreOpen ? "▴" : "▾"}
+        </button>
       </nav>
+      {moreOpen && (
+        <nav id="more-tabs" className="ctabs more-row" aria-label="More tabs">
+          {more.map((t) => <button key={t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>)}
+        </nav>
+      )}
       <div className="scrolly canvas-body">
         {error && <p className="pad error">{error} <button className="btn ghost" onClick={onReload}>Retry</button></p>}
         {!detail && !error && <p className="pad muted">Loading…</p>}

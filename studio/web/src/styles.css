@@ -160,6 +160,8 @@ a { color: inherit; }
 .ctabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
 .ctabs button { border: 0; background: none; padding: 10px 10px; border-bottom: 3px solid transparent; min-height: 44px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
 .ctabs button.on { border-bottom-color: var(--red); font-weight: 700; }
+.ctabs.more-row { background: var(--soft); }
+.ctabs.more-row button { min-height: 38px; padding: 6px 10px; font-size: 14px; }
 .cnt { font-style: normal; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 8px; background: var(--soft); color: var(--mute); }
 .cnt.err { background: var(--err); color: #fff; } .cnt.warn { background: var(--warn); color: #fff; }
 .canvas-body { background: var(--bg); }
