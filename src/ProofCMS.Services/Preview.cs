@@ -125,7 +125,7 @@ public sealed class GetPreview(CmsContext ctx)
         var now = ctx.Clock.UtcNow;
         Theme theme;
         if (themeId is null) theme = await SiteThemes.ForSiteAsync(s, site, ct);
-        else if (await s.Themes.GetAsync(themeId, ct) is { } row && row.SiteId == site.Id) theme = SiteThemes.Load(row);
+        else if (await s.Themes.GetAsync(themeId, ct) is { } row && row.SiteId == site.Id) theme = await SiteThemes.LoadAsync(s, row, ct);
         else return null;
         MediaLibrary.Rewrite(page, file => ctx.Preview.MediaUrlFor(site.Key, file, now), new HashSet<string>());
         return new PreviewRender(HtmlRenderer.Render(page, site, preview: true, renderers: await HtmlRenderer.LoadWebMapAsync(s, site.Id, ct),
