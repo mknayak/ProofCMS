@@ -573,6 +573,36 @@ app.post("/api/edit", need, wrap(async (req, res) => {
   }
 }));
 
+/**
+ * AI Jobs: read jobs, and plan, approve, publish, roll back or cancel one. Each maps to ProofCMS's ai_jobs tool, which checks who may do
+ * what (on Proof another Approver approves; roll back asks for a passkey). No model runs here: ProofCMS's Worker writes the drafts.
+ */
+const JOB_ARGS: Record<string, string[]> = {
+  plan: ["instruction", "target", "schema", "path", "only_empty", "max", "title"],
+  approve: ["id"], publish: ["id"], roll_back: ["id"], cancel: ["id"],
+};
+app.get("/api/jobs", need, wrap(async (req, res) => {
+  const site = String(req.query.site ?? "");
+  const id = typeof req.query.id === "string" && req.query.id ? req.query.id : null;
+  res.json(await once(S(res), "ai_jobs", id ? { action: "get", id } : { action: "list", site }));
+}));
+app.post("/api/jobs", need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const action = String(b.action ?? "");
+  const allowed = JOB_ARGS[action];
+  if (!allowed) return res.status(400).json({ error: "action must be plan, approve, publish, roll_back or cancel." });
+  const args: Record<string, unknown> = { action, idempotency_key: newId("job") };
+  if (action === "plan") args.site = String(b.site ?? "");
+  for (const k of allowed) if (b[k] !== undefined && b[k] !== null && b[k] !== "") args[k] = b[k];
+  try {
+    res.json(await once(S(res), "ai_jobs", args));
+  } catch (e) {
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message) });
+    throw e;
+  }
+}));
+
 /** "- $.zones.main[0].inline.title: is required." lines of a ProofCMS error, as { path, message }. */
 /** A tool error for people: "InvalidArgument: The URL is taken.\nFix: Free alternatives: …" becomes "The URL is taken. Free alternatives: …" (field problems go separately). */
 function errorText(message: string): string {

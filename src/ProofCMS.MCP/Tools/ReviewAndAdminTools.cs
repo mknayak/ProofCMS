@@ -445,6 +445,33 @@ public sealed class ChangeSetTools(IHttpContextAccessor http, IStore store, CmsC
         };
 }
 
+/// <summary>AI Jobs: one instruction over many items, planned and approved before any model runs. Only on /mcp, like change sets.</summary>
+[McpServerToolType, ToolProfile]
+public sealed class AiJobTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [ShownOn]
+    [McpServerTool(Name = "ai_jobs"), Description("AI Jobs: one instruction run over many live items, such as writing the missing search descriptions. action=plan (site, instruction, target: description or field:{key}, schema, path, only_empty (default true), max ≤ 100, title) lists the items it would change and what each has now; nothing runs yet | approve (id; on Lite anyone who may submit, on Proof another Approver) lets the Worker write each item into a new draft | get (id) shows each item's before and after | list (site) | publish (id; Lite: every draft goes live in one publish; Proof: sent to a person as one change set) | roll_back (id; a published job, back to what was live before; asks for a passkey) | cancel (id). Items with a draft in progress are left out, so a job never publishes unfinished work.")]
+    public Task<string> AiJobs(string action, string? site = null, string? id = null, string? instruction = null, string? target = null, string? schema = null,
+        string? path = null, bool only_empty = true, int max = 50, string? title = null, bool dry_run = false, string? idempotency_key = null)
+    {
+        var jobs = new ProofCMS.Services.Jobs.AiJobs(ctx);
+        string Id() => id ?? throw new McpException("id is required.");
+        return action switch
+        {
+            "list" => Read(c => jobs.ListAsync(c, site ?? throw new McpException("site is required."))),
+            "get" => Read(c => jobs.GetAsync(c, Id())),
+            "plan" => Write("ai_jobs", dry_run, idempotency_key, (c, o) => jobs.PlanAsync(c, new ProofCMS.Services.Jobs.AiJobInput(
+                site ?? throw new McpException("site is required."), instruction ?? throw new McpException("instruction is required."),
+                target ?? "description", schema, path, only_empty, max, title), o)),
+            "approve" => Write("ai_jobs", dry_run, idempotency_key, (c, o) => jobs.ApproveAsync(c, Id(), o)),
+            "cancel" => Write("ai_jobs", dry_run, idempotency_key, (c, o) => jobs.CancelAsync(c, Id(), o)),
+            "publish" => Write("ai_jobs", dry_run, idempotency_key, (c, o) => jobs.PublishAsync(c, Id(), o)),
+            "roll_back" => Write("ai_jobs", dry_run, idempotency_key, (c, o) => jobs.RollBackAsync(c, Id(), o)),
+            _ => throw new McpException("action must be plan, approve, get, list, publish, roll_back or cancel."),
+        };
+    }
+}
+
 /// <summary>Studio's Media and Forms screens. Only on /mcp; the role endpoints are at their tool budget.</summary>
 [McpServerToolType, ToolProfile]
 public sealed class LibraryTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
