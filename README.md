@@ -8,6 +8,7 @@ Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WG
 - **Phase 2 — Studio:** hybrid search (keyword + local embeddings), `find_similar` and a duplicates check, checks recorded on every submission, a channel registry with per-channel previews, prompt templates, and **[ProofCMS Studio](studio/README.md)**, the chat UI on the Claude Agent SDK. Gate: *checks run on every submission.*
 - **Sign-on:** passwordless (passkey, email code + authenticator, SSO), OAuth 2.1 for MCP clients and Studio, step-up for publish and admin actions. See [Sign-on](#sign-on).
 - **Phase 3 — Scale:** multi-site with global schemas sites extend, widely-shared items published once and included, a public read-only MCP and `llms.txt`, signed webhooks. Edge personalisation is deferred.
+- **Editions:** each site runs as **Lite** (a change publishes when it's submitted; AI review is advice scored 0 to 10) or **Proof** (workflow rules, approvals with a passkey, AI review that can hold a change). Same code and content; switch with `manage_site action=edition` or Studio's Admin > Edition and packages. Sites are on Proof unless they say otherwise.
 
 ## Quick start
 

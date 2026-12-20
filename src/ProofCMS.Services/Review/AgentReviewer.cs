@@ -63,7 +63,7 @@ public sealed class AgentReviewer(CmsContext ctx)
 
     private sealed record Prepared(ReviewRun Run, ReviewPolicy Policy, ReviewMaterial Material, DimensionResult Ui,
         IReadOnlyList<ReviewCheck> BrandRules, IReadOnlyList<ReviewCheck> PolicyRules, string? ForceApproverReason,
-        ChangeSet Change, ReviewPlan Plan, ScopeLog Log, int UsedOnPages, WorkflowRoute? Route);
+        ChangeSet Change, ReviewPlan Plan, ScopeLog Log, int UsedOnPages, WorkflowRoute? Route, Edition Edition = Edition.Proof);
 
     /// <summary>What one review checked and why, and what it cost. Stored as review_run.scope.</summary>
     private sealed class ScopeLog
@@ -174,7 +174,10 @@ public sealed class AgentReviewer(CmsContext ctx)
 
         // Workflow class: from the page type, section and tags (never an AI judgement). The live version's class applies when
         // it is stricter, so an edit can't move a page onto an easier path. The class's bar replaces the site's thresholds.
-        var route = await WorkflowRouting.ClassifyAsync(s, policy, item, v, ct);
+        // On Lite, AI review is advice and workflow rules don't apply, so there's no class to route by.
+        var edition = Editions.Of(site.Settings);
+        log.Json["edition"] = Editions.Name(edition);
+        var route = edition == Edition.Lite ? null : await WorkflowRouting.ClassifyAsync(s, policy, item, v, ct);
         if (route is not null)
         {
             policy = policy.ForClass(route.Class);
@@ -320,7 +323,7 @@ public sealed class AgentReviewer(CmsContext ctx)
         log.Json["budget"] = policy.TokenBudget;
         foreach (var sk in plan.Skipped) log.Skipped.Add(sk);
 
-        return new Prepared(run, policy, material, ui, brandRules, policyRules, forceApprover, change, plan, log, usedOn, route);
+        return new Prepared(run, policy, material, ui, brandRules, policyRules, forceApprover, change, plan, log, usedOn, route, edition);
     }
 
     private static bool UsedAi(ReviewRun r)
@@ -498,10 +501,20 @@ public sealed class AgentReviewer(CmsContext ctx)
             var schemaKey = item.SchemaId is null ? null : (await s.Schemas.GetAsync(item.SchemaId, ct))?.Key;
             var subject = new ReviewSubject(item.Kind, item.LiveVersionId is not null, meta.Url ?? Paths.TreePathToUrl(item.Path),
                 live is null ? null : PageMeta.Parse(live.Meta).Url ?? Paths.TreePathToUrl(item.Path), schemaKey, p.UsedOnPages, p.Policy.SharedUsageLimit);
-            var decision = p.ForceApproverReason is not null
+            var decision = p.Edition == Edition.Lite
+                ? Editions.DecideLite(dims, p.PolicyRules)
+                : p.ForceApproverReason is not null
                 ? new ReviewDecision(ReviewOutcome.AwaitingApproval, WorkflowAction.RouteToApprover, p.ForceApproverReason, false,
                     p.Route?.Class.Id, p.Route?.Class.Approvals ?? 1)
                 : ReviewDecider.Decide(p.Policy, dims, subject, v.Id + run.ReviewHash, p.Route, ReviewModels.IsConnected(ctx.ReviewModel));
+            if (p.Edition == Edition.Lite)
+            {
+                // The record keeps the advice score, so History can show it beside the full scores.
+                var scope = Json.ParseObject(run.Scope);
+                scope["advice_score"] = Editions.AdviceScore(dims);
+                if (p.ForceApproverReason is not null) scope["advice_skipped"] = p.ForceApproverReason;
+                run.Scope = scope.ToJsonString();
+            }
             if (p.Route is not null)
             {
                 // The record says which rule decided, so History and the Approver can show why a page published or waited.
@@ -538,14 +551,22 @@ public sealed class AgentReviewer(CmsContext ctx)
                     break;
                 case ReviewOutcome.AutoApproved:
                     v.ApprovedBy = agent.UserId;
-                    summary = $"Auto-approved v{v.VersionNo} of {item.Path}: every check passed.";
+                    summary = p.Edition == Edition.Lite
+                        ? $"Published v{v.VersionNo} of {item.Path} on the Lite edition. {decision.Reason}."
+                        : $"Auto-approved v{v.VersionNo} of {item.Path}: every check passed.";
+                    if (p.Edition == Edition.Lite)
+                        // Advice travels as comments, like a return's reasons, so the author sees what the AI suggested.
+                        foreach (var f in dims.SelectMany(d => d.Failures.Select(c => (d.Dimension, c))).Take(20))
+                            await s.Comments.AddAsync(new Comment { VersionId = v.Id, FieldPath = f.c.Path, AuthorId = agent.UserId,
+                                Body = $"Advice · {f.Dimension} · {f.c.Name}: {f.c.Evidence}", CreatedAt = now }, ct);
                     await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, item.SiteId, WebhookEvents.VersionAutoApproved, VersionEvent(item, v), ct);
                     if (v.PublishAt is null || v.PublishAt <= now)
                     {
                         await s.Versions.UpdateAsync(v, ct);
                         await s.Versions.AddEventAsync(evt, ct);
                         await PublishFlow.MakeLiveAsync(ctx, s, agent, item, v, WorkflowAction.Publish,
-                            p.Route is null ? "auto-approved by the AI Agent" : $"auto-approved by the AI Agent under the {p.Route.Class.Name} rule", ct);
+                            p.Edition == Edition.Lite ? "published on submit (Lite edition)"
+                            : p.Route is null ? "auto-approved by the AI Agent" : $"auto-approved by the AI Agent under the {p.Route.Class.Name} rule", ct);
                         publishNow = true;
                         eventSaved = true;
                     }

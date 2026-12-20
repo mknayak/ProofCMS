@@ -619,3 +619,9 @@ a { color: inherit; }
 .writing .wsource { margin: 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--mute); white-space: pre-wrap; font-size: 13px; }
 .writing .wactions { display: flex; flex-wrap: wrap; gap: 6px; }
 .writing .wresult textarea { width: 100%; box-sizing: border-box; font: inherit; }
+/* Edition and packages: one card per edition, the site's own outlined. */
+.edition-card { border: 1px solid var(--line, #ddd); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.edition-card.on { border: 2px solid var(--ok, #0a7a3d); }
+.edition-card h4 { margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.edition-card ul { margin: 0; padding-left: 18px; }
+.edition-card .confirm { display: flex; flex-direction: column; gap: 6px; }

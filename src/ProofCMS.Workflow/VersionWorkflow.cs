@@ -15,6 +15,8 @@ public enum WorkflowAction
     AutoApprove,
     /// <summary>One of several approvals a workflow class requires: PendingApproval → PendingApproval. The last one is <see cref="Approve"/>.</summary>
     CoApprove,
+    /// <summary>Submit on the Lite edition with no AI advice to wait for: Draft → Approved, then live at once (or at publish_at).</summary>
+    PublishOnSubmit,
 }
 
 /// <summary>
@@ -23,6 +25,7 @@ public enum WorkflowAction
 /// → Archived (unpublish, or replaced by a newer published version) → Published (rollback).
 /// With agent review: Draft → InReview (start review) → Returned, PendingApproval (route to approver) or Approved (auto-approve).
 /// A returned version stays returned; the author's next edit starts a new version.
+/// On the Lite edition with no AI advice to wait for: Draft → Approved (publish on submit) → Published.
 /// </summary>
 public static class VersionWorkflow
 {
@@ -39,6 +42,7 @@ public static class VersionWorkflow
         [(VersionState.Published, WorkflowAction.Replace)] = VersionState.Archived,
         [(VersionState.Archived, WorkflowAction.Rollback)] = VersionState.Published,
         [(VersionState.Draft, WorkflowAction.StartReview)] = VersionState.InReview,
+        [(VersionState.Draft, WorkflowAction.PublishOnSubmit)] = VersionState.Approved,
         [(VersionState.InReview, WorkflowAction.Withdraw)] = VersionState.Draft,
         [(VersionState.InReview, WorkflowAction.ReturnByAgent)] = VersionState.Returned,
         [(VersionState.InReview, WorkflowAction.RouteToApprover)] = VersionState.PendingApproval,

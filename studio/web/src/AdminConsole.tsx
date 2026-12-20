@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { attempt, read, write, type Msg } from "./admin";
-import { AgentsView, AlwaysOn, Note, PeopleView, ReviewModelView } from "./AdminViews";
+import { AgentsView, AlwaysOn, EditionView, Note, PeopleView, ReviewModelView } from "./AdminViews";
+import type { Edition } from "./editions";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { problems as workflowProblems, workflowOf, type Workflow } from "./workflowRules";
 
@@ -11,7 +12,7 @@ import { problems as workflowProblems, workflowOf, type Workflow } from "./workf
  * Insights: return rates, spot-check disagreement, tokens and alerts.
  */
 
-export type Tab = "rules" | "agents" | "users" | "model" | "reviews" | "standards" | "insights";
+export type Tab = "edition" | "rules" | "agents" | "users" | "model" | "reviews" | "standards" | "insights";
 
 const OUTCOME: Record<string, [string, string]> = {
   auto_approved: ["Published by AI Agent", "ok"], returned: ["Returned (by AI Agent)", "bad"],
@@ -21,14 +22,16 @@ const fmt = (n?: number | null) => n == null ? "–" : n >= 1_000_000 ? `${+(n /
 const pct = (n?: number | null) => n == null ? "–" : `${Math.round(n * 100)}%`;
 const when = (s?: string | null) => s ? new Date(s).toLocaleString() : "";
 
-export function AdminConsole({ site, meId, start, onOpenPage }: { site: string; meId: string; start?: Tab; onOpenPage: (itemId: string, name: string) => void }) {
-  const [tab, setTab] = useState<Tab>(start ?? "rules");
+export function AdminConsole({ site, meId, start, edition = "proof", onOpenPage }: {
+  site: string; meId: string; start?: Tab; edition?: Edition; onOpenPage: (itemId: string, name: string) => void;
+}) {
+  const [tab, setTab] = useState<Tab>(start ?? (edition === "lite" ? "edition" : "rules"));
   useEffect(() => { if (start) setTab(start); }, [start]);
   const [openRun, setOpenRun] = useState<string | null>(null);
   return (
     <div className="admin-console">
       <nav className="ctabs" role="tablist">
-        {([["rules", "Workflow rules"], ["agents", "AI agents"], ["users", "Users and roles"], ["model", "Review model"], ["reviews", "Reviews"],
+        {([["edition", "Edition and packages"], ["rules", edition === "lite" ? "Workflow rules (Proof)" : "Workflow rules"], ["agents", "AI agents"], ["users", "Users and roles"], ["model", "Review model"], ["reviews", "Reviews"],
           ["standards", "Standards"], ["insights", "Insights"]] as Array<[Tab, string]>).map(([t, l]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => { setTab(t); setOpenRun(null); }}>{l}</button>
         ))}
@@ -37,6 +40,8 @@ export function AdminConsole({ site, meId, start, onOpenPage }: { site: string; 
         {tab === "reviews" && (openRun
           ? <ReviewRecordView site={site} runId={openRun} onBack={() => setOpenRun(null)} onOpenPage={onOpenPage} />
           : <Reviews site={site} onOpen={setOpenRun} />)}
+        {tab === "edition" && <EditionView site={site} edition={edition} />}
+        {tab === "rules" && edition === "lite" && <p className="muted">This site is on Lite, so changes publish when they're submitted and these rules don't apply. They're kept for when you switch to Proof.</p>}
         {tab === "rules" && <><Configs site={site} kind="rules" meId={meId} /><AlwaysOn site={site} /></>}
         {tab === "agents" && <AgentsView site={site} />}
         {tab === "users" && <PeopleView site={site} meId={meId} />}

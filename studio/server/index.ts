@@ -222,12 +222,12 @@ app.put("/api/admin/review", need, wrap(async (req, res) => {
 // Reads and writes go straight to ProofCMS tools; ProofCMS enforces who may do what (two-Admin activation, step-up).
 const REVIEW_READS: Record<string, "admin" | "approver"> = {
   review_list: "admin", review_insights: "admin", review_configs: "admin", review_record: "approver", get_review_policy: "admin", export_review_config: "admin",
-  site_people: "admin", ai_agents: "admin",
+  site_people: "admin", ai_agents: "admin", manage_packages: "admin",
 };
 const REVIEW_WRITES: Record<string, "admin" | "approver"> = {
   propose_review_config: "admin", dry_run_review_config: "admin", approve_review_config: "admin", reject_review_config: "admin",
   rollback_review_config: "admin", dismiss_review_alert: "admin", explain_review_check: "approver", spot_check: "approver",
-  try_review_path: "admin", manage_groups: "admin", manage_users: "admin",
+  try_review_path: "admin", manage_groups: "admin", manage_users: "admin", manage_site: "admin",
 };
 /** The console's review-config operations are actions of ProofCMS's single review_config tool. */
 const REVIEW_CONFIG_ACTIONS: Record<string, string> = {
@@ -255,6 +255,7 @@ app.get("/api/review-admin/:tool", need, wrap(async (req, res) => {
   const args: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(req.query)) if (typeof v === "string" && v !== "") args[k] = /^\d+$/.test(v) && k !== "site" ? Number(v) : v;
   if (tool === "review_record") delete args.site;
+  if (tool === "manage_packages") args.action = "list"; // the Edition and packages screen only lists them
   res.json(await once(S(res), ...reviewCall(tool, args)));
 }));
 
@@ -271,6 +272,12 @@ app.post("/api/review-admin/:tool", need, wrap(async (req, res) => {
   if (tool === "manage_groups") {
     if (args.action !== "update" || typeof args.group_id !== "string") return res.status(400).json({ error: "Only adding or removing people in a group is allowed here." });
     for (const k of Object.keys(args)) if (!["action", "group_id", "add_members", "remove_members", "until", "idempotency_key"].includes(k)) delete args[k];
+  }
+  // From the Edition and packages screen: switch this site's edition. Nothing else manage_site does.
+  if (tool === "manage_site") {
+    if (args.action !== "edition" || (args.edition !== "lite" && args.edition !== "proof")) return res.status(400).json({ error: "Only switching the edition to lite or proof is allowed here." });
+    for (const k of Object.keys(args)) if (!["action", "edition", "idempotency_key"].includes(k)) delete args[k];
+    args.key = site;
   }
   if (tool === "manage_users") {
     if (args.action !== "invite" || typeof args.email !== "string") return res.status(400).json({ error: "Only invites are allowed here." });

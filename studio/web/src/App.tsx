@@ -15,6 +15,7 @@ import { WritingPanel } from "./WritingPanel";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
 import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { editionOf } from "./editions";
 import { ProofRecords, ProofTab } from "./Proof";
 import { AuditLogView, Trust } from "./Trust";
 
@@ -88,6 +89,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const canReadProof = readsProof(roles);
   const auditorOnly = isAuditorOnly(roles);
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
+  const edition = editionOf(sites, site);
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
   const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
@@ -347,7 +349,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </header>
 
       <div className="shell">
-      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work}
+      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} work={work}
         onArea={goArea} />}
       <div className="area">
       {!site ? (
@@ -418,7 +420,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       ) : mode === "audit" ? (
         <AuditLogView site={site} auditor={auditorOnly} until={siteUntil} />
       ) : mode === "admin" ? (
-        <AdminConsole site={site} meId={me.user.id} start={adminStart} onOpenPage={(id, name) => open(id, { label: name })} />
+        <AdminConsole site={site} meId={me.user.id} start={adminStart} edition={edition} onOpenPage={(id, name) => open(id, { label: name })} />
       ) : (
         <Approver site={site} tick={treeTick} queue={work?.queue ?? []} spots={work?.spots ?? null} pick={reviewPick} pickSet={setPick} canDecide={canApprove} onAct={act}
           onDone={(text) => { setNotice({ text, tone: "ok" }); afterChange(); }}
@@ -435,7 +437,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               <span className="brand">ProofCMS <b>Studio</b></span>
               <span className="who"><b>{me.user.name || me.user.email}</b><span className="muted small">{roles.join(", ")} · {sites.find((s) => s.site === site)?.name ?? site}</span></span>
             </div>
-            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} work={work} onArea={goArea} />
+            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} work={work} onArea={goArea} />
             <div className="drawer-foot">
               <button className="btn ghost" onClick={() => { setDrawer(false); setShowSettings(true); }}>Settings</button>
               <button className="btn ghost" onClick={onSignOut}>Sign out</button>
@@ -466,11 +468,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 // workspace on the /web and /data trees; Reviews is the approver's queue; Admin is the site's settings and rules.
 // ------------------------------------------------------------------------------------------------------------------
 
-function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, work, onArea }: {
-  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; work: any; onArea: (a: Area) => void;
+function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, work, onArea }: {
+  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; work: any; onArea: (a: Area) => void;
 }) {
   const w = work?.work;
-  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, mine: workCount(w), queue: work?.queue?.length ?? 0 });
   const shown: Area = area === "change" ? "home" : area; // "Change something everywhere" opens from Home
   return (
     <nav className="side" aria-label="Studio">
