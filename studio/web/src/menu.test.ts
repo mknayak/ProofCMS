@@ -19,6 +19,14 @@ test("Proof shows for those who may read records, and an Auditor sees only that"
   assert.ok(!readsProof(["developer"]));
 });
 
+test("Lite hides Trust, and Reviews until something from before a switch waits", () => {
+  const lite = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, lite: true, canReadProof: true }).map((m) => m.area);
+  assert.deepEqual(lite, ["home", "pages", "shared", "media", "forms", "proof", "audit", "admin"]);
+  const waiting = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 2, lite: true }).map((m) => m.area);
+  assert.ok(waiting.includes("reviews"));
+  assert.ok(!waiting.includes("trust"));
+});
+
 test("counts show only when something waits", () => {
   const items = menuItems({ canApprove: true, isSiteAdmin: false, mine: 3, queue: 0 });
   assert.equal(items.find((m) => m.area === "home")?.count, 3);

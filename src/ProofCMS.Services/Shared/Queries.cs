@@ -9,7 +9,7 @@ using ProofCMS.Services.Authoring;
 namespace ProofCMS.Services.Shared;
 
 /// <param name="Until">When the caller's access to this site ends, if every group giving it has an end date.</param>
-public sealed record SiteRoles(string Site, string Name, IReadOnlyList<string> Roles, DateTimeOffset? Until = null);
+public sealed record SiteRoles(string Site, string Name, IReadOnlyList<string> Roles, DateTimeOffset? Until = null, string Edition = "proof");
 public sealed record WhoAmIResult(string UserId, string Email, string Name, string? Agent, IReadOnlyList<string> GlobalRoles, IReadOnlyList<SiteRoles> Sites);
 
 public sealed class WhoAmI(CmsContext ctx)
@@ -22,7 +22,7 @@ public sealed class WhoAmI(CmsContext ctx)
         {
             var roles = caller.RolesFor(site.Id);
             if (roles.Count > 0) sites.Add(new SiteRoles(site.Key, site.Name, roles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(),
-                caller.SiteAccessUntil.TryGetValue(site.Id, out var until) ? until : null));
+                caller.SiteAccessUntil.TryGetValue(site.Id, out var until) ? until : null, ProofCMS.Workflow.Editions.Name(ProofCMS.Workflow.Editions.Of(site.Settings))));
         }
         return new WhoAmIResult(caller.UserId, caller.Email, caller.Name, caller.Agent,
             caller.GlobalRoles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(), sites);
@@ -30,9 +30,9 @@ public sealed class WhoAmI(CmsContext ctx)
 }
 
 public sealed record SiteInfo(string Key, string Name, string[] Domains, string[] Locales, string DefaultLocale, IReadOnlyList<string> Roles,
-    string SignIn, int SiteSchemas, int ExtendedSchemas);
+    string SignIn, int SiteSchemas, int ExtendedSchemas, string Edition = "proof");
 
-/// <summary>list_sites: the sites you can work on, with locales, your roles and how many schemas each defines or extends.</summary>
+/// <summary>list_sites: the sites you can work on, with locales, your roles, edition and how many schemas each defines or extends.</summary>
 public sealed class ListSites(CmsContext ctx)
 {
     public async Task<IReadOnlyList<SiteInfo>> ExecuteAsync(CallerContext caller, CancellationToken ct = default)
@@ -50,7 +50,8 @@ public sealed class ListSites(CmsContext ctx)
                     extended++;
             var policy = Json.ParseObject(site.Settings)["auth"]?["require"]?.ToString() == "passkey_or_sso" ? "passkey or SSO" : "any";
             result.Add(new SiteInfo(site.Key, site.Name, site.Domains, site.Locales, site.DefaultLocale,
-                roles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(), policy, own.Count, extended));
+                roles.Select(r => r.ToString().ToLowerInvariant()).Order().ToList(), policy, own.Count, extended,
+                ProofCMS.Workflow.Editions.Name(ProofCMS.Workflow.Editions.Of(site.Settings))));
         }
         return result;
     }

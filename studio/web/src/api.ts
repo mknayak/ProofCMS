@@ -1,7 +1,7 @@
 export type Me = {
   user: { id: string; email: string; name: string };
   globalRoles: string[];
-  sites: Array<{ site: string; name: string; roles: string[]; until?: string | null }>;
+  sites: Array<{ site: string; name: string; roles: string[]; until?: string | null; edition?: "lite" | "proof" }>;
   usage?: { used: number; allowance: number; percent: number; warn: boolean; blocked: boolean; resetsOn: string };
   aiReady?: boolean;
 };
@@ -65,7 +65,7 @@ export type ReviewView = {
 export type Brief = { audience?: string; purpose?: string; key_points?: string[]; call_to_action?: string; length_and_format?: string; sources?: string[]; embargo_until?: string; expires_at?: string };
 /** The path a submit takes (get_review's path): which workflow class matched, why, and each step. */
 export type ReviewPathView = {
-  class?: string | null; name: string; reason: string; fromLive: boolean; aiReview: boolean; publish: "people" | "auto" | string;
+  class?: string | null; name: string; reason: string; fromLive: boolean; aiReview: boolean; publish: "people" | "auto" | "lite" | string;
   approvals: number; bar?: number | null; onFail: string; steps: Array<{ label: string; detail: string }>;
 };
 export type ReviewStatus = { state: string; stateLabel: string; brief: Brief; briefMissing: string[]; reviewEnabled: boolean; latest?: ReviewView | null; history: ReviewView[]; nextStep: string; path?: ReviewPathView | null };

@@ -612,3 +612,10 @@ a { color: inherit; }
 .why-box small { font-weight: 700; letter-spacing: .05em; color: var(--mute); }
 .cs-changes li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
 .node.cs-node { border-left: 3px solid var(--red); }
+
+/* Edition and packages: one card per edition, the site's own outlined. */
+.edition-card { border: 1px solid var(--line, #ddd); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.edition-card.on { border: 2px solid var(--ok, #0a7a3d); }
+.edition-card h4 { margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.edition-card ul { margin: 0; padding-left: 18px; }
+.edition-card .confirm { display: flex; flex-direction: column; gap: 6px; }
