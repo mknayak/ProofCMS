@@ -619,3 +619,12 @@ a { color: inherit; }
 .edition-card h4 { margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .edition-card ul { margin: 0; padding-left: 18px; }
 .edition-card .confirm { display: flex; flex-direction: column; gap: 6px; }
+
+/* CoPilot: a site-wide chat grounded in the site's own content */
+.copilot { display: flex; flex-direction: column; min-height: 0; }
+.copilot .msgs { flex: 1; min-height: 0; overflow: auto; }
+.copilot-starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+.copilot-starter { cursor: pointer; }
+.copilot-starter:disabled { opacity: .6; cursor: default; }
+.copilot-saved { padding: 8px 18px 0; margin: 0; }
+.copilot-error { margin: 0 12px 8px; }

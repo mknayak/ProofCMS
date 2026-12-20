@@ -72,3 +72,10 @@ test("the greeting uses the first name", () => {
   assert.equal(firstName("", "dana@audit.example"), "dana");
   assert.equal(firstName(null, null), "there");
 });
+
+test("CoPilot shows only when the AI is ready, right after Home", () => {
+  const on = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true }).map((m) => m.area);
+  assert.deepEqual(on.slice(0, 2), ["home", "copilot"]);
+  assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).some((m) => m.area === "copilot"));
+  assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true, auditorOnly: true }).some((m) => m.area === "copilot"));
+});

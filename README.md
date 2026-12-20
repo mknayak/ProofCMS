@@ -9,6 +9,7 @@ Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WG
 - **Sign-on:** passwordless (passkey, email code + authenticator, SSO), OAuth 2.1 for MCP clients and Studio, step-up for publish and admin actions. See [Sign-on](#sign-on).
 - **Phase 3 — Scale:** multi-site with global schemas sites extend, widely-shared items published once and included, a public read-only MCP and `llms.txt`, signed webhooks. Edge personalisation is deferred.
 - **Editions:** each site runs as **Lite** (a change publishes when it's submitted; AI review is advice scored 0 to 10) or **Proof** (workflow rules, approvals with a passkey, AI review that can hold a change). Same code and content; switch with `manage_site action=edition` or Studio's Admin > Edition and packages. Sites are on Proof unless they say otherwise.
+- **CoPilot:** a Studio chat about the whole site, grounded in the site's own pages. It names the pages it used, asks before each change and only saves drafts.
 
 ## Quick start
 
