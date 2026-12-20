@@ -15,6 +15,13 @@ description: Submit a draft for AI review and approval, follow its result, and f
    - `returned`: Returned (by AI Agent). Go to "Fix a return".
    - `in_review`: still running; check again shortly.
 
+## On a Lite site
+`list_sites` shows each site's `edition`. On `lite` there is no approval step: `submit_for_approval` publishes the change at once
+(or at `publish_at`), so treat it as publishing and confirm with the person first. When AI review is on, a model is connected and
+the brief has a purpose and key points, the AI Agent scores the draft first as advice (a score out of 10, with suggestions as
+comments) and then publishes it whatever the score. Without a brief it publishes with no advice. An embargo or expiry in the
+brief still stops an early publish. `get_review` shows the advice afterwards; act on it in a new draft if the person wants.
+
 ## Fix a return or rejection
 1. `get_review` lists every failed sub-check per dimension (intent, brand, policy, UI) with evidence and source.
    For an Approver's rejection, `my_work` shows the reason and field comments.

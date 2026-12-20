@@ -4,6 +4,7 @@ using ProofCMS.Core;
 using ProofCMS.Identity;
 using ProofCMS.Publishing;
 using ProofCMS.Repository;
+using ProofCMS.Workflow;
 
 namespace ProofCMS.Services.Admin;
 
@@ -11,6 +12,9 @@ namespace ProofCMS.Services.Admin;
 public sealed record SiteInput(string Key, string? Name = null, string[]? Domains = null, string[]? Locales = null, string? DefaultLocale = null, JsonObject? Settings = null,
     string[]? Packages = null);
 public sealed record SiteResult(Site Site, IReadOnlyList<Group> Groups);
+
+/// <param name="Waiting">Changes in AI review or waiting for an Approver when the edition changed; they keep the path they started on.</param>
+public sealed record EditionResult(string Site, string Edition, string Previous, string Describe, int Waiting);
 
 /// <summary>manage_site: creates a site (with /web and /data roots and default groups) or updates it.</summary>
 public sealed class ManageSite(CmsContext ctx)
@@ -69,6 +73,7 @@ public sealed class ManageSite(CmsContext ctx)
             DefaultLocale = input.DefaultLocale ?? locales[0], Settings = (input.Settings ?? new JsonObject()).ToJsonString(), CreatedAt = now,
         };
         CheckRedirects(Json.ParseObject(site.Settings));
+        CheckEdition(Json.ParseObject(site.Settings));
         await s.Sites.AddAsync(site, ct);
         var web = new Item { SiteId = site.Id, Kind = ItemKind.Folder, Slug = "web", Path = Paths.WebRoot, Name = "Web", CreatedBy = caller.UserId, CreatedAt = now };
         var data = new Item { SiteId = site.Id, Kind = ItemKind.Folder, Slug = "data", Path = Paths.DataRoot, Name = "Data", CreatedBy = caller.UserId, CreatedAt = now };
@@ -117,6 +122,7 @@ public sealed class ManageSite(CmsContext ctx)
         }
         var before = SiteRedirects.Parse(Json.ParseObject(site.Settings)["redirects"]).Entries;
         if (input.Settings is not null) site.Settings = JsonMerge.Apply(Json.ParseObject(site.Settings), input.Settings).ToJsonString();
+        CheckEdition(Json.ParseObject(site.Settings));
         var after = CheckRedirects(Json.ParseObject(site.Settings));
         var redirectsChanged = !before.SequenceEqual(after);
         await s.Sites.UpdateAsync(site, ct);
@@ -129,6 +135,46 @@ public sealed class ManageSite(CmsContext ctx)
         await s.CommitAsync(ct);
         if (redirectsChanged && !live) summary += " They go live with the site's first publish.";
         return (new WriteResult<SiteResult>(summary, false, new SiteResult(site, groups)), redirectsChanged && live);
+    }
+
+    /// <summary>
+    /// edition: switches a site between Lite (publishes on submit, AI review is advice) and Proof (workflow rules and approvals).
+    /// Content, history and proof records stay as they are. Changes already in AI review or waiting for an Approver keep the path
+    /// they started on; the summary counts them so an Admin can approve or withdraw them.
+    /// </summary>
+    public async Task<WriteResult<EditionResult>> SetEditionAsync(CallerContext caller, string key, string edition, WriteOptions opts, CancellationToken ct = default)
+    {
+        if (!Editions.TryParse(edition, out var to))
+            throw CmsException.Invalid($"'{edition}' isn't an edition.", "Use lite or proof.");
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var site = await Load.SiteAsync(s, caller, key, Permission.ManageSites, ct);
+        if (!opts.DryRun) ctx.RequireStepUp(caller, "manage_site");
+        var from = Editions.Of(site.Settings);
+        var waiting = (await s.Versions.QueryAsync(new VersionQuery(site.Id, [VersionState.InReview, VersionState.PendingApproval], Take: 500), ct)).Count;
+        var result = new EditionResult(site.Key, Editions.Name(to), Editions.Name(from), Editions.Describe(to), waiting);
+        if (from == to)
+            return new WriteResult<EditionResult>($"Site {site.Key} is already on the {Editions.Name(to)} edition.", opts.DryRun, result);
+
+        var settings = Json.ParseObject(site.Settings);
+        settings["edition"] = Editions.Name(to);
+        site.Settings = settings.ToJsonString();
+        await s.Sites.UpdateAsync(site, ct);
+        var summary = $"Switched site {site.Key} from {Editions.Name(from)} to {Editions.Name(to)}. {Editions.Describe(to)}. No content, history or proof record changed.";
+        if (waiting > 0)
+            summary += $" {waiting} change{(waiting == 1 ? "" : "s")} already in review or waiting for an Approver keep{(waiting == 1 ? "s" : "")} the path {(waiting == 1 ? "it" : "they")} started on; approve or withdraw {(waiting == 1 ? "it" : "them")} in Reviews.";
+        if (to == Edition.Proof && (await s.Identity.ListGroupsAsync(site.Id, ct)) is var groups
+            && !groups.Any(g => g.Roles.Contains(Role.Approver) && g.MemberIds.Length > 0))
+            summary += " Nobody is in a group with the Approver role yet, so pages that need a person will wait: add someone with manage_groups.";
+        await Audit.WriteAsync(s, ctx, caller, "manage_site", summary, site.Id, ct: ct);
+        if (!opts.DryRun) await s.CommitAsync(ct);
+        return new WriteResult<EditionResult>(opts.DryRun ? "Would switch: " + summary : summary, opts.DryRun, result);
+    }
+
+    /// <summary>Refuses an edition that isn't lite or proof, so a typo can't silently leave a site on the default.</summary>
+    private static void CheckEdition(JsonObject settings)
+    {
+        if (settings["edition"] is { } e && !Editions.TryParse(e.ToString(), out _))
+            throw CmsException.Invalid($"settings.edition '{e}' isn't an edition.", "Use lite or proof, or manage_site action=edition.");
     }
 
     /// <summary>Refuses a settings.redirects list with problems, naming each one.</summary>

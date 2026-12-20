@@ -244,11 +244,12 @@ export function SubmitPanel({ detail, onAct, onTab, onAsk, onChanged }: {
   const errors = checks?.errors ?? 0;
   const live = detail.live;
   const ready = errors === 0 && missing.length === 0;
+  const lite = path?.publish === "lite"; // Lite edition: goes live on submit, AI review is advice
 
   return (
     <div className="pad psubmit">
       <section>
-        <h4>What happens when you submit</h4>
+        <h4>{lite ? "What happens when you publish" : "What happens when you submit"}</h4>
         {path ? <PathSteps path={path} /> : <p className="note">The review path isn't available for this page.</p>}
       </section>
       <section>
@@ -260,21 +261,23 @@ export function SubmitPanel({ detail, onAct, onTab, onAsk, onChanged }: {
       </section>
       <section>
         <h4>The brief {missing.length ? <em className="cnt warn">needs {missing.join(" and ").replace(/_/g, " ")}</em> : null}</h4>
-        <p className="note">{path?.aiReview === false ? "This page skips AI review, so the brief only helps the approver." : "AI review checks the page against the brief, so it needs at least the purpose and the key points."}</p>
+        <p className="note">{lite ? "AI advice scores the page against the brief. Without the purpose and key points the page still publishes, with no advice."
+          : path?.aiReview === false ? "This page skips AI review, so the brief only helps the approver." : "AI review checks the page against the brief, so it needs at least the purpose and the key points."}</p>
         <BriefForm detail={detail} onChanged={onChanged} />
         {onAsk && missing.length > 0 && (
           <button className="btn ghost sm" onClick={() => onAsk(`Help me write the brief for ${item.url ?? item.name}: ask me only what you can't tell from the page, then save it with set_brief.`)}>Write it with AI</button>
         )}
       </section>
       <section>
-        <h4>Note for the reviewer <span className="meta">optional</span></h4>
-        <textarea className="pnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What changed and why, or anything they should look at first." />
+        <h4>{lite ? "Note for the history" : "Note for the reviewer"} <span className="meta">optional</span></h4>
+        <textarea className="pnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={lite ? "What changed and why." : "What changed and why, or anything they should look at first."} />
         <div className="esave">
           <button className="btn pri" disabled={!ready} onClick={async () => {
             const ok = await onAct("submit", { item: item.id, note: note.trim() || undefined },
-              path?.aiReview === false ? "Submitted. It's waiting for an approver." : "Submitted. AI agents are reviewing it now.");
+              lite ? (path?.aiReview ? "Submitted. It goes live once the AI advice is in." : "Published.")
+                : path?.aiReview === false ? "Submitted. It's waiting for an approver." : "Submitted. AI agents are reviewing it now.");
             if (ok) { setNote(""); onTab("review"); }
-          }}>Submit v{detail.latest?.versionNo}</button>
+          }}>{lite ? "Publish" : "Submit"} v{detail.latest?.versionNo}</button>
           {!ready && <span className="small muted">{errors ? "Fix the errors first." : "Add the brief first."}</span>}
         </div>
       </section>

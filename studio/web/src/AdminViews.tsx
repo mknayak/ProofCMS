@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { alwaysOn, attempt, read, ROLE_NAMES, write, type Msg, type ReviewPolicyView } from "./admin";
+import { EDITIONS, packageRows, switchLine, type Edition, type PackageRow } from "./editions";
 
 // ------------------------------------------------------------------------------------------------------------------
 // The Admin area's tabs from the prototype that weren't in Studio yet: AI agents, Users and roles, Review model, and the
@@ -173,5 +174,67 @@ export function ReviewModelView({ site }: { site: string }) {
       <Note msg={msg} />
       <button className={`btn ${on ? "ghost" : "pri"}`} onClick={toggle}>{on ? "Turn the AI review off" : "Turn the AI review on"}</button>
     </section>
+  );
+}
+
+/**
+ * Edition and packages: which edition the site is on, what each one does, a switch with one confirm step, and the content
+ * packages installed or built in. Switching goes through manage_site action=edition, which asks for a passkey check.
+ */
+export function EditionView({ site, edition }: { site: string; edition: Edition }) {
+  const [current, setCurrent] = useState<Edition>(edition);
+  const [confirm, setConfirm] = useState<Edition | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [pkgs, setPkgs] = useState<PackageRow[] | null>(null);
+  const [pkgErr, setPkgErr] = useState("");
+  useEffect(() => { setCurrent(edition); setConfirm(null); setMsg(null); }, [site, edition]);
+  useEffect(() => {
+    setPkgs(null); setPkgErr("");
+    read("manage_packages", site).then((l) => setPkgs(packageRows(l))).catch((e) => setPkgErr((e as Error).message));
+  }, [site]);
+  const doSwitch = async (to: Edition) => {
+    const r = await attempt(() => write("manage_site", site, { action: "edition", edition: to }), setMsg);
+    if (r) { setCurrent(to); setConfirm(null); }
+  };
+  return (
+    <>
+      <p className="muted">Both editions are the same ProofCMS with different rules for going live. Switching changes no content: pages, history
+        and proof records stay where they are.</p>
+      <div className="ac-two">
+        {(["lite", "proof"] as Edition[]).map((e) => (
+          <section key={e} className={`edition-card${current === e ? " on" : ""}`} aria-current={current === e ? "true" : undefined}>
+            <h4>{EDITIONS[e].label} <span className="muted small">{EDITIONS[e].for}</span>{current === e && <span className="pill ok">This site</span>}</h4>
+            <ul>{EDITIONS[e].lines.map((l) => <li key={l}>{l}</li>)}</ul>
+            {current !== e && (confirm === e
+              ? <div className="confirm">
+                  <p className="small">{switchLine(e)}</p>
+                  <button className="btn pri" onClick={() => void doSwitch(e)}>Switch to {EDITIONS[e].label}</button>{" "}
+                  <button className="btn ghost" onClick={() => setConfirm(null)}>Cancel</button>
+                </div>
+              : <button className="btn" onClick={() => { setMsg(null); setConfirm(e); }}>Switch to {EDITIONS[e].label}…</button>)}
+          </section>
+        ))}
+      </div>
+      <Note msg={msg} />
+      {msg?.tone === "ok" && <p className="small muted">Reload Studio to see the menu for this edition. <button className="btn ghost sm" onClick={() => window.location.reload()}>Reload</button></p>}
+      <h4>Packages</h4>
+      {pkgErr && <p className="error small">{pkgErr}</p>}
+      {!pkgs && !pkgErr ? <p className="muted pad">Loading…</p> : pkgs && (
+        <table className="ac-table">
+          <thead><tr><th>Package</th><th>What it adds</th><th>Version</th></tr></thead>
+          <tbody>
+            {pkgs.map((p) => (
+              <tr key={p.name}>
+                <td><b>{p.name}</b><small>{p.installed ? "Installed" : "Built in, not installed"}</small></td>
+                <td>{p.description ?? ""}</td>
+                <td>{p.version ?? ""}</td>
+              </tr>
+            ))}
+            {pkgs.length === 0 && <tr><td colSpan={3} className="muted">No packages.</td></tr>}
+          </tbody>
+        </table>
+      )}
+      <p className="small muted">A Developer installs or upgrades packages from an AI client with manage_packages.</p>
+    </>
   );
 }

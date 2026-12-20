@@ -2,6 +2,7 @@ using static ProofCMS.Services.Events;
 using System.Text.Json;
 using ProofCMS.Core;
 using ProofCMS.Identity;
+using ProofCMS.Publishing;
 using ProofCMS.Repository;
 using ProofCMS.Workflow;
 
@@ -32,6 +33,17 @@ public sealed class SubmitForApproval(CmsContext ctx)
     /// <summary>Bootstrap seeds demo content through the plain approval path (nothing to review yet, and no model may be configured).</summary>
     internal async Task<WriteResult<CheckResult>> ExecuteAsync(CallerContext caller, SubmitInput input, WriteOptions opts, bool allowAgentReview, CancellationToken ct)
     {
+        var (result, liteLive) = await SubmitAsync(caller, input, opts, allowAgentReview, ct);
+        if (liteLive is not { } v) return result;
+        // Lite: the change is live in the store; write the site now the store session is closed, as publish does.
+        var job = await ctx.Publisher.PublishAsync(new PublishRequest(v.SiteId, [v.ItemId], false, caller.UserId) { VersionIds = [v.Id] }, ct);
+        await Proof.ProofRecorder.RecordJobAsync(ctx, job, ct: ct);
+        return job.Status == PublishJobStatus.Succeeded ? result
+            : result with { Summary = result.Summary + $" Writing the site failed: {job.Error}. Run publish again to retry." };
+    }
+
+    private async Task<(WriteResult<CheckResult> Result, ItemVersion? LiteLive)> SubmitAsync(CallerContext caller, SubmitInput input, WriteOptions opts, bool allowAgentReview, CancellationToken ct)
+    {
         await using var s = await ctx.Store.OpenAsync(ct);
         var (item, version) = await Load.TargetAsync(s, caller, input.Item, Permission.SubmitForApproval, i => i.LatestVersionId, ct, input.Site);
         if (version.State != VersionState.Draft)
@@ -47,6 +59,8 @@ public sealed class SubmitForApproval(CmsContext ctx)
 
         // Agent review: AI agents score the draft against its brief and the site's standards before any person sees it.
         var site = await s.Sites.GetAsync(item.SiteId, ct) ?? throw CmsException.NotFound("Site", item.SiteId);
+        if (Editions.Of(site.Settings) == Edition.Lite)
+            return await SubmitOnLiteAsync(s, caller, input, opts, item, version, site, findings, allowAgentReview, ct);
         var review = allowAgentReview && ctx.ReviewPolicyFor(site).Enabled;
         if (review && Review.ContentBrief.Parse(version.Brief).MissingForReview() is { Count: > 0 } missing)
             throw CmsException.Invalid("AI review scores the draft against its brief, and the brief is incomplete.",
@@ -69,8 +83,61 @@ public sealed class SubmitForApproval(CmsContext ctx)
         await Audit.WriteAsync(s, ctx, caller, "submit_for_approval", summary, item.SiteId, item.Id, version.Id, ct: ct);
         await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, item.SiteId, WebhookEvents.VersionSubmitted, VersionEvent(item, version), ct);
         if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<CheckResult>(summary, opts.DryRun,
-            new CheckResult(item.Id, version.Id, findings.Count(f => f.Severity == Severity.Error), findings.Count(f => f.Severity == Severity.Warning), findings));
+        return (new WriteResult<CheckResult>(summary, opts.DryRun,
+            new CheckResult(item.Id, version.Id, findings.Count(f => f.Severity == Severity.Error), findings.Count(f => f.Severity == Severity.Warning), findings)), null);
+    }
+
+    /// <summary>
+    /// Lite edition: the change goes live when it is submitted. When AI review is on, a model is connected and the brief is complete,
+    /// the AI Agent scores it first as advice and then publishes it whatever the score; otherwise it publishes now. Nobody approves:
+    /// that is the point of Lite, and the review record and proof record say so.
+    /// </summary>
+    private async Task<(WriteResult<CheckResult>, ItemVersion?)> SubmitOnLiteAsync(IStoreSession s, CallerContext caller, SubmitInput input, WriteOptions opts,
+        Item item, ItemVersion version, Site site, IReadOnlyList<CheckFinding> findings, bool allowAgentReview, CancellationToken ct)
+    {
+        var now = ctx.Clock.UtcNow;
+        var brief = Review.ContentBrief.Parse(version.Brief);
+        if (brief.EmbargoUntil is { } emb && emb > now && (input.PublishAt is null || input.PublishAt < emb))
+            throw CmsException.Invalid($"The brief embargoes this until {emb:u}, and on Lite it would publish as soon as you submit.",
+                $"Submit again with publish_at {emb:u} or later.");
+        if (brief.ExpiresAt is { } exp && exp <= now)
+            throw CmsException.Invalid($"The brief says this content expired at {exp:u}.", "Update the brief's expiry or the content, then submit again.");
+
+        string? skipped = !allowAgentReview ? "seeded content"
+            : !ctx.ReviewPolicyFor(site).Enabled ? "AI review is off for this site"
+            : !Review.ReviewModels.IsConnected(ctx.ReviewModel) ? "no AI model is connected"
+            : brief.MissingForReview() is { Count: > 0 } ? "the brief is incomplete, and AI advice scores the draft against it"
+            : null;
+        var advice = skipped is null;
+
+        var action = advice ? WorkflowAction.StartReview : WorkflowAction.PublishOnSubmit;
+        var evt = VersionWorkflow.Apply(version, action, caller.UserId, caller.Agent,
+            input.Note ?? (advice ? null : "published on submit (Lite edition)"), now).By(caller);
+        version.SubmittedBy = caller.UserId;
+        version.SubmitNote = input.Note;
+        version.PublishAt = input.PublishAt?.ToUniversalTime();
+        version.UnpublishAt = input.UnpublishAt?.ToUniversalTime();
+        if (!advice) version.ApprovedBy = caller.UserId;
+        await s.Versions.UpdateAsync(version, ct);
+        await s.Versions.AddEventAsync(evt, ct);
+        await DraftChecks.RecordAsync(ctx, s, version, "submit", findings, ct);
+        await s.Outbox.EnqueueAsync(OutboxKinds.VersionStateChanged, JsonSerializer.Serialize(new { version_id = version.Id, item_id = item.Id, site_id = item.SiteId }), ct);
+
+        var publishNow = !advice && (version.PublishAt is null || version.PublishAt <= now);
+        if (publishNow)
+            await Review.PublishFlow.MakeLiveAsync(ctx, s, caller, item, version, WorkflowAction.Publish, "published on submit (Lite edition)", ct);
+
+        var summary = advice
+            ? $"Submitted v{version.VersionNo} of {item.Path} on the Lite edition. The AI Agent scores it as advice, then publishes it; get_review shows the advice."
+            : publishNow
+                ? $"Published v{version.VersionNo} of {item.Path} (Lite edition: no approval step; AI advice skipped because {skipped})."
+                : $"Scheduled v{version.VersionNo} of {item.Path} to publish at {version.PublishAt:u} (Lite edition: no approval step).";
+        await Audit.WriteAsync(s, ctx, caller, "submit_for_approval", summary, item.SiteId, item.Id, version.Id, ct: ct);
+        await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, item.SiteId, WebhookEvents.VersionSubmitted, VersionEvent(item, version), ct);
+        var result = new CheckResult(item.Id, version.Id, findings.Count(f => f.Severity == Severity.Error), findings.Count(f => f.Severity == Severity.Warning), findings);
+        if (opts.DryRun) return (new WriteResult<CheckResult>(summary.Replace("Published", "Would publish").Replace("Submitted", "Would submit"), true, result), null);
+        await s.CommitAsync(ct);
+        return (new WriteResult<CheckResult>(summary, false, result), publishNow ? version : null);
     }
 }
 

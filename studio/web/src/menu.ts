@@ -7,17 +7,19 @@ export type MenuItem = { area: Area; label: string; count?: number };
  * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
  * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
  */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean }): MenuItem[] {
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean }): MenuItem[] {
   if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }, { area: "trust", label: "Trust" }, { area: "audit", label: "Audit log" }];
+  // Lite publishes on submit, so Reviews shows only while something from before a switch still waits, and Trust not at all.
+  const reviews = opts.canApprove && (!opts.lite || opts.queue > 0);
   return [
     { area: "home", label: "Home", count: opts.mine || undefined },
     { area: "pages", label: "Pages" },
     { area: "shared", label: "Shared content" },
     { area: "media", label: "Media" },
     { area: "forms", label: "Forms" },
-    ...(opts.canApprove ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
+    ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
     ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
-    ...(opts.canApprove ? [{ area: "trust" as Area, label: "Trust" }] : []),
+    ...(opts.canApprove && !opts.lite ? [{ area: "trust" as Area, label: "Trust" }] : []),
     ...(opts.isSiteAdmin ? [{ area: "audit" as Area, label: "Audit log" }, { area: "admin" as Area, label: "Admin" }] : []),
   ];
 }

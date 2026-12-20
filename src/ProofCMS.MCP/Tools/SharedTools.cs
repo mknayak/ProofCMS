@@ -87,7 +87,7 @@ public sealed class SharedTools(IHttpContextAccessor http, IStore store, CmsCont
         [Description("Show the live version's fields instead of the latest.")] bool live = false) =>
         Read(c => new GetItem(ctx).ExecuteAsync(c, item, site, include_fields, live));
 
-    [McpServerTool(Name = "list_sites", ReadOnly = true), Description("Lists the sites you can work on: domains, locales, your roles, sign-in policy, and how many schemas each defines or extends from global ones.")]
+    [McpServerTool(Name = "list_sites", ReadOnly = true), Description("Lists the sites you can work on: domains, locales, your roles, sign-in policy, edition (lite or proof), and how many schemas each defines or extends from global ones.")]
     public Task<string> ListSites() => Read(c => new ListSites(ctx).ExecuteAsync(c));
 
     [ShownOn(Role.Author, Role.Approver, Role.Developer, Role.Admin)] // not on /auditor/mcp: Auditors don't read drafts
