@@ -626,3 +626,13 @@ a { color: inherit; }
 .jobs .jobplan textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .jobs .jobplan .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .jobs h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Content health */
+.health { display: flex; flex-direction: column; gap: 10px; }
+.health .health-score { display: flex; align-items: baseline; gap: 8px; }
+.health .health-score b { font-size: 32px; }
+.health .health-check { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.health .health-check.warn { border-left: 4px solid var(--warn); }
+.health .health-check .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.health .health-check .grow { flex: 1; }
+.health .health-items { margin: 0; padding-left: 18px; }

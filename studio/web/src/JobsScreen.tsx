@@ -17,8 +17,8 @@ async function post(body: Record<string, unknown>) {
 
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 
-export function JobsScreen({ site, meId, roles, onOpen, onChanged }: {
-  site: string; meId: string; roles: string[]; onOpen: (id: string, name: string) => void; onChanged: () => void;
+export function JobsScreen({ site, meId, roles, openId, onOpen, onChanged }: {
+  site: string; meId: string; roles: string[]; openId?: string | null; onOpen: (id: string, name: string) => void; onChanged: () => void;
 }) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [open, setOpen] = useState<Job | null>(null);
@@ -35,6 +35,8 @@ export function JobsScreen({ site, meId, roles, onOpen, onChanged }: {
     setOpen(j);
     void load();
   }, [load]);
+  // Opened from Content health with a job just planned: show it.
+  useEffect(() => { if (openId) void refresh(openId).catch(() => undefined); }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open || !isBusy(open.status)) return;
     const t = setInterval(() => void refresh(open.id), 3000);
