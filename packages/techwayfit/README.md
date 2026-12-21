@@ -1,13 +1,12 @@
 # techwayfit
 
-TechWayFit's developer lessons, on top of the [blog](../blog/) package (1.0.0 or later), which needs [starter](../starter/).
+TechWayFit's developer lessons, on top of the [learning](../learning/) package (1.0.0 or later), which needs [blog](../blog/).
+Quiz pages, the quiz prompt and answer checking come from learning.
 
-| Schema | Kind | What it is |
-| --- | --- | --- |
-| Quiz | page | A quiz with its own URL: a summary, the post it tests, its series, and up to 50 questions of two to six options each, with the right option (`correct_index`, from 0) and an explanation. Question, option and explanation text is kept exactly as written (`x-format: code`), so `List<string>` is fine, and the theme prints it escaped |
+Prompts: "Write a TechWayFit lesson" (authors) and "Add reading time and quiz links to blog posts" (developers).
 
-Prompts: "Write a TechWayFit lesson" and "Write a quiz for a post" (authors), and "Add reading time and quiz links to blog
-posts" (developers).
+Version 1.0.0 owned Quiz itself. A site with 1.0.0 installed can't move to 2.0.0 in place, because learning can't install while
+techwayfit owns Quiz and techwayfit 2.0.0 needs learning. Install 2.0.0 on a site that doesn't have 1.0.0.
 
 ## Reading time and the quiz link
 
@@ -25,16 +24,14 @@ The theme draws both when a post has them and leaves them out when it doesn't, s
 
 ## Theme
 
-The theme layer (`techwayfit`) extends the blog package's theme layer, so it changes only what it adds:
+The theme layer (`techwayfit`) extends the learning package's theme layer (which extends the blog package's), so it changes only
+what it adds:
 
-- `layout.liquid`: the blog layout with `techwayfit.css`, the quiz link after a post's body, and quiz pages (loading
-  `assets/quiz.js` only there). It is a copy of the blog layout with those additions, so keep the two in step when the blog
-  layout changes.
+- `layout.liquid`: the learning layout with `techwayfit.css` after `learning.css`. It is a copy of the learning layout, so keep
+  the two in step.
 - `snippets/post-meta.liquid`: the blog's post meta line with "N min read".
-- `snippets/quiz-link.liquid` and `snippets/quiz.liquid`: the link card and the quiz form. Without JavaScript a quiz still
-  reads as a list of questions; with it, "Check my answers" marks each answer, shows the explanations and the score.
 
-A site uses it once a developer activates it with `manage_themes`. The blog theme must still be on the site, because this one
-builds on it at its latest version.
+A site uses it once a developer activates it with `manage_themes`. The learning and blog themes must still be on the site,
+because this one builds on them at their latest versions.
 
 Content isn't part of the package: posts and quizzes are pages, brought in by an importer once the package is installed.

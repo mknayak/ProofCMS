@@ -18,8 +18,8 @@ using static ProofCMS.Tests.Support.TestCms;
 namespace ProofCMS.Tests;
 
 /// <summary>
-/// The built-in techwayfit package: it needs blog, adds Quiz pages and prompts, and its theme layer extends the blog package's layer
-/// (a site theme on a site theme), drawing reading time and the quiz link once the site adds those fields to BlogPost.
+/// The built-in techwayfit package: it needs learning (which needs blog and owns Quiz pages), adds lesson prompts, and its theme layer
+/// extends the learning layer, which extends the blog layer, drawing reading time once the site adds that field to BlogPost.
 /// </summary>
 public class TechWayFitPackageTests
 {
@@ -28,6 +28,7 @@ public class TechWayFitPackageTests
         var cms = await CreateAsync();
         var packages = new ManagePackages(cms.Ctx);
         await packages.InstallAsync(cms.Admin, "demo", "blog", null, WriteOptions.Default);
+        await packages.InstallAsync(cms.Admin, "demo", "learning", null, WriteOptions.Default);
         await packages.InstallAsync(cms.Admin, "demo", "techwayfit", null, WriteOptions.Default);
         return cms;
     }
@@ -70,34 +71,35 @@ public class TechWayFitPackageTests
         """;
 
     [Fact]
-    public async Task TechWayFit_installs_after_blog_with_its_quiz_prompts_and_a_theme_on_the_blog_theme()
+    public async Task TechWayFit_installs_after_learning_with_its_prompts_and_a_theme_on_the_learning_theme()
     {
         var package = PackageLibrary.Get("techwayfit");
         Assert.Empty(package.Warnings);
-        Assert.Equal(new PackageVersion(1, 0, 0), package.Packages["blog"]);
-        foreach (var s in package.Schemas) Assert.Empty(SchemaDocument.Lint(J(s.Schema.ToJsonString())));
-        Assert.Equal(["add-post-fields", "write-lesson", "write-quiz"], package.Prompts.Select(p => p.Key));
+        Assert.Equal(new PackageVersion(1, 0, 0), package.Packages["learning"]);
+        Assert.Empty(package.Schemas);
+        Assert.Equal(["add-post-fields", "write-lesson"], package.Prompts.Select(p => p.Key));
         Assert.Equal([Role.Developer], package.Prompts.Single(p => p.Key == "add-post-fields").Roles);
 
         var cms = await CreateAsync();
         var packages = new ManagePackages(cms.Ctx);
         var refused = await Assert.ThrowsAsync<CmsException>(() => packages.InstallAsync(cms.Admin, "demo", "techwayfit", null, WriteOptions.Default));
-        Assert.Contains(refused.Details, d => d.Contains("'blog' 1.0.0 or newer"));
+        Assert.Contains(refused.Details, d => d.Contains("'learning' 1.0.0 or newer"));
 
         await packages.InstallAsync(cms.Admin, "demo", "blog", null, WriteOptions.Default);
+        await packages.InstallAsync(cms.Admin, "demo", "learning", null, WriteOptions.Default);
         await packages.InstallAsync(cms.Admin, "demo", "techwayfit", null, WriteOptions.Default);
         var installed = (await packages.ListAsync(cms.Admin, "demo")).Installed.Single(p => p.Name == "techwayfit");
-        Assert.Equal(["Quiz"], installed.Schemas);
+        Assert.Empty(installed.Schemas);
         Assert.Equal("techwayfit", installed.Theme);
         var theme = (await new ManageThemes(cms.Ctx).ListAsync(cms.Admin, "demo")).Site.Single(t => t.Name == "techwayfit");
-        Assert.Equal("blog", theme.Versions.Single().Extends);
+        Assert.Equal("learning", theme.Versions.Single().Extends);
 
-        var held = await Assert.ThrowsAsync<CmsException>(() => packages.UninstallAsync(cms.Admin, "demo", "blog", WriteOptions.Default));
+        var held = await Assert.ThrowsAsync<CmsException>(() => packages.UninstallAsync(cms.Admin, "demo", "learning", WriteOptions.Default));
         Assert.Contains("'techwayfit' needs it", held.Message);
     }
 
     [Fact]
-    public async Task Posts_show_reading_time_and_their_quiz_and_quiz_pages_check_answers()
+    public async Task Posts_show_reading_time_and_their_quiz_with_the_learning_layer_underneath()
     {
         var cms = await CmsWithTechWayFitAsync();
         await AddPostFieldsAsync(cms);
@@ -115,27 +117,28 @@ public class TechWayFitPackageTests
 
         var html = cms.Target.Text(Keys.Html("demo", "/di"));
         Assert.Contains("<span class=\"twf-reading-time\">7 min read</span>", html);
-        Assert.Contains("<aside class=\"twf-quiz-link\"><p class=\"twf-quiz-link-title\">Test yourself</p><a href=\"/di-quiz\">DI quiz</a></aside>", html);
+        Assert.Contains("<aside class=\"quiz-link\"><p class=\"quiz-link-title\">Test yourself</p><a href=\"/di-quiz\">DI quiz</a></aside>", html);
         Assert.Contains("blog.css", html);       // the blog layer's look and script still come through
+        Assert.Contains("learning.css", html);
         Assert.Contains("techwayfit.css", html);
         Assert.Contains("toc.js", html);
         Assert.DoesNotContain("quiz.js", html);
 
         var plain = cms.Target.Text(Keys.Html("demo", "/plain"));
         Assert.DoesNotContain("min read", plain);
-        Assert.DoesNotContain("twf-quiz-link", plain);
+        Assert.DoesNotContain("quiz-link", plain);
 
         var page = cms.Target.Text(Keys.Html("demo", "/di-quiz"));
-        Assert.Contains("<p class=\"twf-quiz-summary\">Ten minutes on DI.</p>", page);
-        Assert.Contains("<fieldset class=\"twf-question\" data-correct=\"1\">", page);
-        Assert.Contains("<label class=\"twf-option\"><input type=\"radio\" name=\"q2\" value=\"2\"> Transient&lt;T&gt;</label>", page);
-        Assert.Contains("<p class=\"twf-explanation\" hidden>It hands a class what it needs &lt;from outside&gt;.</p>", page);
+        Assert.Contains("<p class=\"quiz-summary\">Ten minutes on DI.</p>", page);
+        Assert.Contains("<label class=\"quiz-option\"><input type=\"radio\" name=\"q2\" value=\"2\"> Transient&lt;T&gt;</label>", page);
+        Assert.DoesNotContain("data-correct", page);    // the learning layer checks answers on the server
+        Assert.DoesNotContain("from outside", page);
         Assert.Contains("<a href=\"/di\">Back to Dependency injection</a>", page);
         Assert.Contains("quiz.js", page);
         Assert.DoesNotContain("toc.js", page);
 
         // Every asset the pages link was published, the blog layer's included.
-        foreach (var asset in new[] { "blog.css", "toc.js", "techwayfit.css", "quiz.js" })
+        foreach (var asset in new[] { "blog.css", "toc.js", "learning.css", "techwayfit.css", "quiz.js" })
             Assert.Contains(cms.Target.Files.Keys, k => k.StartsWith("demo/html/assets/theme/", StringComparison.Ordinal) && k.EndsWith("/" + asset, StringComparison.Ordinal));
     }
 
@@ -159,7 +162,8 @@ public class TechWayFitPackageTests
     private static Theme TechWayFitTheme()
     {
         var blog = Layer("blog", ThemeLibrary.Find);
-        return Layer("techwayfit", n => n == "blog" ? blog : ThemeLibrary.Find(n));
+        var learning = Layer("learning", n => n == "blog" ? blog : ThemeLibrary.Find(n));
+        return Layer("techwayfit", n => n == "learning" ? learning : ThemeLibrary.Find(n));
     }
 
     private static string Golden(string name) =>
@@ -176,7 +180,7 @@ public class TechWayFitPackageTests
         };
         var html = HtmlRenderer.Render(page, Themes.ThemeFixtures.Site(), theme: TechWayFitTheme(), assetUrl: (owner, path) => $"/_theme/{owner.Name}/{path}");
         var expected = Golden("blog-bare").Replace("<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n",
-            "<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n<link rel=\"stylesheet\" href=\"/_theme/techwayfit/techwayfit.css\">\n");
+            "<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n<link rel=\"stylesheet\" href=\"/_theme/learning/learning.css\">\n<link rel=\"stylesheet\" href=\"/_theme/techwayfit/techwayfit.css\">\n");
         Assert.NotEqual(Golden("blog-bare"), expected);
         Assert.Equal(expected, html);
     }

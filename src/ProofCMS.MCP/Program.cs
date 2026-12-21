@@ -353,6 +353,40 @@ async Task<IResult> SubmitFormAsync(HttpContext http, string site, string item, 
 app.MapPost("/forms/{site}/{item}", (HttpContext http, string site, string item) => SubmitFormAsync(http, site, item, null)).RequireRateLimiting("forms").DisableAntiforgery();
 app.MapPost("/forms/{site}/{item}/{block}", (HttpContext http, string site, string item, string block) => SubmitFormAsync(http, site, item, block)).RequireRateLimiting("forms").DisableAntiforgery();
 
+// ---- Quiz checks from published (static) sites, no sign-in: the learning package's quiz pages post the reader's picks here and get
+// back which were right, the right options and the explanations, which the page itself doesn't carry. Nothing is stored.
+async Task<IResult> CheckQuizAsync(HttpContext http, string site, string item)
+{
+    http.Response.Headers.AccessControlAllowOrigin = "*";
+    http.Response.Headers.CacheControl = "no-store";
+    if (http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = 16 * 1024;
+    if (!http.Request.HasFormContentType) return Results.Json(new { ok = false, message = "Send the answers as application/x-www-form-urlencoded." }, statusCode: 415);
+    Microsoft.AspNetCore.Http.IFormCollection form;
+    try { form = await http.Request.ReadFormAsync(http.RequestAborted); }
+    catch (Exception e) when (e is InvalidDataException or BadHttpRequestException or IOException) { return Results.StatusCode(413); }
+    var values = form.Take(ProofCMS.Services.Learning.CheckQuiz.MaxQuestions + 10).ToDictionary(kv => kv.Key, kv => kv.Value.ToString(), StringComparer.Ordinal);
+    var r = await new ProofCMS.Services.Learning.CheckQuiz(http.RequestServices.GetRequiredService<CmsContext>())
+        .ExecuteAsync(new(site, item, values), http.RequestAborted);
+    if (http.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase))
+        return Results.Json(new
+        {
+            ok = !r.NotFound, message = r.Message, right = r.Right, total = r.Total,
+            marks = r.Marks.Select(m => new { number = m.Number, picked = m.Picked, answer = m.Answer, correct = m.Correct, explanation = m.Explanation }),
+        }, statusCode: r.NotFound ? 404 : 200);
+    // Without JavaScript: a small page with the score and each question's result.
+    var referer = http.Request.Headers.Referer.ToString();
+    var back = Uri.TryCreate(referer, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? u.ToString() : null;
+    Func<string?, string> enc = System.Net.WebUtility.HtmlEncode;
+    var list = r.Marks.Count == 0 ? "" : "<ol>" + string.Concat(r.Marks.Select(m =>
+        $"<li>{(m.Correct ? "Right" : m.Picked is null ? $"Not answered: the answer is option {m.Answer + 1}" : $"Not quite: the answer is option {m.Answer + 1}")}" +
+        (m.Explanation is null ? "" : $". {enc(m.Explanation)}") + "</li>")) + "</ol>";
+    var html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+               $"<meta name=\"robots\" content=\"noindex\"><title>Your answers</title></head><body style=\"font:17px/1.6 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px\"><p>{enc(r.Message)}</p>{list}" +
+               (back is null ? "" : $"<p><a href=\"{enc(back)}\">Back to the quiz</a></p>") + "</body></html>";
+    return Results.Content(html, "text/html; charset=utf-8", statusCode: r.NotFound ? 404 : 200);
+}
+app.MapPost("/quiz/{site}/{item}", (HttpContext http, string site, string item) => CheckQuizAsync(http, site, item)).RequireRateLimiting("forms").DisableAntiforgery();
+
 // llms.txt for AI assistants (published content only).
 foreach (var (route, key) in new (string, Func<string, string>)[] { ("llms.txt", Keys.LlmsTxt), ("llms-full.txt", Keys.LlmsFullTxt) })
 {

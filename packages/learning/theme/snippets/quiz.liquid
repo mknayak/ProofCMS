@@ -1,0 +1,28 @@
+{%- comment -%}
+A quiz page's questions as a form. The right answers and explanations aren't in the page: "Check my answers" posts the picks to
+ProofCMS (POST /quiz/{site}/{item}), which marks them against the live quiz. quiz.js shows the marks in place; without
+JavaScript the form posts and ProofCMS answers with a small page of results.
+{%- endcomment -%}
+{%- assign list = questions | objects -%}
+{%- if list.size > 0 -%}
+<form class="quiz" data-quiz method="post" action="{{ render.forms_base }}/quiz/{{ site.key | url_encode }}/{{ page.item_id | url_encode }}">
+{%- for q in list -%}
+{%- assign n = forloop.index -%}
+{%- assign text = q.question | str -%}
+<fieldset class="quiz-question" data-question="{{ n }}">
+<legend><span class="quiz-number">{{ n }}.</span> {{ text }}</legend>
+{%- for option in q.options -%}
+{%- assign label = option | str -%}
+{%- if label %}<label class="quiz-option"><input type="radio" name="q{{ n }}" value="{{ forloop.index0 }}"> {{ label }}</label>{% endif -%}
+{%- endfor -%}
+<p class="quiz-explanation" hidden></p>
+</fieldset>
+{%- endfor %}
+<div class="quiz-actions"><button type="submit">Check my answers</button><button type="reset">Start again</button></div>
+<p class="quiz-score" role="status" aria-live="polite"></p>
+</form>
+{% endif -%}
+{%- assign back = post.url | str -%}
+{%- if back -%}
+<p class="quiz-back"><a href="{{ back }}">Back to {{ post.title | str | default: 'the post' }}</a></p>
+{% endif -%}

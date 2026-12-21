@@ -82,6 +82,8 @@ public static class ThemeRenderer
         {
             ["preview"] = () => BooleanValue.Create(state.Preview),
             ["used_forms"] = () => BooleanValue.Create(state.UsedForms),
+            // Where a published page posts to ProofCMS (forms, quiz checks): the configured origin, or "" for the page's own origin.
+            ["forms_base"] = () => TemplateValues.Text(state.FormsBase),
         })));
         return ctx;
     }

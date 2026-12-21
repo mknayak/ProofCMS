@@ -20,6 +20,7 @@
 {% endif -%}
 <style>{% render 'styles', accent: site.accent %}</style>
 <link rel="stylesheet" href="{{ 'blog.css' | asset_url }}">
+<link rel="stylesheet" href="{{ 'learning.css' | asset_url }}">
 <link rel="stylesheet" href="{{ 'techwayfit.css' | asset_url }}">
 </head>
 <body>
@@ -48,13 +49,13 @@
 {% render 'author', author: page.fields.author -%}
 </article>
 {% elsif page.schema == "Quiz" -%}
-<article class="blog-post twf-quiz-page">
+<article class="blog-post quiz-page">
 <header class="blog-post-header">
 {% render 'series-label', series: page.fields.series -%}
 <h1 class="lc-title">{{ page.title }}</h1>
 {% assign summary = page.fields.summary | str -%}
 {% if summary -%}
-<p class="twf-quiz-summary">{{ summary }}</p>
+<p class="quiz-summary">{{ summary }}</p>
 {% endif -%}
 </header>
 {% render 'quiz', questions: page.fields.questions, post: page.fields.post -%}

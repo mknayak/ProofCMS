@@ -50,7 +50,7 @@ One final newline is dropped from every template and theme.json, so a template c
   (`position`, `count`, `previous` and `next` with `url` and `title`) when the page schema has `x-sequence`
 - `block`: `id`, `type`, `schema`, `source`, `item_id`, `include`, `variant`, `css`, `variant_class`
 - `data`: the block's fields (in component templates)
-- `render`: `preview`, `used_forms`
+- `render`: `preview`, `used_forms`, `forms_base` (the origin a published page posts to ProofCMS at, for forms and quiz checks; empty means the page's own origin)
 
 ## Tags and filters
 

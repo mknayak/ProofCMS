@@ -11,6 +11,7 @@ Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WG
 - **Editions:** each site runs as **Lite** (a change publishes when it's submitted; AI review is advice scored 0 to 10) or **Proof** (workflow rules, approvals with a passkey, AI review that can hold a change). Same code and content; switch with `manage_site action=edition` or Studio's Admin > Edition and packages. Sites are on Proof unless they say otherwise.
 - **AI Jobs:** one instruction over many live pages (fill in every missing search description, say), planned first so you see which pages it would change, approved by a person, run by the Worker into drafts, then published together on Lite or sent for approval as one change set on Proof, and rolled back as one. `ai_jobs` on `/mcp`, and **AI Jobs** in Studio. The Worker writes with `ProofCMS:Writer`.
 - **CoPilot:** a Studio chat about the whole site, grounded in the site's own pages. It names the pages it used, asks before each change and only saves drafts.
+- **Learning:** the `learning` package adds Quiz pages that test a post. ProofCMS marks a reader's answers against the live quiz (`POST /quiz/{site}/{item}`, no sign-in, nothing stored), so the right answers aren't in the page's source.
 
 ## Quick start
 

@@ -1,0 +1,21 @@
+{
+  "name": "learning",
+  "version": "1.0.0",
+  "description": "Quizzes for a blog: Quiz pages that test a post or a series, checked by ProofCMS so the right answers aren't in the page, a prompt to write one, and a theme layer on the blog theme that links each post to its quiz.",
+  "requires": {
+    "features": [
+      "schemas",
+      "prompts",
+      "site-themes"
+    ],
+    "packages": {
+      "blog": "1.0.0"
+    }
+  },
+  "schemas": [
+    "Quiz"
+  ],
+  "theme": {
+    "extends": "blog"
+  }
+}
