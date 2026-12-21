@@ -1,0 +1,5 @@
+{%- comment -%} After a post's body: a link to its quiz, when the post names one. {%- endcomment -%}
+{%- assign url = quiz.url | str -%}
+{%- if url -%}
+<aside class="twf-quiz-link"><p class="twf-quiz-link-title">Test yourself</p><a href="{{ url }}">{{ quiz.title | str | default: 'Take the quiz' }}</a></aside>
+{% endif -%}

@@ -22,8 +22,9 @@ Send a theme as an object of path → content:
 | `assets/...` | css, js and svg as text; woff, woff2, png and ico as base64 |
 
 - The name is lower-case letters, digits and hyphens, and can't be a built-in theme's name.
-- `extends` names a built-in theme. A theme that extends one only needs the files it changes; templates are looked up
-  in the theme, then its parent, then `_generic`.
+- `extends` names a built-in theme or another of the site's own themes (followed at its latest version, up to four deep, and
+  never back to itself). A theme that extends one only needs the files it changes; templates are looked up in the theme, then
+  its parent, then `_generic`.
 - Link an asset with `{{ 'site.css' | asset_url }}` (the path under `assets/`). Published pages get
   `/assets/theme/{name}/{hash}/site.css`; the hash changes with every new version, so browsers never see stale files.
   Inside a stylesheet, relative links (`url(fonts/inter.woff2)`) work.

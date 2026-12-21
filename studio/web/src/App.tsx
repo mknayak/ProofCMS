@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CoPilotScreen } from "./CoPilotScreen";
+import { Chat, savedItems, type ChatItem, type SavedChat } from "./Chat";
 import {
   api, type Checks, type DiffEntry, type DimensionView, type ReviewStatus, type ItemDetail, type ItemSummary, type Me, type Pointer, type Prompt, type TaskEvent, type TreeNode,
 } from "./api";
@@ -69,14 +71,6 @@ function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
 // Studio shell: navigator (see), chat (do), canvas (prove). Approvers get a review screen instead.
 // ------------------------------------------------------------------------------------------------------------------
 
-type ChatItem =
-  | { kind: "user"; text: string }
-  | { kind: "assistant"; text: string }
-  | { kind: "tool"; id: string; name: string; summary: string; status: "running" | "ok" | "error"; result?: string }
-  | { kind: "confirm"; id: string; tool: string; summary: string; args: Record<string, unknown>; state: "open" | "allowed" | "declined" }
-  | { kind: "info"; text: string; tone?: "error" }
-  | { kind: "step_up"; url: string; action: string };
-
 type Notice = { text: string; tone?: "error" | "ok"; stepUp?: string };
 type Pane = "nav" | "chat" | "canvas";
 
@@ -93,7 +87,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const edition = editionOf(sites, site);
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" || area === "health" ? area : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" || area === "health" || area === "copilot" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
   const [reviewPick, setReviewPick] = useState<string | null>(null);
   const [setPick, setSetPick] = useState<string | null>(null);
@@ -352,7 +346,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </header>
 
       <div className="shell">
-      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} work={work}
+      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} work={work}
         onArea={goArea} />}
       <div className="area">
       {!site ? (
@@ -421,6 +415,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       ) : mode === "health" ? (
         <HealthScreen site={site} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} onArea={goArea}
           onJob={(id) => { setJobOpen(id); setArea("jobs"); }} />
+      ) : mode === "copilot" ? (
+        <CoPilotScreen site={site} onChanged={() => { refreshWork(); setTreeTick((t) => t + 1); }} />
       ) : mode === "jobs" ? (
         <JobsScreen site={site} meId={me.user.id} roles={roles} openId={jobOpen} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }}
           onChanged={() => afterChange()} />
@@ -446,7 +442,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               <span className="brand">ProofCMS <b>Studio</b></span>
               <span className="who"><b>{me.user.name || me.user.email}</b><span className="muted small">{roles.join(", ")} · {sites.find((s) => s.site === site)?.name ?? site}</span></span>
             </div>
-            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} work={work} onArea={goArea} />
+            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} work={work} onArea={goArea} />
             <div className="drawer-foot">
               <button className="btn ghost" onClick={() => { setDrawer(false); setShowSettings(true); }}>Settings</button>
               <button className="btn ghost" onClick={onSignOut}>Sign out</button>
@@ -477,11 +473,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 // workspace on the /web and /data trees; Reviews is the approver's queue; Admin is the site's settings and rules.
 // ------------------------------------------------------------------------------------------------------------------
 
-function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, work, onArea }: {
-  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; jobs: boolean; work: any; onArea: (a: Area) => void;
+function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, work, onArea }: {
+  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; jobs: boolean; copilot: boolean; work: any; onArea: (a: Area) => void;
 }) {
   const w = work?.work;
-  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, mine: workCount(w), queue: work?.queue?.length ?? 0 });
   const shown: Area = area === "change" ? "home" : area; // "Change something everywhere" opens from Home
   return (
     <nav className="side" aria-label="Studio">
@@ -672,14 +668,8 @@ function Start({ prompts, siteName, onPrompt, onSend }: { prompts: Prompt[]; sit
   );
 }
 
-type SavedChat = { site: string; item: string | null; title: string; updatedAt: string; lines: Array<{ kind: "user" | "assistant" | "tool" | "info"; text: string; ok?: boolean }> };
 type UsageStatus = { used: number; allowance: number; percent: number; warn: boolean; blocked: boolean; resetsOn: string };
 
-function savedItems(c: SavedChat): ChatItem[] {
-  return c.lines.map((l, i): ChatItem => l.kind === "tool"
-    ? { kind: "tool", id: `saved-${i}`, name: "", summary: l.text, status: l.ok === false ? "error" : "ok" }
-    : l.kind === "info" ? { kind: "info", text: l.text, tone: "error" } : { kind: l.kind, text: l.text });
-}
 
 function SavedChatView({ chat, onContinue, onFresh }: { chat: SavedChat; onContinue: () => void; onFresh: () => void }) {
   return (
@@ -690,53 +680,6 @@ function SavedChatView({ chat, onContinue, onFresh }: { chat: SavedChat; onConti
         <div className="actions flat"><button className="btn pri" onClick={onContinue}>Continue</button><button className="btn ghost" onClick={onFresh}>Start fresh</button></div>
       </div>
       <Chat items={savedItems(chat)} busy={false} onConfirm={() => {}} onSend={() => {}} />
-    </div>
-  );
-}
-
-function Chat({ items, busy, onConfirm, onSend }: { items: ChatItem[]; busy: boolean; onConfirm: (id: string, allow: boolean) => void; onSend: (text: string) => void }) {
-  const end = useRef<HTMLDivElement>(null);
-  // Braces matter: scrollIntoView returns a Promise in current browsers, and an effect's return value is its cleanup.
-  useEffect(() => { void end.current?.scrollIntoView({ behavior: "smooth" }); }, [items]);
-  return (
-    <div className="scrolly msgs">
-      {items.map((i, n) => {
-        switch (i.kind) {
-          case "user": return <div key={n} className="m me">{i.text}</div>;
-          case "assistant": return <div key={n} className="m ai">{i.text}</div>;
-          case "info": return <div key={n} className={`info ${i.tone ?? ""}`}>{i.text}</div>;
-          case "step_up": return (
-            <div key={n} className="confirm">
-              <div><strong>Confirm it's you</strong> to {i.action.replace(/_/g, " ")}: publishing and admin changes need a passkey or authenticator check from the last 15 minutes.</div>
-              <div className="actions">
-                <a className="btn pri" href={`${i.url}?return=/step-up/done`} target="_blank" rel="noopener">Confirm in ProofCMS</a>
-                <button className="btn ghost" onClick={() => onSend("Done, I confirmed it's me. Please try again.")}>I've confirmed, retry</button>
-              </div>
-            </div>
-          );
-          case "tool":
-            return (
-              <div key={n} className={`tool ${i.status}`} title={i.result}>
-                <span className="dot" /> <span>{i.summary}{i.result && i.status !== "running" ? <span className="muted"> — {i.result}</span> : null}</span>
-              </div>
-            );
-          case "confirm":
-            return (
-              <div key={n} className={`confirm ${i.state}`}>
-                <div><strong>Confirm:</strong> {i.summary}</div>
-                <details><summary className="small muted">Details</summary><pre>{JSON.stringify(i.args, null, 2)}</pre></details>
-                {i.state === "open" ? (
-                  <div className="actions">
-                    <button className="btn pri" onClick={() => onConfirm(i.id, true)}>{i.tool.startsWith("approve") || i.tool === "publish" ? "Yes, do it" : "Confirm"}</button>
-                    <button className="btn ghost" onClick={() => onConfirm(i.id, false)}>Decline</button>
-                  </div>
-                ) : <div className="small muted">{i.state === "allowed" ? "Confirmed" : "Declined"}</div>}
-              </div>
-            );
-        }
-      })}
-      {busy && <div className="typing muted">Working…</div>}
-      <div ref={end} />
     </div>
   );
 }

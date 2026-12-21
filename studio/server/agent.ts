@@ -8,15 +8,7 @@ import { newId } from "./crypto.js";
 import { stepUpUrl, type TokenSource } from "./auth.js";
 import { ProofCms, STUDIO_AGENT, type ToolInfo } from "./proofcms.js";
 import type { ChatLine } from "./store.js";
-
-/**
- * Draft edits apply straight away: they only change drafts, nothing reaches visitors, and History can revert them.
- * Everything else that writes asks first, as do these tools when they target a shared item under /data (used by other pages).
- */
-const APPLY_WITHOUT_ASKING = new Set([
-  "create_page", "create_item", "update_draft", "edit_blocks",
-  "set_seo", "set_brief", "withdraw_submission", "comment", "request_schema",
-]);
+import { APPLY_WITHOUT_ASKING, copilotPrompt, gate, type TaskMode } from "./chatPolicy.js";
 
 /** Events streamed to the browser. Previews, diffs and checks travel here, never through the model. */
 export type TaskEvent =
@@ -79,6 +71,8 @@ export type TaskOptions = {
   auth: TokenSource;
   /** The page (or item) this chat is about; null for a general question until it leads to one. */
   item: string | null;
+  /** "copilot": a site-wide chat grounded in the site's own content. It never binds to one page and asks before every change. */
+  mode?: TaskMode;
   /** Records token usage after each turn and returns the user's monthly status. */
   onUsage: (u: Record<string, number | undefined>) => { used: number; allowance: number; percent: number; warn: boolean; blocked: boolean; resetsOn: string };
   canSpend: () => boolean;
@@ -116,6 +110,7 @@ export class Task {
   constructor(private readonly opts: TaskOptions) {}
 
   get item() { return this.opts.item; }
+  get mode(): TaskMode { return this.opts.mode ?? "studio"; }
   get site() { return this.opts.site; }
   get auth() { return this.opts.auth; }
   get userId() { return this.opts.userId; }
@@ -223,6 +218,7 @@ export class Task {
 
   /** Ties a general chat to the item it led to (the first item a tool opened or created). */
   private bind(item: string) {
+    if (this.mode === "copilot") return;
     if (this.opts.item || !item || item.startsWith("ver_")) return;
     const from = this.opts.item;
     this.opts.item = item;
@@ -248,8 +244,10 @@ export class Task {
     if (!name.startsWith(PREFIX)) return { behavior: "deny", message: "Studio only allows ProofCMS tools." };
     if (this.readOnly.has(name) || input.dry_run === true) return { behavior: "allow", updatedInput: input };
     const tool = name.slice(PREFIX.length);
-    const shared = APPLY_WITHOUT_ASKING.has(tool) && tool !== "create_item" ? await this.targetsShared(input) : null;
-    if (APPLY_WITHOUT_ASKING.has(tool) && !shared) return { behavior: "allow", updatedInput: input };
+    const shared = tool !== "create_item" && (APPLY_WITHOUT_ASKING.has(tool) || this.mode === "copilot") ? await this.targetsShared(input) : null;
+    const decision = gate(this.mode, tool, shared);
+    if (decision === "deny") return { behavior: "deny", message: `CoPilot only saves drafts, so it can't run ${tool}. Tell the user they can submit, publish or change settings from the page or the admin screens.` };
+    if (decision === "allow") return { behavior: "allow", updatedInput: input };
     const id = newId("cfm");
     const why = shared ? ` (shared item ${shared}: every page that uses it changes)` : "";
     const allowed = await new Promise<{ ok: boolean; note?: string }>((resolve) => {
@@ -330,6 +328,7 @@ export class Task {
 
   /** Fills the side panel with direct ProofCMS calls, so previews, diffs and checks never enter the model's context. */
   private async updatePanel(tool: string, input: Record<string, unknown>, resultText: string) {
+    if (this.mode === "copilot") return; // CoPilot has no canvas: it names the pages it used instead.
     let result: Record<string, any> = {};
     try { result = JSON.parse(resultText); } catch { return; }
     const data = result.data ?? result;
@@ -362,6 +361,7 @@ export class Task {
 }
 
 function systemPrompt(o: TaskOptions): string {
+  if (o.mode === "copilot") return copilotPrompt(o);
   return [
     `You are ProofCMS Studio, helping ${o.userName} work on the site "${o.site}". Their roles on this site: ${o.roles.join(", ") || "none"}.`,
     "You can only use the ProofCMS tools. ProofCMS has no other authoring UI: everything happens through you.",

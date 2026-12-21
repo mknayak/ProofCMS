@@ -1,0 +1,81 @@
+{
+  "name": "Quiz",
+  "kind": "page",
+  "schema": {
+    "type": "object",
+    "description": "A quiz page that tests what a post or a series teaches. Each question has two to six options, one of them right, and an explanation shown once the reader checks their answers.",
+    "required": [
+      "questions"
+    ],
+    "properties": {
+      "summary": {
+        "type": "string",
+        "maxLength": 500,
+        "x-search": "body",
+        "description": "One or two sentences on what the quiz covers and who it is for"
+      },
+      "post": {
+        "type": "object",
+        "x-ref": {
+          "kind": "page",
+          "schema": "BlogPost"
+        },
+        "x-ui": {
+          "label": "Post it tests"
+        },
+        "description": "The post the quiz goes with. The quiz page links back to it."
+      },
+      "series": {
+        "type": "object",
+        "x-ref": {
+          "kind": "content",
+          "schema": "Series"
+        },
+        "description": "The series the quiz belongs to, if any"
+      },
+      "questions": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 50,
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "options",
+            "correct_index"
+          ],
+          "properties": {
+            "question": {
+              "type": "string",
+              "maxLength": 500,
+              "x-format": "code",
+              "description": "Kept exactly as written, so code such as List<string> is fine"
+            },
+            "options": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "maxLength": 300,
+                "x-format": "code"
+              }
+            },
+            "correct_index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "description": "Which option is right, counting from 0"
+            },
+            "explanation": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Why the right answer is right, shown after the reader checks",
+              "x-format": "code"
+            }
+          }
+        }
+      }
+    }
+  }
+}
