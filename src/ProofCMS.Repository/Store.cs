@@ -39,6 +39,7 @@ public interface IStoreSession : IAsyncDisposable
     ISitePackageRepository Packages { get; }
     IProofRepository Proofs { get; }
     IChangeSetRepository ChangeSets { get; }
+    IAiJobRepository AiJobs { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -381,6 +382,18 @@ public interface IProofRepository
     Task<ProofKey?> GetActiveKeyAsync(CancellationToken ct = default);
     Task<IReadOnlyList<ProofKey>> ListKeysAsync(CancellationToken ct = default);
     Task AddKeyAsync(ProofKey key, CancellationToken ct = default);
+}
+
+public interface IAiJobRepository
+{
+    Task<AiJob?> GetAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<AiJob>> ListAsync(string siteId, int take, CancellationToken ct = default);
+    /// <summary>Approved jobs waiting for the Worker, oldest first, across sites.</summary>
+    Task<IReadOnlyList<AiJob>> ListApprovedAsync(int take, CancellationToken ct = default);
+    /// <summary>Marks an approved job running; false when another worker took it first.</summary>
+    Task<bool> TryStartAsync(string id, DateTimeOffset at, CancellationToken ct = default);
+    Task AddAsync(AiJob job, CancellationToken ct = default);
+    Task UpdateAsync(AiJob job, CancellationToken ct = default);
 }
 
 public interface IChangeSetRepository

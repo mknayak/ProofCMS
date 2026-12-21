@@ -8,6 +8,7 @@ import { Task } from "./agent.js";
 import { config, serverUrl } from "./config.js";
 import { proofPrintHtml } from "./proofPrint.js";
 import { zip } from "./zip.js";
+import { isWriteAction, MAX_TEXT, promptKey, render, WRITE_ACTIONS, writeWithClaude } from "./writing.js";
 import { newId, sign, unsign } from "./crypto.js";
 import { ApiKeySource, Credential, finishSignIn, SignInExpired, startSignIn, stepUpUrl, type TokenSource } from "./auth.js";
 import { ProofCms, ProofCmsError, STUDIO_AGENT, type WhoAmI } from "./proofcms.js";
@@ -571,6 +572,74 @@ app.post("/api/edit", need, wrap(async (req, res) => {
     if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message), tool });
     throw e;
   }
+}));
+
+/**
+ * AI Jobs: read jobs, and plan, approve, publish, roll back or cancel one. Each maps to ProofCMS's ai_jobs tool, which checks who may do
+ * what (on Proof another Approver approves; roll back asks for a passkey). No model runs here: ProofCMS's Worker writes the drafts.
+ */
+const JOB_ARGS: Record<string, string[]> = {
+  plan: ["instruction", "target", "schema", "path", "only_empty", "max", "title"],
+  approve: ["id"], publish: ["id"], roll_back: ["id"], cancel: ["id"],
+};
+app.get("/api/jobs", need, wrap(async (req, res) => {
+  const site = String(req.query.site ?? "");
+  const id = typeof req.query.id === "string" && req.query.id ? req.query.id : null;
+  res.json(await once(S(res), "ai_jobs", id ? { action: "get", id } : { action: "list", site }));
+}));
+app.post("/api/jobs", need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const action = String(b.action ?? "");
+  const allowed = JOB_ARGS[action];
+  if (!allowed) return res.status(400).json({ error: "action must be plan, approve, publish, roll_back or cancel." });
+  const args: Record<string, unknown> = { action, idempotency_key: newId("job") };
+  if (action === "plan") args.site = String(b.site ?? "");
+  for (const k of allowed) if (b[k] !== undefined && b[k] !== null && b[k] !== "") args[k] = b[k];
+  try {
+    res.json(await once(S(res), "ai_jobs", args));
+  } catch (e) {
+    if (e instanceof ProofCmsError && /StepUpRequired/.test(e.message)) return res.status(428).json({ error: e.message, stepUp: stepUpUrl() });
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message) });
+    throw e;
+  }
+}));
+
+/**
+ * The AI writing panel: rewrites the text the author picked, or writes a title, search description or introduction from the whole
+ * page. The prompt is the site's own writing-* template when the ai-writing package is installed (so a site can edit it), else the
+ * same wording built in. Nothing is saved: the browser saves the result only when the author keeps it, through /api/edit.
+ */
+app.post("/api/write", need, wrap(async (req, res) => {
+  const s = S(res);
+  const b = req.body ?? {};
+  const site = String(b.site ?? "");
+  const action = b.action;
+  if (!isWriteAction(action)) return res.status(400).json({ error: `Unknown writing action. Use one of: ${Object.keys(WRITE_ACTIONS).join(", ")}.` });
+  const roles = [...rolesOn(s, site), ...(s.who.me.globalRoles ?? [])];
+  if (!roles.includes("author") && !roles.includes("admin")) return res.status(403).json({ error: "Only an Author or Admin of this site can write with AI here." });
+  const text = String(b.text ?? "");
+  if (!text.trim()) return res.status(400).json({ error: "There's no text to work on." });
+  if (text.length > MAX_TEXT) return res.status(400).json({ error: `That's ${text.length.toLocaleString("en")} characters; the panel works on up to ${MAX_TEXT.toLocaleString("en")}. Pick one block instead.` });
+  const anthropic = keys.resolve(s.who.me.userId, site);
+  if (!anthropic) return res.status(400).json({ error: "Studio has no AI key yet. A global Admin sets it in Settings → Admin." });
+  if (!usage.canSpend(s.who.me.userId)) {
+    const st = usage.status(s.who.me.userId);
+    return res.status(402).json({ error: `You've used this month's AI allowance (${st.used.toLocaleString("en")} of ${st.allowance.toLocaleString("en")} tokens). It resets on ${st.resetsOn}, or an Admin can raise it.`, usage: st });
+  }
+  const args = { text, title: String(b.title ?? "").slice(0, 300) };
+  const c = lc(s);
+  let prompt: string, source: "site" | "built-in";
+  try {
+    const all = await c.listPrompts().catch(() => []);
+    const mine = all.filter((p) => p.kind === "template" && p.key === promptKey(action) && (p.site === site || p.site === null))
+      .sort((x, y) => (x.site === site ? 0 : 1) - (y.site === site ? 0 : 1))[0];
+    if (mine) { prompt = await c.getPrompt(mine.name, { site, ...args }); source = "site"; }
+    else { prompt = render(WRITE_ACTIONS[action].template, args); source = "built-in"; }
+  } finally { await c.close(); }
+  const out = await writeWithClaude({ key: anthropic.key, model: config.model, prompt });
+  const st = usage.add(s.who.me.userId, out.usage);
+  if (!out.text) return res.status(502).json({ error: "The AI sent back no text. Try again.", usage: st });
+  res.json({ text: out.text, truncated: out.truncated, source, usage: st });
 }));
 
 /** "- $.zones.main[0].inline.title: is required." lines of a ProofCMS error, as { path, message }. */

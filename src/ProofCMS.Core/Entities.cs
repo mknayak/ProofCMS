@@ -769,6 +769,41 @@ public sealed class ReviewAlert
 
 public enum ChangeSetStatus { Pending, Published, SentBack, Withdrawn }
 
+public enum AiJobStatus { Planned, Approved, Running, Ready, Published, Submitted, RolledBack, Failed, Cancelled }
+
+/// <summary>
+/// An AI Job: one instruction run over many items (fill in missing search descriptions, for example). It is planned (which items, what
+/// field), approved by a person, run by the Worker into new drafts, then published together (Lite) or sent for approval as one change
+/// set (Proof). <see cref="Changes"/> holds each item's before and after, so the result can be read and rolled back as one.
+/// </summary>
+public sealed class AiJob
+{
+    public string Id { get; set; } = Ids.New("job");
+    public string SiteId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Instruction { get; set; } = "";
+    /// <summary>What each item gets: "description" (the page's search description) or "field:{key}" (a top-level text field).</summary>
+    public string Target { get; set; } = "description";
+    /// <summary>Which items, as JSON: { schema, path, only_empty }.</summary>
+    public string Filter { get; set; } = "{}";
+    public AiJobStatus Status { get; set; } = AiJobStatus.Planned;
+    public string[] ItemIds { get; set; } = [];
+    /// <summary>Each item's result, as JSON: [{ item_id, path, name, version_id, before, after, error }].</summary>
+    public string Changes { get; set; } = "[]";
+    public string CreatedBy { get; set; } = "";
+    public string? Agent { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? ApprovedBy { get; set; }
+    public DateTimeOffset? ApprovedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public string? ChangeSetId { get; set; }
+    public string? PublishJobId { get; set; }
+    public long Tokens { get; set; }
+    public string? Error { get; set; }
+    public AiJob Clone() => (AiJob)MemberwiseClone();
+}
+
 /// <summary>
 /// "Change something everywhere": the same text change in many items, sent for approval together. Its versions can only be approved,
 /// sent back or withdrawn as a set, and publish in one job when the last approval is in.

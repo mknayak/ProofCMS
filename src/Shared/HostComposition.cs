@@ -69,6 +69,16 @@ public static class HostComposition
             BaseUrl = Set(section["Review:BaseUrl"]) ?? Set(config["PROOFCMS_REVIEW_BASE_URL"]) ?? (isAnthropic ? Set(section["Review:AnthropicBaseUrl"]) : null) ?? "",
             JsonMode = string.Equals(section["Review:JsonMode"], "true", StringComparison.OrdinalIgnoreCase),
         };
+        // AI Jobs write with their own model settings (ProofCMS:Writer, same keys as Review). Writer:UseReviewModel=true reuses the
+        // review model's settings instead; without either, jobs can be planned but not run.
+        ProofCMS.AI.ReviewModelOptions? writerModel = null;
+        if (string.Equals(section["Writer:UseReviewModel"], "true", StringComparison.OrdinalIgnoreCase)) writerModel = reviewModel;
+        else if (Set(section["Writer:Provider"]) is { } writerProvider)
+            writerModel = new ProofCMS.AI.ReviewModelOptions
+            {
+                Provider = writerProvider, ApiKey = Set(section["Writer:ApiKey"]) ?? "", Model = Set(section["Writer:Model"]) ?? "",
+                BaseUrl = Set(section["Writer:BaseUrl"]) ?? "",
+            };
         var publishing = new PublishingOptions
         {
             PublicBaseUrl = section["PublicBaseUrl"],
@@ -121,6 +131,8 @@ public static class HostComposition
             ctx.Media = sp.GetRequiredService<MediaLibrary>();
             // A host can register its own Microsoft.Extensions.AI IChatClient and set Review:Provider to custom.
             ctx.ReviewModel = ProofCMS.AI.ReviewModelFactory.Create(reviewModel, new HttpClient { Timeout = TimeSpan.FromSeconds(120) },
+                sp.GetService<Microsoft.Extensions.AI.IChatClient>());
+            ctx.JobWriter = ProofCMS.AI.JobWriterFactory.Create(writerModel, new HttpClient { Timeout = TimeSpan.FromSeconds(120) },
                 sp.GetService<Microsoft.Extensions.AI.IChatClient>());
             return ctx;
         });

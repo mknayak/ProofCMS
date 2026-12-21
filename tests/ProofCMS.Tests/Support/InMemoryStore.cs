@@ -64,6 +64,7 @@ public sealed class InMemoryStore : IStore
         public Dictionary<string, ProofRecord> Proofs = new();
         public Dictionary<string, ProofKey> ProofKeys = new();
         public Dictionary<string, ContentChangeSet> ChangeSets = new();
+        public Dictionary<string, AiJob> AiJobs = new();
         public long Seq;
 
         public Data Clone() => new()
@@ -111,6 +112,7 @@ public sealed class InMemoryStore : IStore
             Proofs = Proofs.ToDictionary(k => k.Key, v => v.Value.Clone()),
             ProofKeys = ProofKeys.ToDictionary(k => k.Key, v => v.Value.Clone()),
             ChangeSets = ChangeSets.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            AiJobs = AiJobs.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Seq = Seq,
         };
     }
@@ -119,7 +121,7 @@ public sealed class InMemoryStore : IStore
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
         IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
-        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository, IChangeSetRepository
+        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository, IChangeSetRepository, IAiJobRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -146,6 +148,7 @@ public sealed class InMemoryStore : IStore
         public ISiteThemeRepository Themes => this;
         public IProofRepository Proofs => this;
         public IChangeSetRepository ChangeSets => this;
+        public IAiJobRepository AiJobs => this;
         public ISitePackageRepository Packages => this;
 
         Task<IReadOnlyList<SitePackage>> ISitePackageRepository.ListAsync(string siteId, CancellationToken ct) =>
@@ -439,6 +442,21 @@ public sealed class InMemoryStore : IStore
                 .OrderByDescending(c => c.CreatedAt).Take(take).Select(c => c.Clone()).ToList());
         Task IChangeSetRepository.AddAsync(ContentChangeSet c, CancellationToken ct) { d.ChangeSets[c.Id] = c.Clone(); return Done; }
         Task IChangeSetRepository.UpdateAsync(ContentChangeSet c, CancellationToken ct) { d.ChangeSets[c.Id] = c.Clone(); return Done; }
+
+        // ---- AI Jobs
+        Task<AiJob?> IAiJobRepository.GetAsync(string id, CancellationToken ct) => R(d.AiJobs.GetValueOrDefault(id)?.Clone());
+        Task<IReadOnlyList<AiJob>> IAiJobRepository.ListAsync(string siteId, int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<AiJob>>(d.AiJobs.Values.Where(j => j.SiteId == siteId).OrderByDescending(j => j.CreatedAt).Take(take).Select(j => j.Clone()).ToList());
+        Task<IReadOnlyList<AiJob>> IAiJobRepository.ListApprovedAsync(int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<AiJob>>(d.AiJobs.Values.Where(j => j.Status == AiJobStatus.Approved).OrderBy(j => j.ApprovedAt).Take(take).Select(j => j.Clone()).ToList());
+        Task<bool> IAiJobRepository.TryStartAsync(string id, DateTimeOffset at, CancellationToken ct)
+        {
+            if (!d.AiJobs.TryGetValue(id, out var j) || j.Status != AiJobStatus.Approved) return Task.FromResult(false);
+            j.Status = AiJobStatus.Running; j.StartedAt = at;
+            return Task.FromResult(true);
+        }
+        Task IAiJobRepository.AddAsync(AiJob j, CancellationToken ct) { d.AiJobs[j.Id] = j.Clone(); return Done; }
+        Task IAiJobRepository.UpdateAsync(AiJob j, CancellationToken ct) { d.AiJobs[j.Id] = j.Clone(); return Done; }
 
         // ---- proof records (append-only, like the database table)
         Task IProofRepository.LockAsync(string name, CancellationToken ct) => Done;

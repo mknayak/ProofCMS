@@ -1,5 +1,5 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "media" | "forms" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
+export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 
@@ -7,7 +7,7 @@ export type MenuItem = { area: Area; label: string; count?: number };
  * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
  * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
  */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; copilot?: boolean }): MenuItem[] {
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean }): MenuItem[] {
   if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }, { area: "trust", label: "Trust" }, { area: "audit", label: "Audit log" }];
   // Lite publishes on submit, so Reviews shows only while something from before a switch still waits, and Trust not at all.
   const reviews = opts.canApprove && (!opts.lite || opts.queue > 0);
@@ -19,6 +19,7 @@ export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; min
     { area: "shared", label: "Shared content" },
     { area: "media", label: "Media" },
     { area: "forms", label: "Forms" },
+    ...(opts.jobs ? [{ area: "jobs" as Area, label: "AI Jobs" }] : []),
     ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
     ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
     ...(opts.canApprove && !opts.lite ? [{ area: "trust" as Area, label: "Trust" }] : []),
@@ -50,15 +51,16 @@ export function areaForPath(area: Area, path: string): Area {
 }
 
 /** The page workspace's tabs. A page opens on itself; the rest of today's canvas sits under More. */
-export type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
+export type CanvasTab = "preview" | "edit" | "write" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
 
 export const TAB_LABELS: Record<CanvasTab, string> = {
-  preview: "Page", edit: "Fields", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
+  preview: "Page", edit: "Fields", write: "AI writing", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
   changes: "Changes", checks: "Checks", json: "JSON", history: "History", proof: "Proof",
 };
 
-export function workspaceTabs(kind: string, canSubmit: boolean): { main: CanvasTab[]; more: CanvasTab[] } {
-  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", "changes", "history", "checks", "proof"] : ["edit", "changes", "history", "checks", "proof"];
+export function workspaceTabs(kind: string, canSubmit: boolean, canWrite = false): { main: CanvasTab[]; more: CanvasTab[] } {
+  const write: CanvasTab[] = canWrite ? ["write"] : [];
+  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", ...write, "changes", "history", "checks", "proof"] : ["edit", ...write, "changes", "history", "checks", "proof"];
   const more: CanvasTab[] = [...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "json", ...(kind === "page" ? [] : ["preview" as CanvasTab])];
   return { main, more };
 }

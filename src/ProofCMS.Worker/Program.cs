@@ -9,6 +9,7 @@ builder.Configuration.UseLegacyLiteCmsSettings();
 builder.Services.AddProofCms(builder.Configuration);
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddHostedService<ScheduleWorker>();
+builder.Services.AddHostedService<AiJobWorker>();
 builder.Services.AddHostedService<EmbeddingWorker>();
 // Agent review: AI agents score submitted drafts; passing ones auto-approve and publish.
 builder.Services.AddHostedService<ReviewWorker>();

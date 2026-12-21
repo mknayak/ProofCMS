@@ -86,6 +86,8 @@ public sealed class CmsContext(IStore store, IClock clock, IPublisher publisher,
     public MediaLibrary? Media { get; set; }
     /// <summary>Scores intent, brand and policy for agent review. Hosts set the Anthropic model when a key is configured; otherwise review fails closed to an Approver.</summary>
     public Review.IReviewModel ReviewModel { get; set; } = new Review.UnavailableReviewModel();
+    /// <summary>The model AI Jobs write with (ProofCMS:Writer). Without one, jobs can be planned but not approved to run.</summary>
+    public Jobs.IJobWriter JobWriter { get; set; } = new Jobs.UnavailableJobWriter();
 
     /// <summary>The agent review settings that apply to a site.</summary>
     public ProofCMS.Workflow.ReviewPolicy ReviewPolicyFor(Site site) =>

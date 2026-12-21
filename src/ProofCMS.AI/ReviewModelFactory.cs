@@ -45,40 +45,45 @@ public static class ReviewModelFactory
         if (!ReviewProviders.All.Contains(provider))
             throw new InvalidOperationException($"ProofCMS:Review:Provider \"{o.Provider}\" isn't known. Use one of: {string.Join(", ", ReviewProviders.All)}.");
         if (provider == ReviewProviders.None) return new UnavailableReviewModel("no AI provider is configured (Review:Provider is none)");
+        var (client, model, error) = Client(o, http, hostClient, o.JsonMode || provider is ReviewProviders.OpenAi or ReviewProviders.AzureOpenAi, "Review");
+        if (client is null) return new UnavailableReviewModel(error!);
+        var small = string.IsNullOrWhiteSpace(o.SmallModel) ? null : o.SmallModel.Trim();
+        return new ChatClientReviewModel(client, provider, model!, small, o.MaxTokens);
+    }
 
+    /// <summary>
+    /// The chat client for a provider's settings, or why there is none. <paramref name="section"/> names the settings in messages
+    /// (Review or Writer). OpenAI's JSON mode is on for review, which reads JSON, and off for writing, which wants plain text.
+    /// </summary>
+    public static (IChatClient? Client, string? Model, string? Error) Client(ReviewModelOptions o, HttpClient http, IChatClient? hostClient, bool jsonMode, string section)
+    {
+        var provider = (o.Provider ?? "").Trim().ToLowerInvariant();
+        if (provider is "") provider = ReviewProviders.Anthropic;
+        if (!ReviewProviders.All.Contains(provider))
+            throw new InvalidOperationException($"ProofCMS:{section}:Provider \"{o.Provider}\" isn't known. Use one of: {string.Join(", ", ReviewProviders.All)}.");
         var key = string.IsNullOrWhiteSpace(o.ApiKey) ? null : o.ApiKey.Trim();
         var model = string.IsNullOrWhiteSpace(o.Model) ? (provider == ReviewProviders.Anthropic ? ReviewProviders.DefaultAnthropicModel : null) : o.Model.Trim();
-        var small = string.IsNullOrWhiteSpace(o.SmallModel) ? null : o.SmallModel.Trim();
         var baseUrl = string.IsNullOrWhiteSpace(o.BaseUrl) ? null : o.BaseUrl.Trim();
         if (model is null && provider != ReviewProviders.Custom)
-            return new UnavailableReviewModel($"no AI provider is configured: {provider} needs a model name (Review:Model)");
-
-        IChatClient client;
+            return (null, null, $"no AI provider is configured: {provider} needs a model name ({section}:Model)");
         switch (provider)
         {
             case ReviewProviders.Anthropic:
-                if (key is null) return new UnavailableReviewModel($"no AI provider is configured: {provider} needs a review API key (Review:ApiKey)");
-                client = new AnthropicChatClient(http, key, baseUrl ?? "https://api.anthropic.com", model!, o.MaxRetries);
-                break;
+                if (key is null) return (null, null, $"no AI provider is configured: {provider} needs {(section == "Review" ? "a review API key" : "an API key")} ({section}:ApiKey)");
+                return (new AnthropicChatClient(http, key, baseUrl ?? "https://api.anthropic.com", model!, o.MaxRetries), model, null);
             case ReviewProviders.OpenAi:
-                if (key is null) return new UnavailableReviewModel($"no AI provider is configured: {provider} needs a review API key (Review:ApiKey)");
-                client = new OpenAiChatClient(http, provider, baseUrl ?? "https://api.openai.com/v1", key, model!, maxRetries: o.MaxRetries);
-                break;
+                if (key is null) return (null, null, $"no AI provider is configured: {provider} needs {(section == "Review" ? "a review API key" : "an API key")} ({section}:ApiKey)");
+                return (new OpenAiChatClient(http, provider, baseUrl ?? "https://api.openai.com/v1", key, model!, jsonMode: jsonMode, maxRetries: o.MaxRetries), model, null);
             case ReviewProviders.AzureOpenAi:
-                if (key is null) return new UnavailableReviewModel($"no AI provider is configured: {provider} needs a review API key (Review:ApiKey)");
-                if (baseUrl is null) return new UnavailableReviewModel("no AI provider is configured: azure-openai needs its endpoint (Review:BaseUrl, e.g. https://<resource>.openai.azure.com/openai/v1)");
-                client = new OpenAiChatClient(http, provider, baseUrl, key, model!, OpenAiAuth.ApiKeyHeader, maxRetries: o.MaxRetries);
-                break;
+                if (key is null) return (null, null, $"no AI provider is configured: {provider} needs {(section == "Review" ? "a review API key" : "an API key")} ({section}:ApiKey)");
+                if (baseUrl is null) return (null, null, $"no AI provider is configured: azure-openai needs its endpoint ({section}:BaseUrl, e.g. https://<resource>.openai.azure.com/openai/v1)");
+                return (new OpenAiChatClient(http, provider, baseUrl, key, model!, OpenAiAuth.ApiKeyHeader, jsonMode: jsonMode, maxRetries: o.MaxRetries), model, null);
             case ReviewProviders.OpenAiCompatible:
-                if (baseUrl is null) return new UnavailableReviewModel("no AI provider is configured: openai-compatible needs its endpoint (Review:BaseUrl, e.g. http://localhost:11434/v1)");
-                client = new OpenAiChatClient(http, provider, baseUrl, key, model!, jsonMode: o.JsonMode, legacyMaxTokens: true, maxRetries: o.MaxRetries);
-                break;
+                if (baseUrl is null) return (null, null, $"no AI provider is configured: openai-compatible needs its endpoint ({section}:BaseUrl, e.g. http://localhost:11434/v1)");
+                return (new OpenAiChatClient(http, provider, baseUrl, key, model!, jsonMode: jsonMode && o.JsonMode, legacyMaxTokens: true, maxRetries: o.MaxRetries), model, null);
             default: // custom
-                if (hostClient is null) return new UnavailableReviewModel("no AI provider is configured: Review:Provider is custom but the host registered no IChatClient");
-                client = hostClient;
-                model ??= hostClient.GetService<ChatClientMetadata>()?.DefaultModelId ?? "default";
-                break;
+                if (hostClient is null) return (null, null, $"no AI provider is configured: {section}:Provider is custom but the host registered no IChatClient");
+                return (hostClient, model ?? hostClient.GetService<ChatClientMetadata>()?.DefaultModelId ?? "default", null);
         }
-        return new ChatClientReviewModel(client, provider, model!, small, o.MaxTokens);
     }
 }
