@@ -582,6 +582,11 @@ const JOB_ARGS: Record<string, string[]> = {
   plan: ["instruction", "target", "schema", "path", "only_empty", "max", "title"],
   approve: ["id"], publish: ["id"], roll_back: ["id"], cancel: ["id"],
 };
+/** Content health: counts of what needs attention, with the items and a way to fix each (content_health, read-only). */
+app.get("/api/health", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "content_health", { site: String(req.query.site ?? "") }));
+}));
+
 app.get("/api/jobs", need, wrap(async (req, res) => {
   const site = String(req.query.site ?? "");
   const id = typeof req.query.id === "string" && req.query.id ? req.query.id : null;
