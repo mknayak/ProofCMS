@@ -17,6 +17,7 @@ import { selectSite } from "./siteSelection";
 import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { editionOf } from "./editions";
 import { JobsScreen } from "./JobsScreen";
+import { HealthScreen } from "./HealthScreen";
 import { ProofRecords, ProofTab } from "./Proof";
 import { AuditLogView, Trust } from "./Trust";
 
@@ -92,10 +93,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const edition = editionOf(sites, site);
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" ? area : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" || area === "health" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
   const [reviewPick, setReviewPick] = useState<string | null>(null);
   const [setPick, setSetPick] = useState<string | null>(null);
+  const [jobOpen, setJobOpen] = useState<string | null>(null);
   const [adminStart, setAdminStart] = useState<AdminTab | undefined>(undefined);
   const [homeSearch, setHomeSearch] = useState<{ q: string; n: number } | null>(null);
   const homeKind = homeFor(roles);
@@ -106,7 +108,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const [drawer, setDrawer] = useState(false);
   useEffect(() => { writeStore("studio.menu", menuShown ? "1" : "0"); }, [menuShown]);
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
-  const goArea = (a: Area) => { setDrawer(false); setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } };
+  const goArea = (a: Area) => { setDrawer(false); setJobOpen(null); setArea(a); if (a === "home") { refreshWork(); setTreeTick((n) => n + 1); } };
   // With no AI key there's no chat: the editor, review and approval all work without a model.
   const aiReady = me.aiReady !== false;
   const [pane, setPane] = useState<Pane>(aiReady ? "chat" : "canvas");
@@ -144,7 +146,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   useEffect(() => {
     if (auditorOnly) { if (!["proof", "trust", "audit"].includes(area)) setArea("proof"); return; }
     if ((area === "reviews" && !canApprove) || ((area === "admin" || area === "audit") && !isSiteAdmin) || (area === "proof" && !canReadProof)
-      || (area === "trust" && !canApprove) || (area === "change" && !canCreate) || (area === "jobs" && !canCreate && !canApprove)) setArea("home");
+      || (area === "trust" && !canApprove) || (area === "change" && !canCreate) || ((area === "jobs" || area === "health") && !canCreate && !canApprove)) setArea("home");
   }, [canApprove, isSiteAdmin, canReadProof, canCreate, auditorOnly, area]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
@@ -416,8 +418,11 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       ) : mode === "forms" ? (
         <FormsScreen site={site} onOpen={(id, name) => { open(id, { label: name }); setPane("canvas"); }}
           onAsk={aiReady ? (text) => { setArea("pages"); setPane("chat"); void send(text); } : undefined} />
+      ) : mode === "health" ? (
+        <HealthScreen site={site} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} onArea={goArea}
+          onJob={(id) => { setJobOpen(id); setArea("jobs"); }} />
       ) : mode === "jobs" ? (
-        <JobsScreen site={site} meId={me.user.id} roles={roles} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }}
+        <JobsScreen site={site} meId={me.user.id} roles={roles} openId={jobOpen} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }}
           onChanged={() => afterChange()} />
       ) : mode === "change" ? (
         <ChangeEverywhere site={site} onDone={() => afterChange()} onOpen={(id, name) => open(id, { label: name })} />

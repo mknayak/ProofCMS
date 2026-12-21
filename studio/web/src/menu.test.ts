@@ -27,8 +27,8 @@ test("Lite hides Trust, and Reviews until something from before a switch waits",
   assert.ok(!waiting.includes("trust"));
 });
 
-test("AI Jobs shows for people who write or approve", () => {
-  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, jobs: true }).map((m) => m.area), ["home", "pages", "shared", "media", "forms", "jobs"]);
+test("Content health and AI Jobs show for people who write or approve", () => {
+  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, jobs: true }).map((m) => m.area), ["home", "pages", "shared", "media", "forms", "health", "jobs"]);
 });
 
 test("counts show only when something waits", () => {
