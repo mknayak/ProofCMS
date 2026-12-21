@@ -8,6 +8,7 @@ import { Task } from "./agent.js";
 import { config, serverUrl } from "./config.js";
 import { proofPrintHtml } from "./proofPrint.js";
 import { zip } from "./zip.js";
+import { isWriteAction, MAX_TEXT, promptKey, render, WRITE_ACTIONS, writeWithClaude } from "./writing.js";
 import { newId, sign, unsign } from "./crypto.js";
 import { ApiKeySource, Credential, finishSignIn, SignInExpired, startSignIn, stepUpUrl, type TokenSource } from "./auth.js";
 import { ProofCms, ProofCmsError, STUDIO_AGENT, type WhoAmI } from "./proofcms.js";

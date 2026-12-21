@@ -7,6 +7,7 @@ site by name. A package is data only (JSON, Liquid and Markdown), never code.
 | --- | --- | --- |
 | [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
 | [blog](blog/) | 1.0.0 | BlogPost, BlogIndex, Series, Author and the body blocks CodeBlock, Table, Callout, Takeaways, Figure and Diagram, with a theme layer and three prompts. Needs starter. |
+| [ai-writing](ai-writing/) | 1.0.0 | The AI writing panel's prompts (improve, shorten, simplify, expand, fix, intro, title, search description) and generators for quizzes, series outlines and image briefs. Prompts only, so it fits any site. |
 
 ## Format
 
