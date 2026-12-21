@@ -16,7 +16,7 @@ import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { WritingPanel } from "./WritingPanel";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { editionOf } from "./editions";
 import { JobsScreen } from "./JobsScreen";
 import { HealthScreen } from "./HealthScreen";
@@ -921,7 +921,7 @@ function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
 function PickablePreview({ detail, selected, onPick, onReload, ask }: {
   detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void; ask?: React.ReactNode;
 }) {
-  const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
+  const [device, setDevice] = useState<"desktop" | "mobile">(() => defaultDevice(window.innerWidth));
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
