@@ -3,7 +3,7 @@ import { api } from "./api";
 import type { QueueEntry } from "./Approval";
 import type { ProofList, ProofSummary } from "./proofs";
 import { useChangeSets } from "./ChangeSets";
-import { inSets } from "./changeSets";
+import { inSets } from "./changeSetHelpers";
 
 // ------------------------------------------------------------------------------------------------------------------
 // Each role's Home, as the prototype shows it. Authors: "What do you need to get done" with the ways in. Approvers: the

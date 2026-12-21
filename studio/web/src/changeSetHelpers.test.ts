@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultPicks, inSets, sendLabel, waitingOn, type ChangePlace, type ChangeSetView } from "./changeSets";
+import { defaultPicks, inSets, sendLabel, waitingOn, type ChangePlace, type ChangeSetView } from "./changeSetHelpers";
 
 const place = (itemId: string, status: ChangePlace["status"]): ChangePlace => ({ itemId, path: `/web/${itemId}`, name: itemId, kind: "page", where: "title", before: "a", after: "b", count: 1, status });
 

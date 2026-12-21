@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import { defaultPicks, sendLabel, waitingOn, type ChangeSetView, type FindResult } from "./changeSets";
+import { defaultPicks, sendLabel, waitingOn, type ChangeSetView, type FindResult } from "./changeSetHelpers";
 
 // ------------------------------------------------------------------------------------------------------------------
 // "Change something everywhere" (author) and a change set's review (approver). The change is the exact text given, found
