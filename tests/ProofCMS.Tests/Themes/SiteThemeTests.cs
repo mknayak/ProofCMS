@@ -5,6 +5,7 @@ using ProofCMS.Publishing.Themes;
 using ProofCMS.Services;
 using ProofCMS.Services.Admin;
 using ProofCMS.Services.Channels;
+using ProofCMS.Services.Schemas;
 using ProofCMS.Services.Themes;
 using ProofCMS.Tests.Support;
 using Xunit;
@@ -160,5 +161,45 @@ public class SiteThemeTests
         await new ManageThemes(cms.Ctx).ActivateAsync(cms.Admin, "demo", "acme", null, WriteOptions.Default);
         var ok = await new RegisterChannel(cms.Ctx).ExecuteAsync(cms.Admin, map, WriteOptions.Default);
         Assert.Contains(ok.Data.Components, c => c.Renderer == "HeroWide");
+    }
+
+    [Fact]
+    public async Task A_site_theme_extends_another_site_theme_and_follows_its_latest_version()
+    {
+        var cms = await TestCms.CreateAsync();
+        var themes = new ManageThemes(cms.Ctx);
+        await themes.UploadAsync(cms.Admin, "demo", Acme(), WriteOptions.Default);
+        Dictionary<string, string> Child(string extends = "acme") => new()
+        {
+            ["theme.json"] = $$"""{ "name": "acme-dark", "extends": "{{extends}}" }""",
+            ["snippets/dark.liquid"] = "<i class=\"dark\"></i>",
+            ["assets/dark.css"] = "body{background:#000}",
+        };
+        var child = (await themes.UploadAsync(cms.Admin, "demo", Child(), WriteOptions.Default)).Data;
+        Assert.Equal("acme", child.Check.Extends);
+        Assert.Contains("Hero", child.Check.Components);
+        await themes.ActivateAsync(cms.Admin, "demo", "acme-dark", null, WriteOptions.Default);
+
+        // The child has no Hero template of its own, so the page comes from acme, with acme's assets published.
+        var html = cms.Target.Text(Keys.Html("demo", "/"));
+        Assert.Contains("<section class=\"acme-hero\">Content, by conversation</section>", html);
+        var first = (await themes.ListAsync(cms.Admin, "demo")).Site.Single(t => t.Name == "acme").Versions.Single();
+        Assert.Contains(Keys.ThemeAsset("demo", "acme", first.Hash, "site.css"), cms.Target.Files.Keys);
+
+        // A new version of the parent is followed without uploading the child again.
+        await themes.UploadAsync(cms.Admin, "demo", Acme(".acme-hero{color:#00c}"), WriteOptions.Default);
+        var second = (await themes.ListAsync(cms.Admin, "demo")).Site.Single(t => t.Name == "acme").Versions.First();
+        await new RepublishSite(cms.Ctx).ExecuteAsync(cms.Admin, "demo");
+        Assert.Contains($"/assets/theme/acme/{second.Hash}/site.css", cms.Target.Text(Keys.Html("demo", "/")));
+
+        // A theme can't extend itself, nor a theme that leads back to it.
+        var self = await Assert.ThrowsAsync<CmsException>(() => themes.UploadAsync(cms.Admin, "demo", Child("acme-dark"), WriteOptions.Default));
+        Assert.Contains(self.Details, d => d.Contains("can't extend itself"));
+        var loop = Acme();
+        loop["theme.json"] = """{ "name": "acme", "extends": "acme-dark" }""";
+        var cycle = await Assert.ThrowsAsync<CmsException>(() => themes.UploadAsync(cms.Admin, "demo", loop, WriteOptions.Default));
+        Assert.Contains("leads back to 'acme'", cycle.Message);
+        var missing = await Assert.ThrowsAsync<CmsException>(() => themes.UploadAsync(cms.Admin, "demo", Child("nope"), WriteOptions.Default));
+        Assert.Contains(missing.Details, d => d.Contains("extends 'nope'"));
     }
 }

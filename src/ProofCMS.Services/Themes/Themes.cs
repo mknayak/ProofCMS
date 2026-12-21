@@ -62,8 +62,9 @@ public sealed class ManageThemes(CmsContext ctx)
     public async Task<ThemeCheck> ValidateAsync(CallerContext caller, string site, IReadOnlyDictionary<string, string> files, CancellationToken ct = default)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
-        await SiteAsync(s, caller, site, ct);
-        return ThemeFiles.Check(Normalize(files), ThemeLibrary.Find);
+        var st = await SiteAsync(s, caller, site, ct);
+        var normalized = Normalize(files);
+        return ThemeFiles.Check(normalized, await ParentResolverAsync(s, st, normalized, ct));
     }
 
     /// <summary>Checks and stores the files as the theme's next version. Uploading the same files again changes nothing.</summary>
@@ -83,7 +84,8 @@ public sealed class ManageThemes(CmsContext ctx)
     {
         RequireThemeRole(caller, st);
         var normalized = Normalize(files);
-        var check = ThemeFiles.Check(normalized, ThemeLibrary.Find);
+        var resolveParent = await ParentResolverAsync(s, st, normalized, ct);
+        var check = ThemeFiles.Check(normalized, resolveParent);
         if (!check.Ok) throw CmsException.Invalid("The theme has problems, so it wasn't uploaded.", "Fix the listed problems and upload again.", check.Problems);
 
         var hash = Theme.ContentHash(normalized);
@@ -100,7 +102,7 @@ public sealed class ManageThemes(CmsContext ctx)
             CreatedBy = caller.UserId, CreatedAt = ctx.Clock.UtcNow,
         };
         // Load it once here, so a theme that checks out but can't render is refused now rather than at publish.
-        try { Theme.Load(normalized, ThemeLibrary.Find, row.Id); }
+        try { Theme.Load(normalized, resolveParent, row.Id); }
         catch (InvalidOperationException e) { throw CmsException.Invalid($"The theme can't be loaded: {e.Message}"); }
 
         await s.Themes.AddAsync(row, ct);
@@ -180,9 +182,21 @@ public sealed class ManageThemes(CmsContext ctx)
         else
         {
             await using var s = await ctx.Store.OpenAsync(ct);
-            theme = await s.Themes.GetAsync(themeId, ct) is { } row ? SiteThemes.Load(row) : null;
+            theme = await s.Themes.GetAsync(themeId, ct) is { } row ? await SiteThemes.LoadAsync(s, row, ct) : null;
         }
         return theme?.AssetBytes(path) is { } bytes ? (bytes, ThemeFiles.ContentType(path)) : null;
+    }
+
+    /// <summary>
+    /// Finds the parent a theme's files name: a built-in theme, or one of the site's own themes at its latest version (with the themes
+    /// under it), so a package's theme layer can extend the layer of a package it needs.
+    /// </summary>
+    private static async Task<Func<string, Theme?>> ParentResolverAsync(IStoreSession s, Site st, IReadOnlyDictionary<string, string> files, CancellationToken ct)
+    {
+        var (name, extends) = ThemeFiles.Manifest(files);
+        if (name is null || extends is null || extends == name) return ThemeLibrary.Find;
+        try { return SiteThemes.Resolver(await SiteThemes.ParentAsync(s, st.Id, name, extends, ct)); }
+        catch (InvalidOperationException e) { throw CmsException.Invalid($"The theme can't be loaded: {e.Message}", "Point extends at a theme that doesn't extend this one."); }
     }
 
     private static async Task<SiteTheme> FindAsync(IStoreSession s, Site site, string name, int? version, CancellationToken ct) =>
