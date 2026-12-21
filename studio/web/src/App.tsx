@@ -11,6 +11,7 @@ import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
+import { WritingPanel } from "./WritingPanel";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
 import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
@@ -826,7 +827,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const state = latest?.state ?? "";
   const selectedBlock = pointers.find((p) => p.key.startsWith("block:"))?.key.slice(6);
   const canSubmit = isAuthor && (state === "draft" || state === "rejected");
-  const { main: tabs, more } = workspaceTabs(item?.kind ?? "page", canSubmit);
+  const { main: tabs, more } = workspaceTabs(item?.kind ?? "page", canSubmit, isAuthor);
   const shown = tab === "submit" && !canSubmit ? "review" : tab;
   const tabLabel = (t: CanvasTab) => TAB_LABELS[t];
   const badge = (t: CanvasTab) => <>
@@ -877,6 +878,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {detail && shown === "edit" && (item?.kind === "page"
           ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} onChanged={onChanged} onOpen={onOpen} />
           : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen} />)}
+        {detail && shown === "write" && <WritingPanel detail={detail} canEdit={isAuthor} selectedBlock={selectedBlock} onChanged={onChanged} />}
         {detail && shown === "submit" && <SubmitPanel detail={detail} onAct={onAct} onTab={setTab} onAsk={onAsk} onChanged={onChanged} />}
         {detail && shown === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
         {detail && shown === "changes" && (

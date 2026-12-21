@@ -53,6 +53,7 @@ test("a page opens on itself, with Fields, Changes, History and Checks beside it
   assert.equal(defaultTab("page"), "preview");
   assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks", "proof"]);
   assert.deepEqual(workspaceTabs("page", true).more, ["submit", "review", "brief", "blocks", "json"]);
+  assert.deepEqual(workspaceTabs("page", true, true).main, ["preview", "edit", "write", "changes", "history", "checks", "proof"]);
 });
 
 test("shared content opens on its fields, and Submit shows only when it can be submitted", () => {

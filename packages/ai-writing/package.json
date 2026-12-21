@@ -1,0 +1,10 @@
+{
+  "name": "ai-writing",
+  "version": "1.0.0",
+  "description": "The AI writing panel's prompts (improve, shorten, simplify, expand, fix, intro, title, search description) and generators for quizzes, series outlines and image briefs. Edit any prompt per site with manage_prompt_templates.",
+  "requires": {
+    "features": [
+      "prompts"
+    ]
+  }
+}
