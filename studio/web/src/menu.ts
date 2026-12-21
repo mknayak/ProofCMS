@@ -1,5 +1,5 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
+export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "health" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 
@@ -19,7 +19,7 @@ export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; min
     { area: "shared", label: "Shared content" },
     { area: "media", label: "Media" },
     { area: "forms", label: "Forms" },
-    ...(opts.jobs ? [{ area: "jobs" as Area, label: "AI Jobs" }] : []),
+    ...(opts.jobs ? [{ area: "health" as Area, label: "Content health" }, { area: "jobs" as Area, label: "AI Jobs" }] : []),
     ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
     ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
     ...(opts.canApprove && !opts.lite ? [{ area: "trust" as Area, label: "Trust" }] : []),

@@ -10,6 +10,7 @@ Built to the [architecture & MCP toolset design](https://claude.ai/artifact/16WG
 - **Phase 3 — Scale:** multi-site with global schemas sites extend, widely-shared items published once and included, a public read-only MCP and `llms.txt`, signed webhooks. Edge personalisation is deferred.
 - **Editions:** each site runs as **Lite** (a change publishes when it's submitted; AI review is advice scored 0 to 10) or **Proof** (workflow rules, approvals with a passkey, AI review that can hold a change). Same code and content; switch with `manage_site action=edition` or Studio's Admin > Edition and packages. Sites are on Proof unless they say otherwise.
 - **AI Jobs:** one instruction over many live pages (fill in every missing search description, say), planned first so you see which pages it would change, approved by a person, run by the Worker into drafts, then published together on Lite or sent for approval as one change set on Proof, and rolled back as one. `ai_jobs` on `/mcp`, and **AI Jobs** in Studio. The Worker writes with `ProofCMS:Writer`.
+- **Content health:** `content_health` (and Studio's **Content health**) counts what needs attention, with the pages behind each count: missing or over-long search descriptions, images with no alt text, stale and returned drafts, and changes waiting for a person. Missing descriptions can be fixed with an AI Job.
 - **CoPilot:** a Studio chat about the whole site, grounded in the site's own pages. It names the pages it used, asks before each change and only saves drafts.
 
 ## Quick start

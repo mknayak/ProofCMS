@@ -481,6 +481,10 @@ public sealed class LibraryTools(IHttpContextAccessor http, IStore store, CmsCon
     public Task<string> MediaLibrary(string site) => Read(c => new ProofCMS.Services.Library.MediaLibrary(ctx).ExecuteAsync(c, site));
 
     [ShownOn]
+    [McpServerTool(Name = "content_health", ReadOnly = true), Description("What needs attention on a site: live pages with no or over-long search description (and the share that have one), images with no alt text, drafts untouched for 30 days, drafts returned by the AI Agent, and changes waiting for a person. Each check has a count, up to 20 of the items and a way to fix it: for missing descriptions, plan an AI Job with ai_jobs action=plan target=description (a person approves it before it runs).")]
+    public Task<string> ContentHealth(string site) => Read(c => new ProofCMS.Services.Library.ContentHealth(ctx).ExecuteAsync(c, site));
+
+    [ShownOn]
     [McpServerTool(Name = "forms_overview", ReadOnly = true), Description("Every form on a site (shared Form items, and Form blocks on pages), whether it's live, and for Approvers and Admins how many answers came in over the last 7 days and in all (counting is recorded in the audit log). Read the answers with list_form_submissions.")]
     public Task<string> FormsOverview(string site) => Read(c => new ProofCMS.Services.Library.FormsOverview(ctx).ExecuteAsync(c, site));
 }
