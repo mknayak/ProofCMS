@@ -8,7 +8,7 @@ import { AdminConsole, type Tab as AdminTab } from "./AdminConsole";
 import { AdminOverview, AgentDone, ApproverHome, AuthorHero, lastVisit } from "./Home";
 import { ChangeEverywhere, ChangeSetReview, useChangeSets } from "./ChangeSets";
 import { FormsScreen, MediaScreen } from "./Library";
-import { inSets } from "./changeSets";
+import { inSets } from "./changeSetHelpers";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { quickChanges } from "./quickChanges";

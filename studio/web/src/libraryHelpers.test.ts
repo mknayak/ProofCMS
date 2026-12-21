@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answersCsv, toBase64 } from "./library";
+import { answersCsv, toBase64 } from "./libraryHelpers";
 
 test("form answers download as CSV with one column per question, and formulas stay text", () => {
   const csv = answersCsv([

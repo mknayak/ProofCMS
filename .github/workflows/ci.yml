@@ -13,6 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  names:
+    name: File names
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Windows and macOS don't tell ChangeSets.tsx from changeSets.ts, so an import can load the wrong file there.
+      - run: bash scripts/check-file-names.sh
+
   dotnet:
     name: .NET build and tests
     runs-on: ubuntu-latest
