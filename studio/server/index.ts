@@ -722,6 +722,9 @@ app.post("/api/actions", need, wrap(async (req, res) => {
 }));
 
 // ---------- Tasks: one chat per task ----------
+/** The saved-chat key for CoPilot (not an item id: item ids start with itm_). */
+const COPILOT_CHAT = "@copilot";
+
 app.post("/api/tasks", need, wrap(async (req, res) => {
   const s = S(res);
   const site = String(req.body?.site ?? "");
@@ -734,7 +737,9 @@ app.post("/api/tasks", need, wrap(async (req, res) => {
     const st = usage.status(userId);
     return res.status(402).json({ error: `You've used this month's AI allowance (${st.used.toLocaleString("en")} of ${st.allowance.toLocaleString("en")} tokens). It resets on ${st.resetsOn}, or an Admin can raise it.`, usage: st });
   }
-  const item = typeof req.body?.item === "string" && req.body.item ? String(req.body.item) : null;
+  // CoPilot is one site-wide chat per person, saved under its own key; it never binds to a page.
+  const mode = req.body?.mode === "copilot" ? "copilot" : "studio";
+  const item = mode === "copilot" ? COPILOT_CHAT : typeof req.body?.item === "string" && req.body.item ? String(req.body.item) : null;
 
   const client = lc(s);
   let text = String(req.body?.text ?? "").trim();
@@ -752,7 +757,7 @@ app.post("/api/tasks", need, wrap(async (req, res) => {
 
   const task = new Task({
     userId, userName: s.who.me.name || s.who.me.email, site, roles: rolesOn(s, site),
-    anthropicKey: anthropic.key, proofCms: client, auth: s.auth, item,
+    anthropicKey: anthropic.key, proofCms: client, auth: s.auth, item, mode,
     onUsage: (u) => usage.add(userId, u),
     canSpend: () => usage.canSpend(userId),
     onSave: (it, title, lines) => chats.save(userId, { site, item: it, title, updatedAt: new Date().toISOString(), lines }),

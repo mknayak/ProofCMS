@@ -40,6 +40,7 @@ Every part of Studio is one click away in the menu on the left. The ☰ button h
 | Menu | What's there |
 |---|---|
 | **Home** | Different for each role, as in the prototype. Authors: "What do you need to get done" (asks the AI, or searches pages with no AI key), Browse the content tree and New page, then My work and All content as below, with what AI agents published on their own since your last visit (from the proof records). Approvers who don't write: the changes waiting on their decision and a spot check. Admins: the site's week in four numbers (waiting for a person, went live on their own, sent back, spot checks where people disagreed), each opening where it comes from, above My work and All content. The menu count is how many of your pages need something from you |
+| **CoPilot** | When the AI is set up: one chat about the whole site, grounded in your own pages. See [CoPilot](#copilot) |
 | **Pages** | The workspace on the page tree (`/web`): navigator, chat and canvas |
 | **Shared content** | The same workspace on shared content (`/data`) that many pages reuse |
 | **Reviews** | Approvers and Admins: the approval queue, with how many are waiting |
@@ -52,6 +53,12 @@ Every part of Studio is one click away in the menu on the left. The ☰ button h
 | **Audit log** | Admins and Auditors: every action by people, AI agents and ProofCMS (`audit_log`), with who, what and when, read-only |
 
 Opening an item moves the menu to the tree it lives in, so a page opened from Home shows under Pages and a shared item under Shared content.
+
+## CoPilot
+
+CoPilot is a site-wide chat, separate from the chat beside a page. It answers from your site's own content (it searches and opens your pages first), names the pages it used, and says so when the site doesn't cover something instead of filling the gap. Starters cover four jobs: find gaps in a series, suggest internal links, summarise what the site says about a topic, and plan the next post.
+
+It only saves drafts. Every draft change (new page or item, draft edits, blocks, SEO, brief, comment) shows a Confirm button first, and it can't submit, publish, approve, roll back or change settings: you do those from the page. Each person has one CoPilot chat per site, saved like a page chat; **Start fresh** clears it. The rules live in `server/chatPolicy.ts`.
 
 ## The three panes
 

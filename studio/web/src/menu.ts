@@ -1,5 +1,5 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change";
+export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 
@@ -7,12 +7,14 @@ export type MenuItem = { area: Area; label: string; count?: number };
  * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
  * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
  */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean }): MenuItem[] {
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean }): MenuItem[] {
   if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }, { area: "trust", label: "Trust" }, { area: "audit", label: "Audit log" }];
   // Lite publishes on submit, so Reviews shows only while something from before a switch still waits, and Trust not at all.
   const reviews = opts.canApprove && (!opts.lite || opts.queue > 0);
   return [
     { area: "home", label: "Home", count: opts.mine || undefined },
+    // CoPilot needs the AI: a site-wide chat grounded in the site's own pages.
+    ...(opts.copilot ? [{ area: "copilot" as Area, label: "CoPilot" }] : []),
     { area: "pages", label: "Pages" },
     { area: "shared", label: "Shared content" },
     { area: "media", label: "Media" },
