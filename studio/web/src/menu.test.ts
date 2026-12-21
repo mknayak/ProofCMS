@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
@@ -83,4 +83,11 @@ test("CoPilot shows only when the AI is ready, right after Home", () => {
   assert.deepEqual(on.slice(0, 2), ["home", "copilot"]);
   assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).some((m) => m.area === "copilot"));
   assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true, auditorOnly: true }).some((m) => m.area === "copilot"));
+});
+
+test("a phone opens the preview on the mobile page", () => {
+  assert.equal(defaultDevice(390), "mobile");
+  assert.equal(defaultDevice(719), "mobile");
+  assert.equal(defaultDevice(720), "desktop");
+  assert.equal(defaultDevice(1440), "desktop");
 });

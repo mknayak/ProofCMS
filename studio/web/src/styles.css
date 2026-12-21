@@ -158,7 +158,7 @@ a { color: inherit; }
 
 /* ---------- canvas ---------- */
 .ctabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
-.ctabs button { border: 0; background: none; padding: 10px 10px; border-bottom: 3px solid transparent; min-height: 44px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.ctabs button { flex: none; border: 0; background: none; padding: 10px 10px; border-bottom: 3px solid transparent; min-height: 44px; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
 .ctabs button.on { border-bottom-color: var(--red); font-weight: 700; }
 .ctabs.more-row { background: var(--soft); }
 .ctabs.more-row button { min-height: 38px; padding: 6px 10px; font-size: 14px; }
@@ -167,6 +167,7 @@ a { color: inherit; }
 .canvas-body { background: var(--bg); }
 .preview { display: flex; flex-direction: column; min-height: 100%; }
 .preview .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 14px; }
+.preview .toolbar .meta { white-space: normal; flex: 1 1 160px; }
 .stage { background: var(--soft); padding: 14px; flex: 1; display: flex; justify-content: center; align-items: flex-start; }
 .frame { overflow: hidden; border-radius: 6px; background: #fff; box-shadow: 0 1px 0 #0001, 0 8px 24px #0000001a; flex: none; }
 .frame iframe { border: 0; transform-origin: 0 0; display: block; background: #fff; }
@@ -235,7 +236,8 @@ a { color: inherit; }
   .mtabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
   .mtabs button { flex: 1; border: 0; background: none; min-height: 44px; border-bottom: 3px solid transparent; }
   .mtabs button.on { border-bottom-color: var(--red); font-weight: 700; }
-  .panes, .panes.nav-collapsed { grid-template-columns: minmax(0, 1fr); }
+  /* One pane at a time. The no-AI layout must be listed too: its two-column rule above is more specific than .panes alone. */
+  .panes, .panes.nav-collapsed, .panes.no-ai, .panes.no-ai.nav-collapsed { grid-template-columns: minmax(0, 1fr); }
   .panes .pane { display: none; border: 0; }
   .panes .pane.show { display: flex; }
   .appr { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

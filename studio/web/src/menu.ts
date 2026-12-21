@@ -82,6 +82,11 @@ export function homeFor(roles: string[]): HomeKind {
 /** The phone layout starts below this width (the prototype's Mobile board). */
 export const PHONE_MAX = 720;
 
+/** The preview's starting device: a phone shows the mobile page, which fits its width, rather than a desktop page shrunk to a sliver. */
+export function defaultDevice(width: number): "desktop" | "mobile" {
+  return width < PHONE_MAX ? "mobile" : "desktop";
+}
+
 /** First name for a greeting: the first word of the name, or the part of the email before @. */
 export function firstName(name?: string | null, email?: string | null): string {
   const n = (name ?? "").trim().split(/\s+/)[0];
