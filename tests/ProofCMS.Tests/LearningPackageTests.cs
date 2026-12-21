@@ -7,6 +7,7 @@ using ProofCMS.Schema;
 using ProofCMS.Services;
 using ProofCMS.Services.Authoring;
 using ProofCMS.Services.Learning;
+using ProofCMS.Services.Library;
 using ProofCMS.Services.Packages;
 using ProofCMS.Services.Review;
 using ProofCMS.Services.Schemas;
@@ -157,5 +158,23 @@ public class LearningPackageTests
         var golden = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Themes", "Golden", "blog-bare.html")).Replace("\r\n", "\n");
         Assert.Equal(golden.Replace("<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n",
             "<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n<link rel=\"stylesheet\" href=\"/_theme/learning/learning.css\">\n"), html);
+    }
+
+    [Fact]
+    public async Task Content_health_lists_live_posts_that_no_quiz_tests()
+    {
+        var blogOnly = await CreateAsync();
+        await new ManagePackages(blogOnly.Ctx).InstallAsync(blogOnly.Admin, "demo", "blog", null, WriteOptions.Default);
+        Assert.DoesNotContain((await new ContentHealth(blogOnly.Ctx).ExecuteAsync(blogOnly.Admin, "demo")).Checks, c => c.Key == "posts_without_quiz");
+
+        var cms = await CmsWithLearningAsync();
+        var tested = await PageAsync(cms, "/di", "Dependency injection", "BlogPost", """{ "summary": "Why it helps." }""");
+        await PageAsync(cms, "/di-quiz", "DI quiz", "Quiz", $$"""{ "post": { "ref": "{{tested}}" }, "questions": {{Questions}} }""");
+        var plain = await PageAsync(cms, "/plain", "Plain", "BlogPost", """{ "summary": "No quiz yet." }""");
+        await PageAsync(cms, "/draft", "Draft", "BlogPost", """{ "summary": "Not live." }""", publish: false);
+
+        var check = (await new ContentHealth(cms.Ctx).ExecuteAsync(cms.Admin, "demo")).Checks.Single(c => c.Key == "posts_without_quiz");
+        Assert.Equal((1, 2), (check.Count, check.OutOf));
+        Assert.Equal(plain, check.Items.Single().ItemId);
     }
 }
