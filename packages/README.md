@@ -7,7 +7,8 @@ site by name. A package is data only (JSON, Liquid and Markdown), never code.
 | --- | --- | --- |
 | [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
 | [blog](blog/) | 1.0.0 | BlogPost, BlogIndex, Series, Author and the body blocks CodeBlock, Table, Callout, Takeaways, Figure and Diagram, with a theme layer and three prompts. Needs starter. |
-| [techwayfit](techwayfit/) | 1.0.0 | Quiz pages, lesson and quiz prompts, and a theme layer on the blog theme that shows reading time and each post's quiz. Needs blog. |
+| [learning](learning/) | 1.0.0 | Quiz pages, a prompt to write a quiz for a post, and a theme layer on the blog theme that links each post to its quiz. ProofCMS checks a reader's answers (`POST /quiz/{site}/{item}`), so the page never carries them. Needs blog. |
+| [techwayfit](techwayfit/) | 2.0.0 | TechWayFit's lesson and post-field prompts, and a theme layer on the learning theme that shows reading time. Needs learning. |
 
 ## Format
 
