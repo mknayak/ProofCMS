@@ -19,6 +19,18 @@ test("Proof shows for those who may read records, and an Auditor sees only that"
   assert.ok(!readsProof(["developer"]));
 });
 
+test("Lite hides Trust, and Reviews until something from before a switch waits", () => {
+  const lite = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, lite: true, canReadProof: true }).map((m) => m.area);
+  assert.deepEqual(lite, ["home", "pages", "shared", "media", "forms", "proof", "audit", "admin"]);
+  const waiting = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 2, lite: true }).map((m) => m.area);
+  assert.ok(waiting.includes("reviews"));
+  assert.ok(!waiting.includes("trust"));
+});
+
+test("AI Jobs shows for people who write or approve", () => {
+  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, jobs: true }).map((m) => m.area), ["home", "pages", "shared", "media", "forms", "jobs"]);
+});
+
 test("counts show only when something waits", () => {
   const items = menuItems({ canApprove: true, isSiteAdmin: false, mine: 3, queue: 0 });
   assert.equal(items.find((m) => m.area === "home")?.count, 3);
@@ -41,6 +53,7 @@ test("a page opens on itself, with Fields, Changes, History and Checks beside it
   assert.equal(defaultTab("page"), "preview");
   assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks", "proof"]);
   assert.deepEqual(workspaceTabs("page", true).more, ["submit", "review", "brief", "blocks", "json"]);
+  assert.deepEqual(workspaceTabs("page", true, true).main, ["preview", "edit", "write", "changes", "history", "checks", "proof"]);
 });
 
 test("shared content opens on its fields, and Submit shows only when it can be submitted", () => {

@@ -48,6 +48,7 @@ internal sealed class PgStoreSession : IStoreSession
         Themes = new PgSiteThemes(db);
         Packages = new PgSitePackages(db);
         ChangeSets = new PgChangeSets(db);
+        AiJobs = new PgAiJobs(db);
         Proofs = new PgProofs(db);
     }
 
@@ -76,6 +77,7 @@ internal sealed class PgStoreSession : IStoreSession
     public ISitePackageRepository Packages { get; }
     public IProofRepository Proofs { get; }
     public IChangeSetRepository ChangeSets { get; }
+    public IAiJobRepository AiJobs { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -1284,4 +1286,51 @@ internal sealed class PgChangeSets(Db db) : IChangeSetRepository
     public Task UpdateAsync(ContentChangeSet x, CancellationToken ct = default) => db.ExecAsync(
         "UPDATE change_set SET status=@status, decided_by=@decided_by, decided_at=@decided_at, decision_note=@decision_note, publish_job_id=@publish_job_id WHERE id=@id",
         new { id = x.Id, status = Snake(x.Status), decided_by = x.DecidedBy, decided_at = x.DecidedAt, decision_note = x.DecisionNote, publish_job_id = x.PublishJobId }, ct);
+}
+
+internal sealed class PgAiJobs(Db db) : IAiJobRepository
+{
+    private static AiJob Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Title = r.Str("title"), Instruction = r.Str("instruction"), Target = r.Str("target"),
+        Filter = r.Str("filter"), Status = Parse<AiJobStatus>(r.Str("status")), ItemIds = r.Arr("item_ids"), Changes = r.Str("changes"),
+        CreatedBy = r.Str("created_by"), Agent = r.StrN("agent"), CreatedAt = r.Dto("created_at"), ApprovedBy = r.StrN("approved_by"),
+        ApprovedAt = r.DtoN("approved_at"), StartedAt = r.DtoN("started_at"), FinishedAt = r.DtoN("finished_at"),
+        ChangeSetId = r.StrN("change_set_id"), PublishJobId = r.StrN("publish_job_id"), Tokens = r.GetInt64(r.GetOrdinal("tokens")), Error = r.StrN("error"),
+    };
+
+    public Task<AiJob?> GetAsync(string id, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM ai_job WHERE id=@id", new { id }, Map, ct);
+
+    public async Task<IReadOnlyList<AiJob>> ListAsync(string siteId, int take, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM ai_job WHERE site_id=@s ORDER BY created_at DESC LIMIT @take", new { s = siteId, take }, Map, ct);
+
+    public async Task<IReadOnlyList<AiJob>> ListApprovedAsync(int take, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM ai_job WHERE status='approved' ORDER BY approved_at LIMIT @take", new { take }, Map, ct);
+
+    public async Task<bool> TryStartAsync(string id, DateTimeOffset at, CancellationToken ct = default) =>
+        await db.ExecAsync("UPDATE ai_job SET status='running', started_at=@at WHERE id=@id AND status='approved'", new { id, at }, ct) == 1;
+
+    public Task AddAsync(AiJob x, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO ai_job (id, site_id, title, instruction, target, filter, status, item_ids, changes, created_by, agent, created_at, tokens)
+        VALUES (@id, @site_id, @title, @instruction, @target, @filter::jsonb, @status, @item_ids, @changes::jsonb, @created_by, @agent, @created_at, @tokens)
+        """,
+        new
+        {
+            id = x.Id, site_id = x.SiteId, title = x.Title, instruction = x.Instruction, target = x.Target, filter = x.Filter, status = Snake(x.Status),
+            item_ids = x.ItemIds, changes = x.Changes, created_by = x.CreatedBy, agent = x.Agent, created_at = x.CreatedAt, tokens = x.Tokens,
+        }, ct);
+
+    public Task UpdateAsync(AiJob x, CancellationToken ct = default) => db.ExecAsync(
+        """
+        UPDATE ai_job SET status=@status, item_ids=@item_ids, changes=@changes::jsonb, approved_by=@approved_by, approved_at=@approved_at,
+            started_at=@started_at, finished_at=@finished_at, change_set_id=@change_set_id, publish_job_id=@publish_job_id, tokens=@tokens, error=@error
+        WHERE id=@id
+        """,
+        new
+        {
+            id = x.Id, status = Snake(x.Status), item_ids = x.ItemIds, changes = x.Changes, approved_by = x.ApprovedBy, approved_at = x.ApprovedAt,
+            started_at = x.StartedAt, finished_at = x.FinishedAt, change_set_id = x.ChangeSetId, publish_job_id = x.PublishJobId, tokens = x.Tokens, error = x.Error,
+        }, ct);
 }

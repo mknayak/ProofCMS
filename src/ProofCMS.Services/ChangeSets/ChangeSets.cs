@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ProofCMS.Core;
 using ProofCMS.Identity;
+using ProofCMS.Publishing;
 using ProofCMS.Repository;
 using ProofCMS.Services.Review;
 using ProofCMS.Workflow;
@@ -183,6 +184,23 @@ public sealed class CreateChangeSet(CmsContext ctx)
 {
     public async Task<WriteResult<ChangeSetView>> ExecuteAsync(CallerContext caller, ChangeSetInput input, WriteOptions opts, CancellationToken ct = default)
     {
+        var (result, live) = await CreateAsync(caller, input, opts, ct);
+        if (live is null) return result;
+        // Lite: write the site now the store session is closed, as publish does, and record the job on the set.
+        var job = await ctx.Publisher.PublishAsync(new PublishRequest(live.SiteId, live.ItemIds, false, caller.UserId) { VersionIds = live.VersionIds }, ct);
+        await Proof.ProofRecorder.RecordJobAsync(ctx, job, ct: ct);
+        await using var s = await ctx.Store.OpenAsync(ct);
+        var set = (await s.ChangeSets.GetAsync(live.Id, ct))!;
+        set.PublishJobId = job.Id;
+        await s.ChangeSets.UpdateAsync(set, ct);
+        await s.CommitAsync(ct);
+        var st = (await s.Sites.GetAsync(set.SiteId, ct))!;
+        var summary = result.Summary + (job.Status == PublishJobStatus.Succeeded ? "" : $" Writing the site failed: {job.Error}. Run publish again to retry.");
+        return new WriteResult<ChangeSetView>(summary, false, await ChangeSetViews.ShapeAsync(ctx, s, set, st, ct));
+    }
+
+    private async Task<(WriteResult<ChangeSetView>, ContentChangeSet?)> CreateAsync(CallerContext caller, ChangeSetInput input, WriteOptions opts, CancellationToken ct)
+    {
         if (input.Items.Count == 0) throw CmsException.Invalid("Keep at least one place.", "find_everywhere lists them.");
         var cmp = input.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         await using var s = await ctx.Store.OpenAsync(ct);
@@ -230,6 +248,8 @@ public sealed class CreateChangeSet(CmsContext ctx)
             Changes = changes.ToJsonString(), CreatedBy = caller.UserId, Agent = caller.Agent, CreatedAt = ctx.Clock.UtcNow,
             LeftOut = new JsonArray((input.LeftOut ?? new Dictionary<string, string>()).Select(kv => (JsonNode)new JsonObject { ["item_id"] = kv.Key, ["why"] = kv.Value }).ToArray()).ToJsonString(),
         };
+        // Lite: no approval step, so the set goes live now, in one publish.
+        var lite = Editions.Of(st.Settings) == Edition.Lite;
         foreach (var (item, version) in versions)
         {
             var findings = await DraftChecks.RunAsync(ctx, s, caller, item, version, strict: false, ct);
@@ -237,20 +257,32 @@ public sealed class CreateChangeSet(CmsContext ctx)
             if (errors.Count > 0)
                 throw CmsException.Invalid($"{item.Path}: {errors.Count} problem(s) must be fixed before the set can go.", "Leave that place out, or fix it first.",
                     errors.Select(e => $"{e.Path}: {e.Message}").ToList());
-            var evt = VersionWorkflow.Apply(version, WorkflowAction.Submit, caller.UserId, caller.Agent, $"Change set: {set.Title}", ctx.Clock.UtcNow).By(caller);
+            var evt = VersionWorkflow.Apply(version, lite ? WorkflowAction.PublishOnSubmit : WorkflowAction.Submit, caller.UserId, caller.Agent, $"Change set: {set.Title}", ctx.Clock.UtcNow).By(caller);
             version.SubmittedBy = caller.UserId;
             version.SubmitNote = $"Change set: {set.Title}";
+            if (lite) version.ApprovedBy = caller.UserId;
             await s.Versions.UpdateAsync(version, ct);
             await s.Versions.AddEventAsync(evt, ct);
+            if (lite) await PublishFlow.MakeLiveAsync(ctx, s, caller, item, version, WorkflowAction.Publish, $"Change set: {set.Title} (Lite edition)", ct);
             await DraftChecks.RecordAsync(ctx, s, version, "submit", findings, ct);
             await s.Outbox.EnqueueAsync(OutboxKinds.VersionStateChanged, JsonSerializer.Serialize(new { version_id = version.Id, item_id = item.Id, site_id = item.SiteId }), ct);
             await Webhooks.WebhookQueue.EnqueueAsync(s, ctx.Clock, item.SiteId, WebhookEvents.VersionSubmitted, VersionEvent(item, version), ct);
         }
+        if (lite)
+        {
+            set.Status = ChangeSetStatus.Published;
+            set.DecidedBy = caller.UserId;
+            set.DecidedAt = ctx.Clock.UtcNow;
+        }
         await s.ChangeSets.AddAsync(set, ct);
-        var summary = $"Sent \"{set.Title}\" for approval as one change set: {versions.Count} item{(versions.Count == 1 ? "" : "s")}. A person approves or sends back the whole set, and it publishes in one go.";
+        var summary = lite
+            ? $"Published \"{set.Title}\" as one change set: {versions.Count} item{(versions.Count == 1 ? "" : "s")} (Lite edition: no approval step)."
+            : $"Sent \"{set.Title}\" for approval as one change set: {versions.Count} item{(versions.Count == 1 ? "" : "s")}. A person approves or sends back the whole set, and it publishes in one go.";
         await Audit.WriteAsync(s, ctx, caller, "create_change_set", summary, st.Id, ct: ct);
-        if (!opts.DryRun) await s.CommitAsync(ct);
-        return new WriteResult<ChangeSetView>(summary, opts.DryRun, await ChangeSetViews.ShapeAsync(ctx, s, set, st, ct));
+        var view = new WriteResult<ChangeSetView>(summary, opts.DryRun, await ChangeSetViews.ShapeAsync(ctx, s, set, st, ct));
+        if (opts.DryRun) return (view, null);
+        await s.CommitAsync(ct);
+        return (view, lite ? set : null);
     }
 }
 

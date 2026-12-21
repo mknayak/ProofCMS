@@ -13,6 +13,10 @@ description: Create or configure a site, its sections, people, groups, API keys,
    Status is 301 unless you say otherwise; `{ "/old-post": null }` removes one; loops and duplicates are refused.
    A live page at the same address is shown instead of the redirect. A published site gets the list at once.
    Moving a page on the authoring endpoint adds its own 301s, so list only addresses that were never pages here.
+   Edition: a site is on `proof` (workflow rules, approvals, AI review that can hold a change) unless it says `lite`
+   (changes publish when they're submitted; AI review is advice scored 0 to 10). Create with `edition: "lite"`, or switch with
+   `action=edition` and `edition`. Switching changes no content, history or proof record; anything already waiting for an
+   Approver keeps waiting. On Lite the Approvers group can stay empty.
 2. Sections: `create_section` (e.g. parent /web, slug products) for top-level areas authors publish under.
 3. People: `manage_users` with `action=invite` (email, name) sends an enrolment link; `deactivate`, `reactivate`,
    `reset_2fa` (with a reason). Writes need a recent passkey or authenticator check (step-up).

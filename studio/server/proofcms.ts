@@ -119,6 +119,6 @@ function describe(e: unknown): string {
 
 /** Shapes returned by ProofCMS tools that Studio reads. */
 export type WhoAmI = {
-  me: { userId: string; email: string; name: string; globalRoles: string[]; sites: Array<{ site: string; name: string; roles: string[]; until?: string | null }> };
+  me: { userId: string; email: string; name: string; globalRoles: string[]; sites: Array<{ site: string; name: string; roles: string[]; until?: string | null; edition?: "lite" | "proof" }> };
   tools: string[];
 };

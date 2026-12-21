@@ -194,3 +194,25 @@ public sealed class ProofBackfillWorker(ProofCMS.Services.Proof.ProofBackfill ba
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }
+
+/// <summary>Runs approved AI Jobs, one at a time, every 5 seconds while there is work.</summary>
+public sealed class AiJobWorker(CmsContext ctx, ILogger<AiJobWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var runner = new ProofCMS.Services.Jobs.AiJobRunner(ctx);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        do
+        {
+            try
+            {
+                var n = await runner.RunPendingAsync(1, stoppingToken);
+                if (n > 0) log.LogInformation("Ran {Count} AI Job(s)", n);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError(ex, "AI Job run failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}

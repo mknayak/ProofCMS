@@ -77,6 +77,20 @@ public sealed record ReviewPathView(
         return new ReviewPathView(c?.Id, c?.Name ?? "Site default", reason, route?.FromLive ?? false, ai, auto ? "auto" : "people",
             auto ? 0 : approvals, bar, onFail, steps);
     }
+
+    /// <summary>The Lite path: checks, AI advice when it can run, then live. Workflow rules don't apply on Lite.</summary>
+    public static ReviewPathView Lite(ReviewPolicy policy, bool modelConnected)
+    {
+        var ai = policy.Enabled && modelConnected;
+        var steps = new List<ReviewPathStep>
+        {
+            new("Checks", "Schema, links, SEO, accessibility and brand rules run first. Errors stop the submit."),
+        };
+        if (ai)
+            steps.Add(new("AI advice", "AI agents score intent, brand and policy and give a score out of 10 with suggestions. They never hold the page. They need the brief's purpose and key points; without them the page publishes with no advice."));
+        steps.Add(new("Goes live", "It publishes as soon as you submit, or at the time you set. An embargo or expiry in the brief still stops an early publish."));
+        return new ReviewPathView(null, "Lite edition", "This site is on the Lite edition, so there's no approval step.", false, ai, "lite", 0, null, "advice", steps);
+    }
 }
 
 /// <summary>get_review: where a version stands in agent review, with every sub-check, its evidence and source.</summary>
@@ -91,8 +105,10 @@ public sealed class GetReview(CmsContext ctx)
         var latest = runs.FirstOrDefault();
         var brief = ContentBrief.Parse(version.Brief);
         var enabled = ctx.ReviewPolicyFor(st).Enabled;
+        var lite = Editions.Of(st.Settings) == Edition.Lite;
         var next = version.State switch
         {
+            VersionState.Draft when lite => "Submit with submit_for_approval: on the Lite edition it goes live straight away.",
             VersionState.Draft when enabled && brief.MissingForReview().Count > 0 => "Complete the brief with set_brief, then submit_for_approval.",
             VersionState.Draft => "Submit with submit_for_approval when it's ready.",
             VersionState.InReview => InReviewStep(version, latest, ctx.Clock.UtcNow),
@@ -103,9 +119,11 @@ public sealed class GetReview(CmsContext ctx)
             _ => "Archived.",
         };
         var policy = ctx.ReviewPolicyFor(st);
-        var path = ReviewPathView.For(policy, await WorkflowRouting.ClassifyAsync(s, policy, item, version, ct));
+        var path = lite ? ReviewPathView.Lite(policy, ReviewModels.IsConnected(ctx.ReviewModel))
+            : ReviewPathView.For(policy, await WorkflowRouting.ClassifyAsync(s, policy, item, version, ct));
+        // On Lite an incomplete brief only means no advice, so it doesn't stop the submit.
         return new ReviewStatusResult(await Shape.ItemAsync(s, item, ct, st, version), Shape.Version(version), Shape.State(version.State),
-            Shape.StateLabel(version.State), brief, enabled ? brief.MissingForReview() : [], enabled,
+            Shape.StateLabel(version.State), brief, enabled && !lite ? brief.MissingForReview() : [], enabled,
             latest is null ? null : ReviewView.From(latest, version), runs.Skip(1).Take(5).Select(r => ReviewView.From(r, version)).ToList(), next, path);
     }
 
