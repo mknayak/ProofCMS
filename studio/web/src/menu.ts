@@ -48,15 +48,16 @@ export function areaForPath(area: Area, path: string): Area {
 }
 
 /** The page workspace's tabs. A page opens on itself; the rest of today's canvas sits under More. */
-export type CanvasTab = "preview" | "edit" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
+export type CanvasTab = "preview" | "edit" | "write" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
 
 export const TAB_LABELS: Record<CanvasTab, string> = {
-  preview: "Page", edit: "Fields", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
+  preview: "Page", edit: "Fields", write: "AI writing", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
   changes: "Changes", checks: "Checks", json: "JSON", history: "History", proof: "Proof",
 };
 
-export function workspaceTabs(kind: string, canSubmit: boolean): { main: CanvasTab[]; more: CanvasTab[] } {
-  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", "changes", "history", "checks", "proof"] : ["edit", "changes", "history", "checks", "proof"];
+export function workspaceTabs(kind: string, canSubmit: boolean, canWrite = false): { main: CanvasTab[]; more: CanvasTab[] } {
+  const write: CanvasTab[] = canWrite ? ["write"] : [];
+  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", ...write, "changes", "history", "checks", "proof"] : ["edit", ...write, "changes", "history", "checks", "proof"];
   const more: CanvasTab[] = [...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "json", ...(kind === "page" ? [] : ["preview" as CanvasTab])];
   return { main, more };
 }
