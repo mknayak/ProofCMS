@@ -37,3 +37,8 @@ The theme layer (`learning`) extends the blog package's theme layer: `layout.liq
 quiz link after a post's body, and quiz pages (loading `assets/quiz.js` only there). Keep it in step when the blog layout changes.
 `snippets/quiz-link.liquid` and `snippets/quiz.liquid` are the link card and the quiz form. A site uses it once a developer
 activates it with `manage_themes`; the blog theme must still be on the site.
+
+## Content health
+
+With learning installed, Content health (`content_health` and Studio's screen) adds **Live posts with no quiz**: live BlogPost
+pages that no live quiz tests (its `post` field) and that name no quiz (the site's `quiz` field).
