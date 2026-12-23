@@ -1,0 +1,19 @@
+{
+  "key": "post/ocp",
+  "type": "page",
+  "schema": "BlogPost",
+  "url": "/blogs/design-principles/ocp",
+  "title": "Open-Closed Principle",
+  "description": "Extend behaviour without editing code that already works.",
+  "fields": {
+    "summary": "Extend behaviour without editing code that already works.",
+    "author": { "ref": "@author/tech-buddy" },
+    "series": { "ref": "@series/design-principles" },
+    "order": 2,
+    "zones": {
+      "body": { "html": "<p>Software should be open for extension and closed for modification.</p><pre><code class=\"language-csharp\">public interface IDiscount { decimal Apply(decimal price); }</code></pre><div class=\"callout callout-warning\"><strong>Watch out</strong><p>Don't add interfaces nobody needs.</p></div>" }
+    }
+  },
+  "source": { "id": "OCP101", "url": "https://blog.example.com/blogs/design-principles/ocp", "status": "Draft" },
+  "notes": ["the body is the old site's HTML; ProofCMS turns it into blocks (decision 1)"]
+}

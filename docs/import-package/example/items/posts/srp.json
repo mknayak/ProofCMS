@@ -1,0 +1,26 @@
+{
+  "key": "post/srp",
+  "type": "page",
+  "schema": "BlogPost",
+  "url": "/blogs/design-principles/srp",
+  "title": "Single Responsibility Principle",
+  "description": "One reason to change: how to spot a class doing too much, and how to split it.",
+  "brief": { "purpose": "Explain the Single Responsibility Principle with a C# example.", "key_points": ["Why", "How to split"] },
+  "fields": {
+    "summary": "One reason to change: how to spot a class doing too much, and how to split it.",
+    "author": { "ref": "@author/tech-buddy" },
+    "series": { "ref": "@series/design-principles" },
+    "order": 1,
+    "category": "Design",
+    "tags": ["SOLID"],
+    "reading_time": 6,
+    "zones": {
+      "body": [
+        { "type": "RichText", "inline": { "body": "<p>A class should have one reason to change.</p><h2>Why</h2><p>Less coupling, easier tests.</p>" } },
+        { "type": "CodeBlock", "inline": { "language": "csharp", "code": "public class ReportWriter { }\npublic class EmployeeRepository { }" } },
+        { "type": "Figure", "inline": { "image": { "ref": "@image/srp-diagram" }, "caption": "One job each" } }
+      ]
+    }
+  },
+  "source": { "id": "SRP101", "url": "https://blog.example.com/blogs/design-principles/srp", "status": "Published" }
+}

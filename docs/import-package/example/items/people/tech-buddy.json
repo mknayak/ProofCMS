@@ -1,0 +1,7 @@
+{
+  "key": "author/tech-buddy",
+  "type": "content",
+  "schema": "Author",
+  "title": "Tech Buddy",
+  "fields": { "name": "Tech Buddy" }
+}

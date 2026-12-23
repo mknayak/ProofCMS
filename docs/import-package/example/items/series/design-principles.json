@@ -1,0 +1,14 @@
+{
+  "key": "series/design-principles",
+  "type": "content",
+  "schema": "Series",
+  "title": "Design Principles",
+  "slug": "design-principles",
+  "fields": {
+    "title": "Design Principles",
+    "slug": "design-principles",
+    "description": "SOLID, DRY, KISS and YAGNI with practical examples.",
+    "page": { "ref": "@page/design-principles" }
+  },
+  "source": { "id": "A3F7C2B1", "url": "https://blog.example.com/blogs/design-principles" }
+}

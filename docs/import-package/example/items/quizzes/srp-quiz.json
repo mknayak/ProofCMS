@@ -1,0 +1,17 @@
+{
+  "key": "quiz/srp",
+  "type": "page",
+  "schema": "Quiz",
+  "url": "/blogs/design-principles/srp-quiz",
+  "title": "SRP Quiz",
+  "description": "Five minutes on the Single Responsibility Principle.",
+  "fields": {
+    "summary": "Five minutes on the Single Responsibility Principle.",
+    "post": { "ref": "@post/srp" },
+    "series": { "ref": "@series/design-principles" },
+    "questions": [
+      { "question": "What is the key idea of SRP?", "options": ["A class has one method", "A class has one reason to change"], "correct_index": 1,
+        "explanation": "One job, so one reason to change." }
+    ]
+  }
+}
