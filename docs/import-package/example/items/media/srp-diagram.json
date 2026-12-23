@@ -1,9 +1,0 @@
-{
-  "key": "image/srp-diagram",
-  "type": "media",
-  "schema": "Image",
-  "title": "SRP diagram",
-  "file": "media/srp-diagram.png",
-  "fields": { "alt": "A class split into a report writer and a repository" },
-  "source": { "url": "https://blog.example.com/assets/srp-diagram.png" }
-}

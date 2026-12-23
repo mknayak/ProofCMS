@@ -1,0 +1,30 @@
+{
+  "key": "post/dip",
+  "type": "page",
+  "schema": "BlogPost",
+  "url": "/blogs/design-principles/dip",
+  "title": "Dependency Inversion Principle",
+  "description": "Depend on abstractions, not on concrete classes.",
+  "fields": {
+    "summary": "Depend on abstractions, not on concrete classes.",
+    "author": {
+      "ref": "@author/tech-buddy"
+    },
+    "series": {
+      "ref": "@series/design-principles"
+    },
+    "order": 3,
+    "zones": {
+      "body": {
+        "markdown": "High-level code shouldn't depend on low-level details.\n\n## An example\n\n```csharp\npublic class OrderService(IPaymentGateway gateway) { }\n```\n\n| Before | After |\n| --- | --- |\n| `new SqlRepo()` | `IRepo` injected |\n\n![The dependency arrows](media/srp-diagram.png)\n"
+      }
+    }
+  },
+  "source": {
+    "id": "DIP101",
+    "status": "Published"
+  },
+  "notes": [
+    "the body is Markdown; ProofCMS turns it into blocks"
+  ]
+}

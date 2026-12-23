@@ -1,4 +1,4 @@
-# ProofCMS import package (draft 1, for review)
+# ProofCMS import package (format 1)
 
 An **import package** brings content from any other site into a ProofCMS site. ProofCMS defines the format and owns one
 generic importer. Getting content out of the old site and into this format is a **converter's** job, outside ProofCMS: a
@@ -6,20 +6,21 @@ script, an export from the old CMS, or an AI tool working from the old site's pa
 against the site's installed schemas before it writes anything, so a converter that gets something wrong (by hand or by AI)
 gets a report, never half an import.
 
-Nothing here is TechWayFit-specific. TechWayFit is the first converter.
+Nothing here is specific to one site. A converter for TechWayFit (or any other site) lives outside ProofCMS.
 
 ```
 my-import/                     (a folder, or the same files in a .zip)
   import.json                  the manifest
-  items/                       one JSON file per item (any names, any sub-folders)
+  items/                       one JSON file per page or content item (any names, any sub-folders)
     posts/llms-explained.json
     series/demystify-ai.json
-  media/                       files that media items point at (optional)
+  media/                       each image or file, with its metadata JSON beside it
     llm-diagram.webp
+    llm-diagram.webp.json
 ```
 
 [`import-package.schema.json`](import-package.schema.json) is the JSON Schema for both file kinds, and [`example/`](example/)
-is a small complete package (a series page, a series, an author, an image, two posts and a quiz).
+is a small complete package (a series page, a series, an author, an image, three posts with a body as blocks, as HTML and as Markdown, and a quiz).
 
 ## The manifest: `import.json`
 
@@ -83,8 +84,8 @@ is a small complete package (a series page, a series, an author, an image, two p
 | `title` | page, and the name of content and media | The page title, or the item's name in Data. |
 | `slug` | content, media | Its last path segment under `/data/{schema}/` (default: made from the title). |
 | `description`, `seo`, `brief` | page | Meta description; `og:*` tags and `structured_data`; the brief AI review scores against. |
-| `fields` | all | The item's fields exactly as the schema defines them; for pages, `zones` holds the blocks. The importer gives blocks their ids. |
-| `file` | media | A path under `media/`, or an `https://` address the importer downloads. Becomes the media item's `url`. |
+| `fields` | all | The item's fields as the schema defines them. For pages, `zones` holds each zone's content as blocks, HTML or Markdown (see [Page bodies](#page-bodies)). |
+| `file` | media | The file's name, in the same folder as the metadata JSON. Becomes the media item's `url` once stored. |
 | `source` | all | The old id, address and status. Reports list it, so you know what was live before. |
 | `notes` | all | What the converter changed or left out. Reports repeat them next to the item. |
 
@@ -103,18 +104,56 @@ The importer works out the order itself: what an item points at is created first
 A loop of references is fine (a Series item and its series page point at each other): the importer creates both, then fills
 in the second link.
 
-### HTML in a package (proposal: see decision 1 below)
+### Page bodies
 
-A zone may hold `{ "html": "<p>…</p>" }` in place of blocks. The importer turns it into the zone's blocks with its built-in
-converter: RichText per h2 section, CodeBlock, Diagram (`pre.mermaid`), Table, Callout, Takeaways and Figure (images become
-media items). Anything it leaves out goes in the report. A converter can then copy an old CMS's HTML across without knowing
-ProofCMS's blocks, and a converter that does know them (or an AI tool) can write blocks directly.
+A zone holds one of three things, and the importer tells them apart:
+
+| Zone value | Example | What the importer does |
+| --- | --- | --- |
+| A list of blocks | `[ { "type": "RichText", "inline": { "body": "…" } }, … ]` | Uses them as written and gives them ids. |
+| `{ "html": "…" }` | `{ "html": "<h2>Why</h2><p>…</p><pre><code class=\"language-csharp\">…</code></pre>" }` | Converts the HTML to blocks. |
+| `{ "markdown": "…" }` | `{ "markdown": "## Why\n\n…\n\n```csharp\n…\n```" }` | Converts the Markdown to blocks. |
+| A plain string | `"<p>…</p>"` or `"## Why\n…"` | Reads it as HTML when it starts with a tag, otherwise as Markdown, and converts it. |
+
+HTML and Markdown both become the same blocks: RichText per h2 section, CodeBlock (the language from `language-…` or the
+code fence), Diagram (`pre.mermaid` or a `mermaid` fence), Table, Figure for images, and, from HTML, Callout and Takeaways
+(`callout`, `alert`, `takeaways` boxes). Scripts, styles, buttons and embedded frames are left out, and the report names each.
+Images in a body (`<img src="media/x.png">` or `![alt](media/x.png)`) must be files in the package's `media/` folder; any
+other image is left out and named in the report.
+
+Blocks are the most exact: a converter that writes them keeps callouts, takeaways and diagrams as the author meant them.
+HTML or Markdown is easier to produce, by a script or an AI tool, and the importer's checks catch anything that doesn't fit.
+
+### Media
+
+Each file sits in `media/` (sub-folders are fine) with a metadata JSON beside it, named after the file plus `.json`:
+
+```
+media/srp-diagram.png
+media/srp-diagram.png.json
+```
+
+```json
+{
+  "key": "image/srp-diagram",
+  "type": "media",
+  "schema": "Image",
+  "title": "SRP diagram",
+  "file": "srp-diagram.png",
+  "fields": { "alt": "A class split into a report writer and a repository", "credit": "Example blog" },
+  "source": { "url": "https://blog.example.com/assets/srp-diagram.png" }
+}
+```
+
+The importer stores the file in ProofCMS's media library (checked by its bytes: JPEG, PNG, GIF, WebP, AVIF or PDF), then
+creates the media item with `url` pointing at it and width and height filled in. Pages point at it with `{ "ref": "@image/srp-diagram" }`.
+Nothing is downloaded during an import: a package carries every file it uses.
 
 ## What the importer does
 
 | Step | Over | What happens |
 | --- | --- | --- |
-| Validate (dry run) | Studio, MCP, command line | Reads the package, checks it against the JSON Schema, the site's installed schemas, zones, content rules, references, URLs and `requires`. Makes every write in one transaction and rolls it back. Writes a report. |
+| Validate (dry run) | Studio, MCP, command line | Reads the package, checks it against the JSON Schema, the site's installed schemas, zones, content rules, references, URLs, media files and `requires`. Makes every write in one transaction and rolls it back. Writes a report. |
 | Import | same | The same writes, committed. Every item is a **draft**; nothing is published. An item whose `key` was imported before, or whose URL is taken, is left as it is, so a run can be repeated. |
 | Submit | same | Submits the import's drafts in reference order. On Lite they publish as they go; on Proof they go to review or an Approver. |
 | Undo | same | Archives the drafts the import created and frees their URLs, except anything published, edited or linked from other content since. |
@@ -130,15 +169,12 @@ Upload paths:
 
 ## Limits
 
-A package of up to 2,000 items and 500 MB of media in one transaction. Larger moves go in several packages; references to
-items from an earlier package use their site path or id.
+A package of up to 2,000 items and 500 MB of media in one transaction, each file within the site's media size limit
+(`ProofCMS:Media:MaxBytes`, 10 MB by default). Larger moves go in several packages; references to items from an earlier
+package use their site path or id.
 
-## Decisions for review
+## Decided
 
-1. **HTML in packages.** I suggest allowing `{ "html": … }` in zones and keeping the HTML-to-blocks converter (already
-   written and tested on 94 TechWayFit posts) in ProofCMS as a generic part of the importer. The alternative is blocks only,
-   with every converter (or AI tool) doing that work itself.
-2. **Where the TechWayFit converter lives.** It reads TechWayFit CMS and writes a package; it doesn't belong in ProofCMS. I
-   suggest the TechWayFit site's own repository, next to the techwayfit content package. Which repository is that?
-3. **Media.** Packages may carry files under `media/` or name `https://` addresses for the importer to download. Downloading
-   is convenient but reaches out from your server; carrying files keeps the import self-contained.
+1. **Page bodies:** blocks, HTML or Markdown; the importer tells them apart and converts HTML and Markdown to blocks.
+2. **Converters:** outside ProofCMS. ProofCMS holds the format and the generic importer, and nothing specific to one site.
+3. **Media:** a package carries its files, each with a metadata JSON beside it. Imports never download.
