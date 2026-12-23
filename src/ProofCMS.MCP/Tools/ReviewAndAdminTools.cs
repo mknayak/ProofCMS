@@ -488,3 +488,61 @@ public sealed class LibraryTools(IHttpContextAccessor http, IStore store, CmsCon
     [McpServerTool(Name = "forms_overview", ReadOnly = true), Description("Every form on a site (shared Form items, and Form blocks on pages), whether it's live, and for Approvers and Admins how many answers came in over the last 7 days and in all (counting is recorded in the audit log). Read the answers with list_form_submissions.")]
     public Task<string> FormsOverview(string site) => Read(c => new ProofCMS.Services.Library.FormsOverview(ctx).ExecuteAsync(c, site));
 }
+
+/// <summary>
+/// Import packages: moving a site's content in is set-up work, so the tool sits with the Developer tools (the Admin endpoint is
+/// full). It writes drafts, so the caller also needs the Author role on the site.
+/// </summary>
+[McpServerToolType, ToolProfile(Role.Developer)]
+public sealed class ImportTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
+{
+    [McpServerTool(Name = "import_package"), Description("Brings content from another site into this one as drafts, from an import package (docs/import-package): import.json, items/**.json (one page, content item or media item each) and media/ files, each with its metadata JSON beside it. action=validate (site, files or zip_base64): checks every item against the site (schemas, zones, references, URLs, files) and returns the report; writes nothing | import (site, files or zip_base64): the same checks, then writes every item as a draft, all or nothing; returns the batch id | submit (batch, only_published_before?, note?): submits the batch's drafts in link order (a Lite site publishes them as it goes) | undo (batch, dry_run?, force?): archives the batch's drafts that nobody has published or changed and frees their URLs | list (site): the site's imports | status (batch): an import's stored report. files is path → content: JSON files as objects or text, media files as base64. Larger packages go through Studio's Import screen. Writing drafts needs the Author role on the site as well; submit needs it too. Read the importing skill first.")]
+    public Task<string> ImportPackage([Description("validate, import, submit, undo, list or status")] string action,
+        [Description("Site key (validate, import, list).")] string? site = null,
+        [Description("The package's files, path → content, e.g. { \"import.json\": { … }, \"items/posts/a.json\": { … }, \"media/a.png\": \"<base64>\", \"media/a.png.json\": { … } }.")] JsonElement? files = null,
+        [Description("The package as a .zip, base64-encoded, instead of files.")] string? zip_base64 = null,
+        [Description("Batch id from import (submit, undo, status).")] string? batch = null,
+        [Description("submit: only items that were published on the old site (source.status).")] bool only_published_before = false,
+        [Description("submit: the note sent with each submission.")] string? note = null,
+        [Description("undo: remove items even if someone changed them since.")] bool force = false,
+        [Description("undo: show what would be removed.")] bool dry_run = false, string? idempotency_key = null)
+    {
+        string Site() => site ?? throw new McpException("site is required.");
+        string Batch() => batch ?? throw new McpException("batch is required: the id import returned (list shows them).");
+        ProofCMS.Services.Import.ImportPackage Package()
+        {
+            if (!string.IsNullOrWhiteSpace(zip_base64))
+            {
+                var b64 = zip_base64.Contains(',', StringComparison.Ordinal) && zip_base64.StartsWith("data:", StringComparison.Ordinal) ? zip_base64[(zip_base64.IndexOf(',') + 1)..] : zip_base64;
+                try { return ProofCMS.Services.Import.ImportPackage.FromZip(Convert.FromBase64String(b64)); }
+                catch (FormatException) { throw new McpException("zip_base64 isn't valid base64."); }
+            }
+            var obj = Obj(files) ?? throw new McpException("Give the package as files (path → content) or zip_base64.");
+            var bytes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var (path, value) in obj)
+            {
+                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    bytes[path] = System.Text.Encoding.UTF8.GetBytes(value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var text) ? text : value?.ToJsonString() ?? "null");
+                else if (value is System.Text.Json.Nodes.JsonValue fv && fv.TryGetValue<string>(out var b64))
+                {
+                    if (b64.StartsWith("data:", StringComparison.Ordinal) && b64.Contains(',', StringComparison.Ordinal)) b64 = b64[(b64.IndexOf(',') + 1)..];
+                    try { bytes[path] = Convert.FromBase64String(b64); }
+                    catch (FormatException) { throw new McpException($"{path}: a media file's content must be base64."); }
+                }
+                else throw new McpException($"{path}: a media file's content must be a base64 string.");
+            }
+            return ProofCMS.Services.Import.ImportPackage.Read(bytes);
+        }
+        static object Result(ProofCMS.Services.Import.ImportReport r) => new { summary = r.Summary(), batch_id = r.Committed || r.Action != "import" ? r.BatchId : null, report = r, markdown = r.ToMarkdown() };
+        return action switch
+        {
+            "validate" => Read(async c => Result(await new ProofCMS.Services.Import.PackageImport(ctx).ExecuteAsync(c, Site(), Package(), dryRun: true))),
+            "import" => Write("import_package", false, idempotency_key, async (c, _) => Result(await new ProofCMS.Services.Import.PackageImport(ctx).ExecuteAsync(c, Site(), Package(), dryRun: false))),
+            "submit" => Write("import_package", false, idempotency_key, async (c, _) => Result(await new ProofCMS.Services.Import.ImportSubmit(ctx).ExecuteAsync(c, Batch(), note, only_published_before))),
+            "undo" => Write("import_package", dry_run, idempotency_key, async (c, _) => Result(await new ProofCMS.Services.Import.ImportUndo(ctx).ExecuteAsync(c, Batch(), dry_run, force))),
+            "list" => Read(c => new ProofCMS.Services.Import.ImportBatches(ctx).ListAsync(c, Site())),
+            "status" => Read(async c => Result(await new ProofCMS.Services.Import.ImportBatches(ctx).GetAsync(c, Batch()))),
+            _ => throw new McpException("action must be validate, import, submit, undo, list or status."),
+        };
+    }
+}

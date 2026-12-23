@@ -86,10 +86,10 @@ export class ProofCms {
     return res.messages.map((m) => (m.content.type === "text" ? m.content.text : "")).join("\n\n");
   }
 
-  /** Calls a tool and parses its JSON reply. ProofCMS errors (with their "Fix:" line) become ProofCmsError. */
-  async call<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  /** Calls a tool and parses its JSON reply. ProofCMS errors (with their "Fix:" line) become ProofCmsError. A long call (an import) passes timeoutMs. */
+  async call<T = unknown>(name: string, args: Record<string, unknown> = {}, opts?: { timeoutMs?: number }): Promise<T> {
     let res;
-    try { res = await (await this.connect()).callTool({ name, arguments: args }); } catch (e) {
+    try { res = await (await this.connect()).callTool({ name, arguments: args }, undefined, opts?.timeoutMs ? { timeout: opts.timeoutMs } : undefined); } catch (e) {
       if (e instanceof ProofCmsError) throw e;
       throw new ProofCmsError(describe(e));
     }

@@ -805,6 +805,28 @@ public sealed class AiJob
 }
 
 /// <summary>
+/// One import of an import package (docs/import-package): what it was called, where it came from, and its report, which names every
+/// item it created. Submit and undo work from the report, so they need only the batch id.
+/// </summary>
+public sealed class ImportBatch
+{
+    public string Id { get; set; } = Ids.New("imp");
+    public string SiteId { get; set; } = "";
+    /// <summary>The manifest's name.</summary>
+    public string Name { get; set; } = "";
+    public string? Source { get; set; }
+    /// <summary>imported, submitted or undone: the last step run on it.</summary>
+    public string Status { get; set; } = "imported";
+    /// <summary>The import's report as JSON (ImportReport).</summary>
+    public string Report { get; set; } = "{}";
+    public string CreatedBy { get; set; } = "";
+    public string? Agent { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public ImportBatch Clone() => (ImportBatch)MemberwiseClone();
+}
+
+/// <summary>
 /// "Change something everywhere": the same text change in many items, sent for approval together. Its versions can only be approved,
 /// sent back or withdrawn as a set, and publish in one job when the last approval is in.
 /// </summary>

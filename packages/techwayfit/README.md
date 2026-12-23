@@ -34,4 +34,4 @@ what it adds:
 A site uses it once a developer activates it with `manage_themes`. The learning and blog themes must still be on the site,
 because this one builds on them at their latest versions.
 
-Content isn't part of the package: posts and quizzes are pages, brought in by an importer once the package is installed.
+Content isn't part of the package: posts and quizzes are pages, brought in with an [import package](../../docs/import-package/README.md) once the package is installed.

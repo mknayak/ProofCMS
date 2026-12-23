@@ -49,6 +49,7 @@ internal sealed class PgStoreSession : IStoreSession
         Packages = new PgSitePackages(db);
         ChangeSets = new PgChangeSets(db);
         AiJobs = new PgAiJobs(db);
+        Imports = new PgImportBatches(db);
         Proofs = new PgProofs(db);
     }
 
@@ -78,6 +79,7 @@ internal sealed class PgStoreSession : IStoreSession
     public IProofRepository Proofs { get; }
     public IChangeSetRepository ChangeSets { get; }
     public IAiJobRepository AiJobs { get; }
+    public IImportBatchRepository Imports { get; }
 
     public async Task CommitAsync(CancellationToken ct = default)
     {
@@ -1333,4 +1335,34 @@ internal sealed class PgAiJobs(Db db) : IAiJobRepository
             id = x.Id, status = Snake(x.Status), item_ids = x.ItemIds, changes = x.Changes, approved_by = x.ApprovedBy, approved_at = x.ApprovedAt,
             started_at = x.StartedAt, finished_at = x.FinishedAt, change_set_id = x.ChangeSetId, publish_job_id = x.PublishJobId, tokens = x.Tokens, error = x.Error,
         }, ct);
+}
+
+internal sealed class PgImportBatches(Db db) : IImportBatchRepository
+{
+    private static ImportBatch Map(DbDataReader r) => new()
+    {
+        Id = r.Str("id"), SiteId = r.Str("site_id"), Name = r.Str("name"), Source = r.StrN("source"), Status = r.Str("status"),
+        Report = r.Str("report"), CreatedBy = r.Str("created_by"), Agent = r.StrN("agent"), CreatedAt = r.Dto("created_at"), UpdatedAt = r.Dto("updated_at"),
+    };
+
+    public Task<ImportBatch?> GetAsync(string id, CancellationToken ct = default) =>
+        db.FirstAsync("SELECT * FROM import_batch WHERE id=@id", new { id }, Map, ct);
+
+    public async Task<IReadOnlyList<ImportBatch>> ListAsync(string siteId, int take, CancellationToken ct = default) =>
+        await db.QueryAsync("SELECT * FROM import_batch WHERE site_id=@s ORDER BY created_at DESC LIMIT @take", new { s = siteId, take }, Map, ct);
+
+    public Task AddAsync(ImportBatch x, CancellationToken ct = default) => db.ExecAsync(
+        """
+        INSERT INTO import_batch (id, site_id, name, source, status, report, created_by, agent, created_at, updated_at)
+        VALUES (@id, @site_id, @name, @source, @status, @report::jsonb, @created_by, @agent, @created_at, @updated_at)
+        """,
+        new
+        {
+            id = x.Id, site_id = x.SiteId, name = x.Name, source = x.Source, status = x.Status, report = x.Report, created_by = x.CreatedBy,
+            agent = x.Agent, created_at = x.CreatedAt, updated_at = x.UpdatedAt,
+        }, ct);
+
+    public Task UpdateAsync(ImportBatch x, CancellationToken ct = default) => db.ExecAsync(
+        "UPDATE import_batch SET status=@status, report=@report::jsonb, updated_at=@updated_at WHERE id=@id",
+        new { id = x.Id, status = x.Status, report = x.Report, updated_at = x.UpdatedAt }, ct);
 }

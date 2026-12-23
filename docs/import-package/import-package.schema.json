@@ -349,6 +349,11 @@
         "type"
       ],
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "description": "Optional, unique on the page. The importer numbers blocks without one (b1, b2, …)."
+        },
         "type": {
           "$ref": "#/$defs/schemaKey",
           "description": "A component on the site, e.g. RichText or CodeBlock."
