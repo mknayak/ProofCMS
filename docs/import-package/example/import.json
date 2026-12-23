@@ -1,0 +1,8 @@
+{
+  "format": "proofcms-import/1",
+  "name": "example-design-principles",
+  "source": { "name": "Example blog", "url": "https://blog.example.com", "exported_at": "2026-12-23T08:00:00Z" },
+  "requires": { "packages": { "blog": "1.0.0", "learning": "1.0.0" }, "fields": { "BlogPost": ["reading_time"] } },
+  "defaults": { "parent_schema": "BlogIndex" },
+  "redirects": [ { "from": "/solid", "to": "/blogs/design-principles" } ]
+}
