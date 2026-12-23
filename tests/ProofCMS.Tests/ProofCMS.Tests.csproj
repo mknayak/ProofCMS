@@ -14,7 +14,6 @@
     <ProjectReference Include="../../src/ProofCMS.Publishing.S3/ProofCMS.Publishing.S3.csproj" />
     <ProjectReference Include="../../src/ProofCMS.MCP/ProofCMS.MCP.csproj" />
     <!-- Aliased: the importer links the same shared host files as ProofCMS.MCP. -->
-    <ProjectReference Include="../../src/ProofCMS.Import/ProofCMS.Import.csproj" Aliases="importer" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

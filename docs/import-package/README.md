@@ -77,7 +77,7 @@ is a small complete package (a series page, a series, an author, an image, three
 
 | Key | For | Meaning |
 | --- | --- | --- |
-| `key` | all | Unique in the package: letters, digits, `/ - _ .`. Other items point at it with `@key`. Undo and re-runs find the item by it. |
+| `key` | all | Unique in the package: letters, digits, `/ - _ .`. Other items point at it with `@key`; reports name the item by it. |
 | `type` | all | `page`, `content` (reusable items under Data, e.g. Series, Author) or `media` (e.g. Image). |
 | `schema` | all | The schema key on the site (`BlogPost`, `Series`, `Image`, …). |
 | `url` | page | The page's address. Keep the old one and links keep working. Lower case, `-` between words, at most 7 levels. |
@@ -153,28 +153,35 @@ Nothing is downloaded during an import: a package carries every file it uses.
 
 | Step | Over | What happens |
 | --- | --- | --- |
-| Validate (dry run) | Studio, MCP, command line | Reads the package, checks it against the JSON Schema, the site's installed schemas, zones, content rules, references, URLs, media files and `requires`. Makes every write in one transaction and rolls it back. Writes a report. |
-| Import | same | The same writes, committed. Every item is a **draft**; nothing is published. An item whose `key` was imported before, or whose URL is taken, is left as it is, so a run can be repeated. |
-| Submit | same | Submits the import's drafts in reference order. On Lite they publish as they go; on Proof they go to review or an Approver. |
-| Undo | same | Archives the drafts the import created and frees their URLs, except anything published, edited or linked from other content since. |
+| Validate (dry run) | Studio, MCP | Reads the package, checks its files' shape, then every item against the site's installed schemas, zones, content rules, references, URLs, media files and `requires`. Makes every write in one transaction and rolls it back. Returns a report. |
+| Import | same | The same writes, kept only when **nothing failed**: one problem and nothing is written. Every item is a **draft**; nothing is published. A page whose address already exists on the site, or a content or media item already at its `/data` path, is left as it is, so a run can be repeated (after fixing a problem, or after an undo). The import is stored as a **batch** with its report. |
+| Submit | same | Submits the batch's drafts in the order they were made, which puts what an item links to first. On Lite they publish as they go; on Proof they go to review or an Approver. `only_published_before` submits only what was published on the old site (`source.status`). |
+| Undo | same | Archives the batch's drafts and frees their URLs, except anything published, edited or linked from other content since. |
 
-Reports list every item: created, already there, or not brought in with the reasons, plus the converter's notes.
+Reports list every item: created, already there, or to fix with the reasons, plus the converter's notes.
 
-Upload paths:
+Redirects from `import.json` are added to the site's list when the person importing is an Admin of the site (after the usual
+confirm-it's-you check); they go live with the next publish. Otherwise the report says so, and an Admin can import the package
+again (everything already there is kept) or add them with `manage_site`.
 
-- **Studio**, Admin > Import: upload the .zip, read the dry-run report, then Import, Submit or Undo.
-- **MCP**, `import_package` (Developer): `validate`, `import`, `submit`, `undo`, `status`, taking an uploaded package's id or a
-  small package inline. Claude can build and check a package this way, item by item.
-- **Command line**, for large packages on the server: `proofcms import <package.zip> --site … --dry-run`.
+Two ways in, both for Developers who are also Authors on the site (the import writes drafts):
+
+- **Studio**, **Import** in the menu: pick the .zip, read the check's report, then Import, and later Submit or Undo from the list of
+  imports. The file goes straight to ProofCMS, not through a model.
+- **MCP**, `import_package`: `validate`, `import`, `submit`, `undo`, `list`, `status`, taking the package as `files` (path → content:
+  JSON as objects or text, media as base64) or `zip_base64`. Claude can build and check a small package this way, item by item; for
+  a large one, use Studio.
 
 ## Limits
 
-A package of up to 2,000 items and 500 MB of media in one transaction, each file within the site's media size limit
-(`ProofCMS:Media:MaxBytes`, 10 MB by default). Larger moves go in several packages; references to items from an earlier
-package use their site path or id.
+A package of up to 2,000 items in one transaction, each file within the site's media size limit (`ProofCMS:Media:MaxBytes`,
+10 MB by default). A package travels in one request, so through Studio or MCP the .zip can be about 20 MB (ProofCMS takes requests
+of up to 30 MB, and base64 adds a third). Larger moves go in several packages; references to items from an earlier package use
+their site path or id.
 
 ## Decided
 
 1. **Page bodies:** blocks, HTML or Markdown; the importer tells them apart and converts HTML and Markdown to blocks.
 2. **Converters:** outside ProofCMS. ProofCMS holds the format and the generic importer, and nothing specific to one site.
 3. **Media:** a package carries its files, each with a metadata JSON beside it. Imports never download.
+4. **All or nothing:** an import with any problem writes nothing, so a site never holds half a package.

@@ -502,7 +502,6 @@ src/
   ProofCMS.AI                     agent review scorer on the Anthropic Messages API (hosts only)
   ProofCMS.MCP                    host: MCP server (official C# SDK), auth, tools by role, preview, dev delivery
   ProofCMS.Worker                 host: outbox → search index, agent review, scheduled publishes
-  ProofCMS.Import                 command line: brings TechWayFit CMS posts, series and quizzes in as drafts (see its README)
   Shared/HostComposition.cs      the one place implementations are wired (linked into both hosts)
   Shared/ReviewWorker.cs         runs agent review (linked into both hosts)
 studio/                          ProofCMS Studio (TypeScript): Node server on the Claude Agent SDK + React web app

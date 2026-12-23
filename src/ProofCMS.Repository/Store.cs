@@ -40,6 +40,7 @@ public interface IStoreSession : IAsyncDisposable
     IProofRepository Proofs { get; }
     IChangeSetRepository ChangeSets { get; }
     IAiJobRepository AiJobs { get; }
+    IImportBatchRepository Imports { get; }
     Task CommitAsync(CancellationToken ct = default);
 }
 
@@ -394,6 +395,14 @@ public interface IAiJobRepository
     Task<bool> TryStartAsync(string id, DateTimeOffset at, CancellationToken ct = default);
     Task AddAsync(AiJob job, CancellationToken ct = default);
     Task UpdateAsync(AiJob job, CancellationToken ct = default);
+}
+
+public interface IImportBatchRepository
+{
+    Task<ImportBatch?> GetAsync(string id, CancellationToken ct = default);
+    Task<IReadOnlyList<ImportBatch>> ListAsync(string siteId, int take, CancellationToken ct = default);
+    Task AddAsync(ImportBatch batch, CancellationToken ct = default);
+    Task UpdateAsync(ImportBatch batch, CancellationToken ct = default);
 }
 
 public interface IChangeSetRepository

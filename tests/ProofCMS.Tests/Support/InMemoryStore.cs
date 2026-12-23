@@ -65,6 +65,7 @@ public sealed class InMemoryStore : IStore
         public Dictionary<string, ProofKey> ProofKeys = new();
         public Dictionary<string, ContentChangeSet> ChangeSets = new();
         public Dictionary<string, AiJob> AiJobs = new();
+        public Dictionary<string, ImportBatch> Imports = new();
         public long Seq;
 
         public Data Clone() => new()
@@ -113,6 +114,7 @@ public sealed class InMemoryStore : IStore
             ProofKeys = ProofKeys.ToDictionary(k => k.Key, v => v.Value.Clone()),
             ChangeSets = ChangeSets.ToDictionary(k => k.Key, v => v.Value.Clone()),
             AiJobs = AiJobs.ToDictionary(k => k.Key, v => v.Value.Clone()),
+            Imports = Imports.ToDictionary(k => k.Key, v => v.Value.Clone()),
             Seq = Seq,
         };
     }
@@ -121,7 +123,7 @@ public sealed class InMemoryStore : IStore
         ISiteRepository, ISchemaRepository, IItemRepository, IVersionRepository, IReferenceRepository, IRouteRepository,
         ICommentRepository, ISchemaRequestRepository, IIdentityRepository, IPublishRepository, IAuditRepository, IOutbox, IIdempotencyRepository,
         IChannelRepository, ICheckRunRepository, IPromptRepository, IAuthRepository, IWebhookRepository, IReviewRunRepository, IReviewConfigRepository,
-        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository, IChangeSetRepository, IAiJobRepository
+        IFormSubmissionRepository, ISiteThemeRepository, ISitePackageRepository, IProofRepository, IChangeSetRepository, IAiJobRepository, IImportBatchRepository
     {
         private bool _disposed;
         public ISiteRepository Sites => this;
@@ -149,6 +151,7 @@ public sealed class InMemoryStore : IStore
         public IProofRepository Proofs => this;
         public IChangeSetRepository ChangeSets => this;
         public IAiJobRepository AiJobs => this;
+        public IImportBatchRepository Imports => this;
         public ISitePackageRepository Packages => this;
 
         Task<IReadOnlyList<SitePackage>> ISitePackageRepository.ListAsync(string siteId, CancellationToken ct) =>
@@ -457,6 +460,11 @@ public sealed class InMemoryStore : IStore
         }
         Task IAiJobRepository.AddAsync(AiJob j, CancellationToken ct) { d.AiJobs[j.Id] = j.Clone(); return Done; }
         Task IAiJobRepository.UpdateAsync(AiJob j, CancellationToken ct) { d.AiJobs[j.Id] = j.Clone(); return Done; }
+        Task<ImportBatch?> IImportBatchRepository.GetAsync(string id, CancellationToken ct) => R(d.Imports.GetValueOrDefault(id)?.Clone());
+        Task<IReadOnlyList<ImportBatch>> IImportBatchRepository.ListAsync(string siteId, int take, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ImportBatch>>(d.Imports.Values.Where(b => b.SiteId == siteId).OrderByDescending(b => b.CreatedAt).Take(take).Select(b => b.Clone()).ToList());
+        Task IImportBatchRepository.AddAsync(ImportBatch b, CancellationToken ct) { d.Imports[b.Id] = b.Clone(); return Done; }
+        Task IImportBatchRepository.UpdateAsync(ImportBatch b, CancellationToken ct) { d.Imports[b.Id] = b.Clone(); return Done; }
 
         // ---- proof records (append-only, like the database table)
         Task IProofRepository.LockAsync(string name, CancellationToken ct) => Done;
