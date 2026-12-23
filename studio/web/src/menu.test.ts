@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
@@ -90,4 +90,12 @@ test("a phone opens the preview on the mobile page", () => {
   assert.equal(defaultDevice(719), "mobile");
   assert.equal(defaultDevice(720), "desktop");
   assert.equal(defaultDevice(1440), "desktop");
+});
+
+test("Import shows for Developers who can also write drafts, before Audit log and Admin", () => {
+  assert.ok(importsFor(["developer", "author"]));
+  assert.ok(!importsFor(["developer"]));
+  assert.ok(!importsFor(["author", "admin"]));
+  const areas = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, imports: true }).map((m) => m.area);
+  assert.deepEqual(areas.slice(-3), ["import", "audit", "admin"]);
 });

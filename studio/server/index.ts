@@ -57,9 +57,9 @@ app.all("/mcp-proxy/:id", express.raw({ type: "*/*", limit: "4mb" }), async (req
   }
 });
 
-// Bodies are small, except a media upload (a file, base64), which has its own limit on its route.
+// Bodies are small, except a media upload and an import package (files, base64), which have their own limits on their routes.
 const smallJson = express.json({ limit: "256kb" });
-app.use((req, res, next) => (req.path === "/api/media/upload" ? next() : smallJson(req, res, next)));
+app.use((req, res, next) => (req.path === "/api/media/upload" || (req.path === "/api/imports" && req.method === "POST") ? next() : smallJson(req, res, next)));
 app.use(cookieParser());
 
 const COOKIE = "proofcms_studio";
@@ -356,9 +356,9 @@ app.get("/api/prompts", need, wrap(async (req, res) => {
 
 // ---------- Navigator and canvas (direct, read-only MCP calls) ----------
 /** Runs one ProofCMS call as the signed-in user and closes the connection. */
-async function once<T = any>(s: Session, tool: string, args: Record<string, unknown>): Promise<T> {
+async function once<T = any>(s: Session, tool: string, args: Record<string, unknown>, opts?: { timeoutMs?: number }): Promise<T> {
   const c = lc(s);
-  try { return await c.call<T>(tool, args); } finally { await c.close(); }
+  try { return await c.call<T>(tool, args, opts); } finally { await c.close(); }
 }
 
 app.get("/api/tree", need, wrap(async (req, res) => {
@@ -441,6 +441,50 @@ app.post("/api/media/upload", express.json({ limit: "15mb" }), need, wrap(async 
       site: String(b.site ?? ""), file_name: String(b.fileName ?? "upload"), content_base64: b.content, alt: str(b.alt), name: str(b.name),
       idempotency_key: newId("up"),
     }));
+  } catch (e) {
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
+    throw e;
+  }
+}));
+
+/**
+ * Import screen (Developers who also write on the site): the .zip goes straight to import_package, never through a model.
+ * validate checks it and writes nothing; import writes drafts, all or nothing; submit and undo take the batch id.
+ */
+const IMPORT_MAX_BYTES = 20 * 1024 * 1024;
+const IMPORT_TIMEOUT_MS = 10 * 60_000;
+
+app.get("/api/imports", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "import_package", { action: "list", site: String(req.query.site ?? "") }));
+}));
+
+app.get("/api/imports/:batch", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "import_package", { action: "status", batch: req.params.batch }));
+}));
+
+app.post("/api/imports", express.json({ limit: "30mb" }), need, wrap(async (req, res) => {
+  const b = req.body ?? {};
+  const action = b.action === "import" ? "import" : "validate";
+  if (typeof b.zip !== "string" || !b.zip) return res.status(400).json({ error: "Pick the package's .zip file." });
+  if (Buffer.byteLength(b.zip, "base64") > IMPORT_MAX_BYTES) return res.status(400).json({ error: "That package is over 20 MB. Split it into several packages." });
+  try {
+    res.json(await once(S(res), "import_package", {
+      action, site: String(b.site ?? ""), zip_base64: b.zip,
+    }, { timeoutMs: IMPORT_TIMEOUT_MS }));
+  } catch (e) {
+    if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
+    throw e;
+  }
+}));
+
+app.post("/api/imports/:batch/:step", need, wrap(async (req, res) => {
+  const step = req.params.step;
+  if (step !== "submit" && step !== "undo") return res.status(404).json({ error: "Unknown step." });
+  const b = req.body ?? {};
+  try {
+    res.json(await once(S(res), "import_package", step === "submit"
+      ? { action: "submit", batch: req.params.batch, only_published_before: b.onlyPublishedBefore === true }
+      : { action: "undo", batch: req.params.batch, dry_run: b.dryRun === true, force: b.force === true }, { timeoutMs: IMPORT_TIMEOUT_MS }));
   } catch (e) {
     if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
     throw e;

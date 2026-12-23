@@ -1,5 +1,5 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "health" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot";
+export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "health" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot" | "import";
 
 export type MenuItem = { area: Area; label: string; count?: number };
 
@@ -7,7 +7,7 @@ export type MenuItem = { area: Area; label: string; count?: number };
  * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
  * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
  */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean }): MenuItem[] {
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean; imports?: boolean }): MenuItem[] {
   if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }, { area: "trust", label: "Trust" }, { area: "audit", label: "Audit log" }];
   // Lite publishes on submit, so Reviews shows only while something from before a switch still waits, and Trust not at all.
   const reviews = opts.canApprove && (!opts.lite || opts.queue > 0);
@@ -23,8 +23,15 @@ export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; min
     ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
     ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
     ...(opts.canApprove && !opts.lite ? [{ area: "trust" as Area, label: "Trust" }] : []),
+    // Import is set-up work: Developers who also write on the site bring another site's content in.
+    ...(opts.imports ? [{ area: "import" as Area, label: "Import" }] : []),
     ...(opts.isSiteAdmin ? [{ area: "audit" as Area, label: "Audit log" }, { area: "admin" as Area, label: "Admin" }] : []),
   ];
+}
+
+/** Who gets the Import screen: the import_package tool is a Developer tool, and it writes drafts, so Author too (the server checks). */
+export function importsFor(roles: string[]): boolean {
+  return roles.includes("developer") && (roles.includes("author") || roles.includes("admin"));
 }
 
 /** Roles that may read proof records (the server checks too). */
