@@ -1,0 +1,383 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://proofcms.dev/schemas/import-package/1.json",
+  "title": "ProofCMS import package, format 1",
+  "description": "import.json validates against #/$defs/manifest; each JSON file under items/ and each media metadata file (media/<file>.json) against #/$defs/item. Fields are checked again, against the site's installed schemas, when the package is imported.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/item"
+    }
+  ],
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9/_.-]{0,199}$",
+      "description": "Unique in the package. Other items point at it with @key."
+    },
+    "schemaKey": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]{1,63}$",
+      "description": "A schema key on the site, e.g. BlogPost."
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^/([a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*){0,6})?$",
+      "description": "A page address: lower case, hyphens between words, at most 7 levels. / is the home page."
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 80
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "source": {
+      "type": "object",
+      "description": "Where an item or the package came from. Reports and the audit log show it.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Its status in the old site, e.g. Published or Draft."
+        },
+        "exported_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "manifest": {
+      "type": "object",
+      "required": [
+        "format",
+        "name"
+      ],
+      "properties": {
+        "format": {
+          "const": "proofcms-import/1"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "requires": {
+          "type": "object",
+          "properties": {
+            "packages": {
+              "type": "object",
+              "description": "Content package name → lowest version the site must have.",
+              "additionalProperties": {
+                "$ref": "#/$defs/version"
+              }
+            },
+            "fields": {
+              "type": "object",
+              "description": "Schema key → fields the site's version of that schema must have (e.g. site-added fields).",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "defaults": {
+          "type": "object",
+          "properties": {
+            "parent_schema": {
+              "$ref": "#/$defs/schemaKey",
+              "description": "Page schema for parent pages the importer must add. Leave out to fail such pages instead."
+            },
+            "locale": {
+              "type": "string",
+              "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "redirects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^/"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^(/|https://)"
+              },
+              "status": {
+                "enum": [
+                  301,
+                  302,
+                  307,
+                  308
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "key",
+        "type",
+        "schema",
+        "fields"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "type": {
+          "enum": [
+            "page",
+            "content",
+            "media"
+          ]
+        },
+        "schema": {
+          "$ref": "#/$defs/schemaKey"
+        },
+        "url": {
+          "$ref": "#/$defs/url"
+        },
+        "slug": {
+          "$ref": "#/$defs/slug"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "locale": {
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+        },
+        "seo": {
+          "type": "object",
+          "description": "og:* tags and structured_data, as set_seo takes them.",
+          "propertyNames": {
+            "pattern": "^(og:[a-z_:]+|structured_data)$"
+          }
+        },
+        "brief": {
+          "type": "object",
+          "description": "The brief AI review scores against (purpose, key_points, audience, …), as set_brief takes it."
+        },
+        "fields": {
+          "type": "object",
+          "description": "The item's fields as its schema defines them. References: { \"ref\": \"@key\" | \"itm_…\" | \"/site/path\" }. An item id in a text field: { \"$id\": \"@key\" }. For pages, each zone holds blocks (without ids), { \"html\": … }, { \"markdown\": … } or a string the importer reads as HTML or Markdown.",
+          "properties": {
+            "zones": {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/block"
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "html"
+                    ],
+                    "properties": {
+                      "html": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "markdown"
+                    ],
+                    "properties": {
+                      "markdown": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "string",
+                    "description": "HTML when it starts with a tag, otherwise Markdown."
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "file": {
+          "type": "string",
+          "description": "Media only: the file's name, in the same folder as this metadata JSON (media/…).",
+          "pattern": "^[^/\\\\:*?\"<>|]+$"
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "page"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "url",
+              "title"
+            ],
+            "not": {
+              "required": [
+                "slug"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "media"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "file"
+            ],
+            "not": {
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "content"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "url"
+                  ]
+                },
+                {
+                  "required": [
+                    "file"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/schemaKey",
+          "description": "A component on the site, e.g. RichText or CodeBlock."
+        },
+        "inline": {
+          "type": "object",
+          "description": "The component's fields."
+        },
+        "ref": {
+          "type": "string",
+          "description": "A shared component instance: @key, itm_… or a site path."
+        },
+        "variant": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "inline"
+          ]
+        },
+        {
+          "required": [
+            "ref"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

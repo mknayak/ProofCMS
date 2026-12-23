@@ -1,0 +1,16 @@
+{
+  "key": "page/design-principles",
+  "type": "page",
+  "schema": "BlogIndex",
+  "url": "/blogs/design-principles",
+  "title": "Design Principles",
+  "description": "SOLID, DRY, KISS and YAGNI with practical examples.",
+  "fields": {
+    "summary": "SOLID, DRY, KISS and YAGNI with practical examples.",
+    "zones": {
+      "main": [
+        { "type": "PostList", "inline": { "source": "series", "schema": "BlogPost", "match": { "$id": "@series/design-principles" }, "order": "order_asc", "limit": 50 } }
+      ]
+    }
+  }
+}
