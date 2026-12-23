@@ -172,6 +172,23 @@ Two ways in, both for Developers who are also Authors on the site (the import wr
   JSON as objects or text, media as base64) or `zip_base64`. Claude can build and check a small package this way, item by item; for
   a large one, use Studio.
 
+## Try it on a local ProofCMS
+
+The [`example/`](example/) package works on any site with the blog, learning and techwayfit packages. On Windows (PowerShell),
+from the repository folder:
+
+1. Install the packages on your site and add the techwayfit fields to Blog post: as a Developer, `manage_packages` with
+   `action=install` for `blog`, `learning` and `techwayfit`, then the techwayfit package's prompt "Add reading time and quiz links to
+   blog posts".
+2. Make sure your user is in the site's Developers and Authors groups (Studio, Admin > Users and roles).
+3. Zip the example: `Compress-Archive -Path docs\import-package\example\* -DestinationPath $env:TEMP\example.zip -Force`.
+4. In Studio, open **Import**, pick the .zip and press **Check**. The report lists 9 items to create (5 pages, a series, an author, an
+   image and the /blogs page the importer adds) and one redirect. Press **Import as drafts**, then **Submit** on the import in the list.
+   **Undo** takes it back while nobody has changed the drafts.
+
+From Claude Code or another MCP client connected to `/developer/mcp`, ask it to read the skill `importing` and validate the example
+folder with `import_package`.
+
 ## Limits
 
 A package of up to 2,000 items in one transaction, each file within the site's media size limit (`ProofCMS:Media:MaxBytes`,
