@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fieldKeyProblem, fieldKind, fieldProperty, fieldRows, withField, zoneRows } from "./contentTypes";
+import { fieldKeyProblem, fieldKind, fieldProperty, fieldRows, withField, zoneRows } from "./typeFields";
 
 const post = {
   type: "object", required: ["summary"],

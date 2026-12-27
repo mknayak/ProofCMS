@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, runAction } from "./api";
-import { FIELD_KINDS, fieldKeyProblem, fieldRows, withField, zoneRows, type FieldKindKey, type NewField } from "./contentTypes";
+import { FIELD_KINDS, fieldKeyProblem, fieldRows, withField, zoneRows, type FieldKindKey, type NewField } from "./typeFields";
 import { loadSchemaFresh } from "./schema-form/EditPanel";
 import type { JObj } from "./schema-form/validate";
 
