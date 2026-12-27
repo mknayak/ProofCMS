@@ -450,6 +450,13 @@ static class PreviewPicker
     var type=typeOf(b);
     var text=(b.innerText||'').replace(/\s+/g,' ').trim().slice(0,80);
     parent.postMessage({source:'proofcms-preview',kind:'block',block:b.getAttribute('data-block'),include:b.getAttribute('data-include'),type:type,text:text},'*')},true);
+  // Studio reloads the preview after each save: it keeps where the author had scrolled to, and can bring the block being edited into view.
+  var st=null;window.addEventListener('scroll',function(){clearTimeout(st);st=setTimeout(function(){parent.postMessage({source:'proofcms-preview',kind:'scroll',y:window.scrollY},'*')},150)},{passive:true});
+  window.addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.source!=='proofcms-studio')return;
+    if(e.data.kind==='scroll'&&typeof e.data.y==='number')window.scrollTo(0,e.data.y);
+    if(e.data.kind==='focus'&&typeof e.data.block==='string'){var b=null;document.querySelectorAll('[data-block]').forEach(function(x){if(x.getAttribute('data-block')===e.data.block)b=x});
+      if(b){document.querySelectorAll('.lc-pick-on').forEach(function(x){x.classList.remove('lc-pick-on')});b.classList.add('lc-pick-on');b.scrollIntoView({block:'center'})}}});
+  parent.postMessage({source:'proofcms-preview',kind:'ready'},'*');
 })();</script>
 """;
 }

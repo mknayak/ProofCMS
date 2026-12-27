@@ -130,7 +130,7 @@ public sealed class CreatePage(CmsContext ctx)
     }
 }
 
-public sealed record MovePageInput(string Item, string NewUrl, string? Site = null);
+public sealed record MovePageInput(string Item, string? NewUrl, string? Site = null, string? Folder = null);
 public sealed record MovedPage(string ItemId, string From, string To, bool Live);
 
 /// <summary>move_page: changes URL and parent, moves descendants, and adds 301 redirects from the old paths.</summary>
@@ -140,8 +140,14 @@ public sealed class MovePage(CmsContext ctx)
     {
         await using var s = await ctx.Store.OpenAsync(ct);
         var item = await Load.ItemAsync(s, caller, input.Item, Permission.EditContent, ct, input.Site);
-        if (item.Kind != ItemKind.Page) throw CmsException.Invalid("Only pages have URLs to move.");
         var site = await Load.SiteAsync(s, item.SiteId, ct);
+        if (item.Kind != ItemKind.Page)
+        {
+            if ((item.Kind is ItemKind.Content or ItemKind.Media or ItemKind.Folder) && item.Path.StartsWith(Paths.DataRoot + "/", StringComparison.Ordinal))
+                return await MoveDataAsync(s, caller, site, item, input, opts, ct);
+            throw CmsException.Invalid("Only pages, shared content and media can move.");
+        }
+        if (string.IsNullOrWhiteSpace(input.NewUrl)) throw CmsException.Invalid("Say where the page goes.", "Pass new_url, e.g. /products/new-name.");
         var newUrl = Paths.NormalizeUrl(input.NewUrl);
         var problems = Paths.ValidateUrl(newUrl);
         if (problems.Count > 0) throw CmsException.Invalid("The new URL is not valid.", string.Join(" ", problems));
@@ -190,6 +196,42 @@ public sealed class MovePage(CmsContext ctx)
         var live = moved.Count(m => m.Live);
         var summary = $"Moved {moved.Count} page(s) from {Paths.TreePathToUrl(oldTree)} to {newUrl} with 301 redirects."
                       + (live > 0 ? $" {live} live page(s) keep their old URL until an approver publishes them." : "");
+        await Audit.WriteAsync(s, ctx, caller, "move_page", summary, site.Id, item.Id, ct: ct);
+        if (!opts.DryRun) await s.CommitAsync(ct);
+        return new WriteResult<IReadOnlyList<MovedPage>>(summary, opts.DryRun, moved);
+    }
+
+    /// <summary>
+    /// Files a shared content or media item (or a folder of them) into another folder of its type: /data/{schema}/... .
+    /// Pages refer to these items by id, so nothing that uses them changes and no redirects are needed.
+    /// </summary>
+    private async Task<WriteResult<IReadOnlyList<MovedPage>>> MoveDataAsync(IStoreSession s, CallerContext caller, Site site, Item item, MovePageInput input, WriteOptions opts, CancellationToken ct)
+    {
+        if (input.Folder is null) throw CmsException.Invalid($"Say which folder {item.Name} goes in.", "Pass folder, e.g. products, or / for the top of its type.");
+        var segments = item.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 3) throw CmsException.Invalid($"{item.Path} holds every item of its type and can't move.");
+        var rootPath = $"/{segments[0]}/{segments[1]}";
+        var root = await s.Items.GetByPathAsync(site.Id, rootPath, ct);
+        var dest = await ContentItems.FolderAsync(ctx, s, caller, site, segments[1], root?.Name ?? segments[1], input.Folder, ct);
+        var oldTree = item.Path;
+        if (dest.Path == oldTree || dest.Path.StartsWith(oldTree + "/", StringComparison.Ordinal)) throw CmsException.Invalid("A folder can't move into itself.");
+        if (Paths.Parent(oldTree) == dest.Path) throw CmsException.Invalid($"{item.Name} is already in {dest.Path}.");
+        var newTree = $"{dest.Path}/{item.Slug}";
+        if (await s.Items.GetByPathAsync(site.Id, newTree, ct) is not null)
+            throw CmsException.Conflict($"{newTree} already exists.", "Rename one of them, or pick another folder.");
+
+        var moved = new List<MovedPage>();
+        IReadOnlyList<Item> descendants = item.Kind == ItemKind.Folder ? await s.Items.ListDescendantsAsync(site.Id, oldTree, ct) : [];
+        foreach (var it in descendants.Prepend(item))
+        {
+            var from = it.Path;
+            it.Path = newTree + from[oldTree.Length..];
+            if (it.Id == item.Id) it.ParentId = dest.Id;
+            await s.Items.UpdateAsync(it, ct);
+            moved.Add(new MovedPage(it.Id, from, it.Path, it.LiveVersionId is not null));
+        }
+        await s.Outbox.EnqueueAsync(OutboxKinds.ItemMoved, System.Text.Json.JsonSerializer.Serialize(new { item_id = item.Id, site_id = site.Id, from = oldTree, to = newTree }), ct);
+        var summary = $"Moved {item.Name} from {Paths.Parent(oldTree)} to {dest.Path}" + (moved.Count > 1 ? $" with {moved.Count - 1} item(s) inside." : ".");
         await Audit.WriteAsync(s, ctx, caller, "move_page", summary, site.Id, item.Id, ct: ct);
         if (!opts.DryRun) await s.CommitAsync(ct);
         return new WriteResult<IReadOnlyList<MovedPage>>(summary, opts.DryRun, moved);

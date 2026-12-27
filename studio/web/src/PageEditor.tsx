@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, runAction as act, type ActResult, type Brief, type ContentList, type ItemDetail, type ReviewPathView } from "./api";
 import { addressFor, slugify } from "./pageAddress";
-import { BlockEditor, ItemFields, loadSchema, SaveBar, studioSearch } from "./schema-form/EditPanel";
+import { BlockEditor, ItemFields, loadSchema, SaveBar, studioBrowse, studioSearch, studioUpload } from "./schema-form/EditPanel";
 import { SchemaForm } from "./schema-form/SchemaForm";
 import { blockProblems } from "./schema-form/problems";
 import { prune, validate, type JObj, type Problem } from "./schema-form/validate";
@@ -237,7 +237,7 @@ function AddBlock({ detail, zone, index, allow, onClose, onAdded }: {
             </div>
           )}
           {type && !schema && !status.err && <p className="muted small">Loading the {type.name} form…</p>}
-          {type && schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} />}
+          {type && schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} browse={studioBrowse} upload={studioUpload} />}
         </div>
         <div className="actions">
           {type && <button className="btn pri" disabled={!schema || status.busy} onClick={onAdd}>{status.busy ? "Adding…" : "Add block"}</button>}
@@ -565,7 +565,7 @@ export function NewItemDialog({ site, onCreated, onClose }: { site: string; onCr
             </label>
           )}
           {type && !schema && !status.err && <p className="muted small">Loading the {type.name} form…</p>}
-          {type && schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} />}
+          {type && schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} browse={studioBrowse} upload={studioUpload} />}
         </div>
         <div className="actions">
           {type && <button className="btn pri" disabled={!schema || status.busy} onClick={() => void onCreate()}>{status.busy ? "Creating…" : "Create draft"}</button>}

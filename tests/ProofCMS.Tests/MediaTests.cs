@@ -220,6 +220,40 @@ public class MediaTests
         Assert.Contains("not a media item", ex.Message);
     }
 
+    [Fact]
+    public async Task Media_can_be_uploaded_into_folders_and_moved_between_them()
+    {
+        var cms = await CreateAsync();
+        var author = await cms.NewAuthorAsync("writer@demo.local");
+
+        var up = await new UploadMedia(cms.Ctx).ExecuteAsync(author,
+            new UploadMediaInput("demo", "shoe.png", Png, Alt: "A red shoe", Folder: "Products/Shoes"), WriteOptions.Default);
+        Assert.Equal("/data/image/products/shoes/shoe", up.Data.Path);
+
+        // A folder can be named by its tree path too, and the item keeps its id, so pages that use it don't change.
+        var moved = await new MovePage(cms.Ctx).ExecuteAsync(author, new MovePageInput(up.Data.ItemId, null, Folder: "/data/image/products"), WriteOptions.Default);
+        Assert.Equal("/data/image/products/shoe", Assert.Single(moved.Data).To);
+        var library = await new ProofCMS.Services.Library.MediaLibrary(cms.Ctx).ExecuteAsync(author, "demo");
+        Assert.Contains(library.Media, m => m.ItemId == up.Data.ItemId && m.Path == "/data/image/products/shoe");
+
+        // A whole folder moves with what's in it; "/" is the top of the type.
+        var siteId = await SiteIdAsync(cms);
+        string shoes;
+        await using (var s = await cms.Store.OpenAsync())
+            shoes = (await s.Items.GetByPathAsync(siteId, "/data/image/products/shoes"))!.Id;
+        var all = await new MovePage(cms.Ctx).ExecuteAsync(author, new MovePageInput(shoes, null, Folder: "/"), WriteOptions.Default);
+        Assert.Equal("/data/image/shoes", Assert.Single(all.Data).To);
+        var archived = await new MovePage(cms.Ctx).ExecuteAsync(author, new MovePageInput("/data/image/products", null, "demo", "Old/2026"), WriteOptions.Default);
+        Assert.Equal(["/data/image/old/2026/products", "/data/image/old/2026/products/shoe"], archived.Data.Select(m => m.To).ToArray());
+
+        var into = await Assert.ThrowsAsync<CmsException>(() => new MovePage(cms.Ctx).ExecuteAsync(author,
+            new MovePageInput(up.Data.ItemId, null, Folder: "/data/form/x"), WriteOptions.Default));
+        Assert.Contains("not inside /data/image", into.Message);
+        var page = await Assert.ThrowsAsync<CmsException>(() => new MovePage(cms.Ctx).ExecuteAsync(author,
+            new MovePageInput("/data/image", null, "demo", "x"), WriteOptions.Default));
+        Assert.Contains("can't move", page.Message);
+    }
+
     private static async Task<string> SiteIdAsync(TestCms cms)
     {
         await using var s = await cms.Store.OpenAsync();

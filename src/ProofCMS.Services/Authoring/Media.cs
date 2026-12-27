@@ -8,7 +8,7 @@ namespace ProofCMS.Services.Authoring;
 
 public sealed record UploadMediaInput(
     string Site, string FileName, string ContentBase64, string? Alt = null, string? Name = null, JsonObject? Fields = null,
-    string Schema = "Image", string? Slug = null, string? Item = null);
+    string Schema = "Image", string? Slug = null, string? Item = null, string? Folder = null);
 
 public sealed record UploadedMedia(MediaFile File, string FilePreviewUrl, string ItemId, string Path, string Name, VersionSummary Version, string PreviewUrl);
 
@@ -67,7 +67,7 @@ public sealed class UploadMedia(CmsContext ctx)
         var fieldsIn = input.Fields?.DeepClone().AsObject() ?? new JsonObject();
         JsonMerge.Apply(fieldsIn, filePatch);
         var name = string.IsNullOrWhiteSpace(input.Name) ? NameFrom(input.FileName) : input.Name.Trim();
-        var (item, version, diff) = await ContentItems.CreateAsync(ctx, s, writer, caller, site, schema.Schema.Key, name, input.Slug, fieldsIn, null, ct);
+        var (item, version, diff) = await ContentItems.CreateAsync(ctx, s, writer, caller, site, schema.Schema.Key, name, input.Slug, fieldsIn, null, ct, input.Folder);
         var summary = $"Uploaded {file.File} ({Size(file)}) as draft {schema.Schema.Key} \"{item.Name}\" at {item.Path}.";
         await Audit.WriteAsync(s, ctx, caller, "upload_media", summary, site.Id, item.Id, version.Id, diff, ct: ct);
         var result = new UploadedMedia(file, filePreview, item.Id, item.Path, item.Name, Shape.Version(version), ctx.Preview.UrlFor(version.Id));

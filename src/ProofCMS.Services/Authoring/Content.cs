@@ -40,7 +40,7 @@ public sealed class ProposeContent(CmsContext ctx)
     }
 }
 
-public sealed record CreateItemInput(string Site, string Schema, string Name, JsonObject Fields, string? Slug = null, string? Locale = null, JsonObject? Brief = null);
+public sealed record CreateItemInput(string Site, string Schema, string Name, JsonObject Fields, string? Slug = null, string? Locale = null, JsonObject? Brief = null, string? Folder = null);
 
 /// <summary>create_item: creates a reusable content item (or a shared component instance, or a media item) under Data.</summary>
 public sealed class CreateItem(CmsContext ctx)
@@ -50,7 +50,7 @@ public sealed class CreateItem(CmsContext ctx)
         await using var s = await ctx.Store.OpenAsync(ct);
         var site = await Load.SiteAsync(s, caller, input.Site, Permission.EditContent, ct);
         var writer = new ContentWriter(ctx, s);
-        var (item, version, diff) = await ContentItems.CreateAsync(ctx, s, writer, caller, site, input.Schema, input.Name, input.Slug, input.Fields, input.Locale, ct);
+        var (item, version, diff) = await ContentItems.CreateAsync(ctx, s, writer, caller, site, input.Schema, input.Name, input.Slug, input.Fields, input.Locale, ct, input.Folder);
         if (input.Brief is not null)
         {
             version.Brief = Review.ContentBrief.Merge("{}", input.Brief).ToJson();
@@ -68,30 +68,19 @@ internal static class ContentItems
 {
     public static string PathFor(string schemaKey, string slug) => $"{Paths.DataRoot}/{Paths.Slugify(schemaKey)}/{slug}";
 
-    /// <summary>Creates a Data item; the schema decides where it lives (/data/{schema}/{slug}).</summary>
+    /// <summary>Creates a Data item; the schema decides where it lives (/data/{schema}/{slug}), or a folder inside that (/data/{schema}/{folder}/{slug}).</summary>
     public static async Task<(Item Item, ItemVersion Version, List<DiffEntry> Diff)> CreateAsync(
         CmsContext ctx, IStoreSession s, ContentWriter writer, CallerContext caller, Site site,
-        string schemaKey, string name, string? slug, JsonObject fields, string? locale, CancellationToken ct)
+        string schemaKey, string name, string? slug, JsonObject fields, string? locale, CancellationToken ct, string? folderIn = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw CmsException.Invalid("The item needs a name.");
         var schema = await writer.ActiveSchemaAsync(site.Id, schemaKey, ct, SchemaKind.Content, SchemaKind.Component, SchemaKind.Media);
         var finalSlug = slug is null ? Paths.Slugify(name) : slug;
         if (!Paths.IsValidSlug(finalSlug)) throw CmsException.Invalid($"Slug '{finalSlug}' is not valid.", $"Try '{Paths.Slugify(finalSlug)}'.");
 
-        var folderPath = $"{Paths.DataRoot}/{Paths.Slugify(schemaKey)}";
-        var folder = await s.Items.GetByPathAsync(site.Id, folderPath, ct);
-        if (folder is null)
-        {
-            var dataRoot = await s.Items.GetByPathAsync(site.Id, Paths.DataRoot, ct) ?? throw CmsException.Invalid("Site has no /data root.", "Ask an Admin to repair the site.");
-            folder = new Item
-            {
-                SiteId = site.Id, Kind = ItemKind.Folder, ParentId = dataRoot.Id, Slug = Paths.Slugify(schemaKey), Path = folderPath,
-                Name = schema.Schema.Name, CreatedBy = caller.UserId, CreatedAt = ctx.Clock.UtcNow,
-            };
-            await s.Items.AddAsync(folder, ct);
-        }
+        var folder = await FolderAsync(ctx, s, caller, site, schemaKey, schema.Schema.Name, folderIn, ct);
 
-        var path = $"{folderPath}/{finalSlug}";
+        var path = $"{folder.Path}/{finalSlug}";
         if (await s.Items.GetByPathAsync(site.Id, path, ct) is not null)
         {
             for (var n = 2; n < 50; n++)
@@ -107,6 +96,67 @@ internal static class ContentItems
         var version = new ItemVersion { ItemId = item.Id, SiteId = site.Id, VersionNo = 1, Locale = locale ?? site.DefaultLocale, CreatedBy = caller.UserId };
         var diff = await writer.SaveAsync(item, version, fields.DeepClone().AsObject(), null, isNew: true, schema, ct);
         return (item, version, diff);
+    }
+
+    /// <summary>
+    /// The folder a data item of this type goes in: /data/{schema}, or a folder inside it such as "products" or "products/shoes"
+    /// (a tree path under /data/{schema} works too; "/" or empty is the top). Missing folders are created, so filing an item
+    /// into a new folder makes it.
+    /// </summary>
+    public static async Task<Item> FolderAsync(CmsContext ctx, IStoreSession s, CallerContext caller, Site site, string schemaKey, string schemaName, string? folder, CancellationToken ct)
+    {
+        var rootPath = $"{Paths.DataRoot}/{Paths.Slugify(schemaKey)}";
+        var root = await s.Items.GetByPathAsync(site.Id, rootPath, ct);
+        if (root is null)
+        {
+            var dataRoot = await s.Items.GetByPathAsync(site.Id, Paths.DataRoot, ct) ?? throw CmsException.Invalid("Site has no /data root.", "Ask an Admin to repair the site.");
+            root = new Item
+            {
+                SiteId = site.Id, Kind = ItemKind.Folder, ParentId = dataRoot.Id, Slug = Paths.Slugify(schemaKey), Path = rootPath,
+                Name = schemaName, CreatedBy = caller.UserId, CreatedAt = ctx.Clock.UtcNow,
+            };
+            await s.Items.AddAsync(root, ct);
+        }
+
+        var parent = root;
+        foreach (var segment in FolderSegments(rootPath, folder))
+        {
+            var slug = Paths.Slugify(segment);
+            if (!Paths.IsValidSlug(slug)) throw CmsException.Invalid($"Folder name '{segment}' is not valid.", "Use letters, numbers and dashes.");
+            var path = $"{parent.Path}/{slug}";
+            var existing = await s.Items.GetByPathAsync(site.Id, path, ct);
+            if (existing is not null)
+            {
+                if (existing.Kind != ItemKind.Folder) throw CmsException.Conflict($"{path} is an item, not a folder.", "Pick another folder name.");
+                if (existing.ArchivedAt is not null) throw CmsException.Invalid($"The folder {path} is archived.", "Pick another folder.");
+                parent = existing;
+                continue;
+            }
+            var created = new Item
+            {
+                SiteId = site.Id, Kind = ItemKind.Folder, ParentId = parent.Id, Slug = slug, Path = path,
+                Name = segment.Trim(), CreatedBy = caller.UserId, CreatedAt = ctx.Clock.UtcNow,
+            };
+            await s.Items.AddAsync(created, ct);
+            parent = created;
+        }
+        return parent;
+    }
+
+    /// <summary>The folder names below /data/{schema} that a folder argument names, outermost first.</summary>
+    public static IReadOnlyList<string> FolderSegments(string rootPath, string? folder)
+    {
+        var f = (folder ?? "").Trim();
+        if (f.StartsWith(Paths.DataRoot + "/", StringComparison.OrdinalIgnoreCase) || f.Equals(Paths.DataRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            if (f.Equals(rootPath, StringComparison.OrdinalIgnoreCase)) return [];
+            if (!f.StartsWith(rootPath + "/", StringComparison.OrdinalIgnoreCase))
+                throw CmsException.Invalid($"{f} is not inside {rootPath}.", $"Items of this type live in {rootPath}; name a folder inside it, e.g. {rootPath}/products.");
+            f = f[(rootPath.Length + 1)..];
+        }
+        var parts = f.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length > 6) throw CmsException.Invalid("Folders go at most 6 levels deep.");
+        return parts;
     }
 }
 

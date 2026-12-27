@@ -439,7 +439,7 @@ app.post("/api/media/upload", express.json({ limit: "15mb" }), need, wrap(async 
   try {
     res.json(await once(S(res), "upload_media", {
       site: String(b.site ?? ""), file_name: String(b.fileName ?? "upload"), content_base64: b.content, alt: str(b.alt), name: str(b.name),
-      item: str(b.item), idempotency_key: newId("up"),
+      item: str(b.item), schema: str(b.schema), folder: str(b.folder), idempotency_key: newId("up"),
     }));
   } catch (e) {
     if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });
@@ -758,11 +758,11 @@ const ACTIONS: Record<string, (b: any, site: string) => [string, Record<string, 
   move_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "move", block_id: String(b.blockId ?? ""), position: num(b.position) }],
   remove_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "remove", block_id: String(b.blockId ?? "") }],
   set_details: (b, site) => ["set_seo", { item: b.item, site, title: str(b.title), description: str(b.description) }],
-  move_page: (b, site) => ["move_page", { item: b.item, site, new_url: String(b.url ?? "") }],
+  move_page: (b, site) => ["move_page", typeof b.folder === "string" ? { item: b.item, site, folder: b.folder } : { item: b.item, site, new_url: String(b.url ?? "") }],
   set_brief: (b, site) => ["set_brief", { item: b.item, site, brief: b.brief && typeof b.brief === "object" ? b.brief : {} }],
   // The navigator and Shared content: a folder for pages, a new shared item (a draft, like a new page).
   create_section: (b, site) => ["create_section", { site, parent: String(b.parent ?? "/web"), slug: String(b.slug ?? ""), name: String(b.name ?? "") }],
-  create_item: (b, site) => ["create_item", { site, schema: String(b.schema ?? ""), name: String(b.name ?? ""), fields: b.fields && typeof b.fields === "object" ? b.fields : {} }],
+  create_item: (b, site) => ["create_item", { site, schema: String(b.schema ?? ""), name: String(b.name ?? ""), fields: b.fields && typeof b.fields === "object" ? b.fields : {}, folder: str(b.folder) }],
   // Content types: an author asks for a field; a developer saves a draft (with its impact), makes it live, or closes a request.
   request_schema: (b, site) => ["request_schema", { site, summary: String(b.summary ?? ""), detail: str(b.detail) }],
   save_schema_draft: (b, site) => ["save_schema_draft", { site, key: String(b.key ?? ""), name: String(b.name ?? ""), kind: String(b.kind ?? ""), json: b.json && typeof b.json === "object" ? b.json : {} }],

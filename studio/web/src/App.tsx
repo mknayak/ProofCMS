@@ -17,9 +17,10 @@ import { aiAssist } from "./AiAssist";
 import { NewFolderDialog, NewItemDialog, NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, editsTypes, GROUP_LABELS, isAuditorOnly, menuArea, menuItems, PHONE_MAX, showsTrust, typesFor, readsProof, TAB_LABELS, mergedTab, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultTab, firstName, homeFor, importsFor, editsTypes, GROUP_LABELS, isAuditorOnly, menuArea, menuItems, PHONE_MAX, showsTrust, typesFor, readsProof, TAB_LABELS, mergedTab, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { editionOf } from "./editions";
 import { JobsScreen } from "./JobsScreen";
+import { autoDevice, fitPreview, type Device } from "./previewFit";
 import { ImportScreen } from "./ImportScreen";
 import { ContentTypes } from "./ContentTypes";
 import { HealthScreen } from "./HealthScreen";
@@ -945,17 +946,24 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
 function PickablePreview({ detail, selected, onPick, onReload }: {
   detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void;
 }) {
-  const [device, setDevice] = useState<"desktop" | "mobile">(() => defaultDevice(window.innerWidth));
+  // The author's pick of page width; until they pick, it follows the space the stage has (see autoDevice).
+  const [picked, setPicked] = useState<Device | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.5);
-  const [tall, setTall] = useState(900); // the page's height in CSS pixels before scaling: at least 900, or enough to fill the stage
+  // A state, not a ref: the stage only exists once the item has a preview, and the size watcher has to start then.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
+  const scrollY = useRef(0);
+  useEffect(() => { scrollY.current = 0; }, [detail.item.id]);
   const preview = detail.preview;
   const expired = preview?.expiresAt ? new Date(preview.expiresAt).getTime() < Date.now() : false;
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.data?.source !== "proofcms-preview" || e.data?.kind !== "block") return;
+      if (e.source !== frame.current?.contentWindow || e.data?.source !== "proofcms-preview") return;
+      // Each save reloads the preview; put it back where the author had scrolled to, so the change is in view.
+      if (e.data.kind === "scroll" && typeof e.data.y === "number") { scrollY.current = e.data.y; return; }
+      if (e.data.kind === "ready") { if (scrollY.current > 0) frame.current?.contentWindow?.postMessage({ source: "proofcms-studio", kind: "scroll", y: scrollY.current }, "*"); return; }
+      if (e.data.kind !== "block") return;
       onPick(typeof e.data.block === "string" ? e.data.block : null, typeof e.data.include === "string" ? e.data.include : null, String(e.data.text ?? ""));
     };
     addEventListener("message", onMsg);
@@ -963,37 +971,36 @@ function PickablePreview({ detail, selected, onPick, onReload }: {
   }, [onPick]);
 
   useEffect(() => {
-    const el = box.current;
-    if (!el) return;
+    if (!box) return;
     const ro = new ResizeObserver(() => {
-      const k = Math.min(1, (el.clientWidth - 28) / (device === "mobile" ? 390 : 1280));
-      setScale(k);
-      // Fill the stage's height too, so a short, wide preview isn't a thin strip. Floored, so it never grows the stage it measures.
-      setTall(Math.max(900, Math.floor((el.clientHeight - 30) / Math.max(k, 0.05))));
+      // Hidden (another pane is showing, or Hide the preview): keep the last size rather than shrink the page to nothing.
+      if (box.clientWidth > 0) setStage({ w: box.clientWidth, h: box.clientHeight });
     });
-    ro.observe(el);
+    ro.observe(box);
     return () => ro.disconnect();
-  }, [device]);
+  }, [box]);
 
   if (!preview?.url) return <p className="pad muted">No preview for this item (content items render inside the pages that use them).</p>;
-  const w = device === "mobile" ? 390 : 1280;
+  const device = picked ?? autoDevice(stage.w, window.innerWidth, PHONE_MAX);
+  const fit = fitPreview(stage.w, stage.h, device);
   const src = preview.url + (preview.url.includes("?") ? "&" : "?") + "pick=1";
   return (
     <div className="preview">
       <div className="toolbar">
         <div className="seg sm">
-          <button className={device === "desktop" ? "on" : ""} onClick={() => setDevice("desktop")}>Desktop</button>
-          <button className={device === "mobile" ? "on" : ""} onClick={() => setDevice("mobile")}>Mobile</button>
+          <button className={device === "desktop" ? "on" : ""} aria-pressed={device === "desktop"} onClick={() => setPicked("desktop")}>Desktop</button>
+          <button className={device === "mobile" ? "on" : ""} aria-pressed={device === "mobile"} onClick={() => setPicked("mobile")}>Mobile</button>
         </div>
         <button className="btn ghost" onClick={onReload}>Refresh</button>
         {!selected && <span className="meta">Click any part of the page to edit it</span>}
+        {detail.latest?.updatedAt && <span className="meta" title="The preview reloads each time the draft is saved">Draft saved {new Date(detail.latest.updatedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>}
         {expired && <span className="meta error">Link expired, refresh</span>}
       </div>
-      <div className="stage" ref={box}>
-        <div className="frame" style={{ width: w * scale, height: Math.floor(tall * scale) }}>
+      <div className="stage" ref={setBox}>
+        <div className="frame" style={{ width: fit.frameWidth, height: fit.frameHeight }}>
           {/* Scripts on (the picker), but an opaque origin: the preview can't reach Studio's cookies or DOM. */}
           <iframe ref={frame} title="Preview" src={src} sandbox="allow-scripts allow-popups"
-            style={{ width: w, height: tall, transform: `scale(${scale})` }} />
+            style={{ width: fit.width, height: fit.height, transform: `scale(${fit.scale})` }} />
         </div>
       </div>
     </div>

@@ -55,7 +55,19 @@
 .frich-edit pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--soft); padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; }
 .frich-edit a { text-decoration: underline; }
 .fref { display: grid; gap: 6px; }
-.fref-cur { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.fref-cur { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.fref-name { min-width: 0; overflow-wrap: anywhere; }
+.fref-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--soft); display: block; flex: none; }
+.fref-thumb.file { display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--mute); }
+.fref select { max-width: 640px; width: 100%; }
+.fmedia { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.fmedia-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 360px; overflow: auto; }
+.fmedia-grid button { display: grid; gap: 4px; justify-items: center; padding: 6px; border: 2px solid transparent; border-radius: 6px; background: var(--bg, #fff); font-size: 12px; cursor: pointer; }
+.fmedia-grid button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmedia-grid button.on { border-color: var(--red, #c00); }
+.fmedia-grid button:hover { border-color: var(--line); }
+.fmedia-grid .fref-thumb { width: 88px; height: 88px; }
+.fmedia-up { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .fmedia-up input[type=text] { flex: 1 1 180px; }
 .fref-search { display: flex; gap: 6px; } .fref-search input { flex: 1; }
 .fref-hits { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
 .fref-hits li + li { border-top: 1px solid var(--line); }

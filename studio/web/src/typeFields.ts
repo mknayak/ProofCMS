@@ -76,7 +76,7 @@ export function fieldKeyProblem(key: string, json: JObj | null | undefined): str
 export function fieldProperty(f: NewField): JObj {
   const p: JObj = (() => {
     switch (f.kind) {
-      case "text": return { type: "string", maxLength: 200 };
+      case "text": return { type: "string", maxLength: 120 };
       case "long": return { type: "string", maxLength: 2000, "x-ui": { widget: "textarea" } };
       case "rich": return { type: "string", maxLength: 20000, "x-format": "rich" };
       case "number": return { type: "integer" };

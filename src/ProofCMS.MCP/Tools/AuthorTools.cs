@@ -18,6 +18,7 @@ namespace ProofCMS.MCP.Tools;
 public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsContext ctx) : ToolBase(http, store)
 {
     private const string DryRun = "Validate and show the diff without saving.";
+    private const string Folder = "Folder under /data/{schema}/ to put it in, e.g. products or products/shoes (made if missing). Omit for the top.";
     private const string Idem = "Optional key; repeating a call with the same key returns the first result.";
     private const string Brief = "What the author asked for, so AI review can score intent: { \"audience\": \"...\", \"purpose\": \"what the reader should know or do\", \"key_points\": [\"...\"], \"call_to_action\": \"...\", \"length_and_format\": \"...\", \"sources\": [\"itm_... or /data/... of approved source documents\"], \"embargo_until\": \"ISO 8601\", \"expires_at\": \"ISO 8601\" }. Fill it from the conversation; ask only for what's missing.";
 
@@ -42,14 +43,15 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
     public Task<string> ProposeContent(string site, string? schema = null, [Description("Working name of the item.")] string? name = null) =>
         Read(c => new ProposeContent(ctx).ExecuteAsync(c, new ProposeContentInput(site, schema, name)));
 
-    [McpServerTool(Name = "create_item"), Description("Creates a reusable content item, shared component instance (e.g. a Carousel used on several pages) or media item as a Draft under /data/{schema}/. Reference it from pages with { \"ref\": \"itm_...\" }.")]
+    [McpServerTool(Name = "create_item"), Description("Creates a reusable content item, shared component instance (e.g. a Carousel used on several pages) or media item as a Draft under /data/{schema}/ (or a folder in it). Reference it from pages with { \"ref\": \"itm_...\" }.")]
     public Task<string> CreateItem(string site, [Description("Content, component or media schema key.")] string schema, string name,
         [Description("Field data (JSON object).")] JsonElement fields, string? slug = null, string? locale = null,
         [Description(Brief)] JsonElement? brief = null,
+        [Description(Folder)] string? folder = null,
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("create_item", dry_run, idempotency_key, (c, o) => new CreateItem(ctx).ExecuteAsync(c, new CreateItemInput(site, schema, name, Obj(fields)!, slug, locale, Obj(brief)), o));
+        Write("create_item", dry_run, idempotency_key, (c, o) => new CreateItem(ctx).ExecuteAsync(c, new CreateItemInput(site, schema, name, Obj(fields)!, slug, locale, Obj(brief), folder), o));
 
-    [McpServerTool(Name = "upload_media"), Description("Uploads an image (JPEG, PNG, GIF, WebP, AVIF) or PDF and creates a media item for it as a Draft under /data/{schema}/; with item, puts the new file in that media item's draft instead. Use the item on pages like any media: { \"image\": { \"ref\": \"itm_...\" } } (a ref may override alt for one use). The file's url is stored as media:{file}; previews show it from ProofCMS and publishing copies it to the published store (S3 + CloudFront in production) and links it by its public URL. Width and height are filled in for images. Ask the user for alt text that describes the image.")]
+    [McpServerTool(Name = "upload_media"), Description("Uploads an image (JPEG, PNG, GIF, WebP, AVIF) or PDF and creates a media item for it as a Draft under /data/{schema}/ (or a folder in it); with item, puts the new file in that media item's draft instead. Use the item on pages like any media: { \"image\": { \"ref\": \"itm_...\" } } (a ref may override alt for one use). The file's url is stored as media:{file}; previews show it from ProofCMS and publishing copies it to the published store (S3 + CloudFront in production) and links it by its public URL. Width and height are filled in for images. Ask the user for alt text that describes the image.")]
     public Task<string> UploadMedia(string site,
         [Description("Original file name, e.g. team-photo.jpg; used for the stored name and the item name.")] string file_name,
         [Description("The file's bytes, base64-encoded (a data: URL also works). Up to 10 MB unless the host sets ProofCMS:Media:MaxBytes.")] string content_base64,
@@ -58,9 +60,10 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         [Description("Other media fields, e.g. { \"credit\": \"...\" }.")] JsonElement? fields = null,
         [Description("Media schema key.")] string schema = "Image", string? slug = null,
         [Description("Existing media item (id or path) whose file to replace in a new draft.")] string? item = null,
+        [Description(Folder)] string? folder = null,
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
         Write("upload_media", dry_run, idempotency_key, (c, o) => new UploadMedia(ctx).ExecuteAsync(c,
-            new UploadMediaInput(site, file_name, content_base64, alt, name, Obj(fields), schema, slug, item), o));
+            new UploadMediaInput(site, file_name, content_base64, alt, name, Obj(fields), schema, slug, item, folder), o));
 
     [McpServerTool(Name = "update_draft"), Description("Applies a JSON merge patch to the item's draft (null deletes a field; arrays are replaced whole). Starts a new draft if the item is published. Use edit_blocks for zone changes.")]
     public Task<string> UpdateDraft([Description("Item id, tree path or page URL.")] string item,
@@ -115,10 +118,11 @@ public sealed class AuthorTools(IHttpContextAccessor http, IStore store, CmsCont
         };
     }
 
-    [McpServerTool(Name = "move_page"), Description("Changes a page's URL and parent (descendants move with it) and creates 301 redirects from the old URLs.")]
-    public Task<string> MovePage(string item, string new_url, string? site = null,
+    [McpServerTool(Name = "move_page"), Description("Changes a page's URL and parent (descendants move with it) and creates 301 redirects from the old URLs. For shared content or media (or a folder of them), pass folder instead of new_url to file it in another folder of its type: products, products/shoes, or / for the top; missing folders are made. Pages use those items by id, so nothing else changes.")]
+    public Task<string> MovePage(string item, [Description("For a page: its new URL, e.g. /products/new-name.")] string? new_url = null, string? site = null,
+        [Description("For shared content or media: the folder under /data/{schema}/ to move it into (made if missing), or / for the top.")] string? folder = null,
         [Description(DryRun)] bool dry_run = false, [Description(Idem)] string? idempotency_key = null) =>
-        Write("move_page", dry_run, idempotency_key, (c, o) => new MovePage(ctx).ExecuteAsync(c, new MovePageInput(item, new_url, site), o));
+        Write("move_page", dry_run, idempotency_key, (c, o) => new MovePage(ctx).ExecuteAsync(c, new MovePageInput(item, new_url, site, folder), o));
 
     [McpServerTool(Name = "set_seo"), Description("Sets title tag, meta description, Open Graph tags (keys like og:image) and structured_data (JSON-LD) on a page draft.")]
     public Task<string> SetSeo(string item, string? title = null, string? description = null,
