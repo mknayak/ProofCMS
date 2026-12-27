@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ItemDetail } from "../api";
-import { SchemaForm, type SearchFn } from "./SchemaForm";
+import { SchemaForm, type BrowseFn, type SearchFn, type SearchHit, type UploadFn } from "./SchemaForm";
+import { MAX_UPLOAD, toBase64 } from "../libraryHelpers";
 import { mergePatch } from "./mergePatch";
 import { blockProblems } from "./problems";
 import { blockPreview } from "./richText";
@@ -18,6 +19,63 @@ export const studioSearch: SearchFn = async (q, { site, kind, schema }) => {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`);
   return Array.isArray(j) ? j : j?.hits ?? j?.results ?? [];
+};
+
+/** A schema key as its folder name under /data: "BlogSeries" → "blogseries", "Case Study" → "case-study" (as ProofCMS slugifies it). */
+const typeSlug = (key: string) => key.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item";
+
+type MediaRow = { itemId: string; path: string; name: string; schema: string; alt?: string | null; url?: string | null; previewUrl?: string | null; width?: number | null; height?: number | null };
+type Tree = { item: { id: string; kind: string; path: string; name: string; schema?: string | null; archived?: boolean }; children?: Tree[] | null };
+const browseCache = new Map<string, Promise<SearchHit[] | null>>();
+
+/**
+ * Studio's picker lists: every image (media_library, with thumbnails) or every item of a content type (the /data/{type}
+ * folder and the folders in it). Pages aren't listed (there can be thousands), so their picker searches. Kept for the session,
+ * and forgotten after an upload.
+ */
+export const studioBrowse: BrowseFn = ({ site, kind, schema }) => {
+  if (kind === "page" || (kind !== "media" && !schema)) return Promise.resolve(null);
+  const key = `${site}|${kind ?? ""}|${schema ?? ""}`;
+  let p = browseCache.get(key);
+  if (!p) {
+    const get = async <T,>(url: string): Promise<T> => {
+      const r = await fetch(url, { credentials: "same-origin" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    };
+    p = kind === "media"
+      ? get<{ media: MediaRow[] }>(`/api/media?site=${encodeURIComponent(site)}`).then((v) => v.media
+          .filter((m) => !schema || m.schema.toLowerCase() === schema.toLowerCase())
+          .map((m) => ({ itemId: m.itemId, title: m.name, path: m.path, schema: m.schema, thumb: m.previewUrl ?? m.url ?? null,
+            note: m.width && m.height ? `${m.width}×${m.height}` : null })))
+      : get<Tree>(`/api/tree?site=${encodeURIComponent(site)}&path=${encodeURIComponent(`/data/${typeSlug(schema!)}`)}&depth=4`).then((t) => {
+          const out: SearchHit[] = [];
+          const walk = (n: Tree) => {
+            if (n.item.kind !== "folder" && !n.item.archived) out.push({ itemId: n.item.id, title: n.item.name, path: n.item.path, schema: n.item.schema });
+            (n.children ?? []).forEach(walk);
+          };
+          walk(t);
+          return out;
+        }, () => [] as SearchHit[]); // no folder yet: nothing of that type has been made
+    p = p.catch(() => null);
+    browseCache.set(key, p);
+  }
+  return p;
+};
+
+/** Upload from the image picker: the same upload as Media, then the picker's list is read again. */
+export const studioUpload: UploadFn = async (file, { site, schema, alt }) => {
+  if (file.size > MAX_UPLOAD) throw new Error("That file is over 10 MB.");
+  const content = toBase64(new Uint8Array(await file.arrayBuffer()));
+  const r = await fetch("/api/media/upload", {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ site, fileName: file.name, content, alt, ...(schema ? { schema } : {}) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${r.status} ${r.statusText}`);
+  for (const k of [...browseCache.keys()]) if (k.startsWith(`${site}|media|`)) browseCache.delete(k);
+  const d = j.data ?? j;
+  return { itemId: d.itemId, title: d.name, path: d.path, schema, thumb: d.filePreviewUrl ?? null };
 };
 
 export type SchemaInfo = { key: string; name: string; kind: string; version?: number | null; json?: JObj | null };
@@ -118,7 +176,7 @@ export function ItemFields({ detail, schemaKey, readOnly, onReload, heading = "F
   return (
     <section className="eitem">
       <h4>{heading} <span className="meta">{schemaKey}</span></h4>
-      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} hide={["zones"]} lock={lock} readOnly={readOnly} />
+      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} browse={studioBrowse} upload={studioUpload} hide={["zones"]} lock={lock} readOnly={readOnly} />
       {!readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave} onReset={() => { setValue(original); setProblems([]); setStatus({}); }} />}
     </section>
   );
@@ -204,7 +262,7 @@ export function BlockEditor({ site, itemId, zone, index, block, readOnly, onRelo
               {variantErr.map((m, i) => <div key={i} className="ferr">{m.charAt(0).toUpperCase() + m.slice(1)}</div>)}
             </div>
           )}
-          {schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} readOnly={readOnly} />}
+          {schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} browse={studioBrowse} upload={studioUpload} readOnly={readOnly} />}
           {schema && !readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave}
             onReset={() => { setValue(original); setVariant(block.variant ?? ""); setProblems([]); setVariantErr([]); setStatus({}); }} />}
         </div>

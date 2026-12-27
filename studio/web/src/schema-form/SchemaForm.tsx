@@ -12,9 +12,18 @@ import { cleanTree, escapeHtml, parseHtml, serialize, toEditorHtml, type RawNode
 
 /** Finds items for the media and item pickers: Studio uses /api/search, the MCP app calls search_content through its host. */
 export type SearchFn = (query: string, opts: { site: string; kind?: string; schema?: string }) => Promise<SearchHit[]>;
-export type SearchHit = { itemId: string; title?: string | null; path: string; url?: string | null; schema?: string | null };
+export type SearchHit = { itemId: string; title?: string | null; path: string; url?: string | null; schema?: string | null;
+  /** A small picture for a media item (Studio's media library gives one). */
+  thumb?: string | null; note?: string | null };
+/**
+ * Lists every item a picker could choose (all images, every Author), so it can show names and thumbnails instead of ids.
+ * Null when the host can't list them (or there are too many): the picker falls back to search.
+ */
+export type BrowseFn = (opts: { site: string; kind?: string; schema?: string }) => Promise<SearchHit[] | null>;
+/** Uploads a file from the image picker and hands back the new media item. */
+export type UploadFn = (file: File, opts: { site: string; schema?: string; alt?: string }) => Promise<SearchHit>;
 
-type Ctx = { site: string; errors: Problem[]; readOnly?: boolean; search: SearchFn };
+type Ctx = { site: string; errors: Problem[]; readOnly?: boolean; search: SearchFn; browse?: BrowseFn; upload?: UploadFn };
 const isObj = (v: unknown): v is JObj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export function sentenceCase(name: string): string {
@@ -37,10 +46,11 @@ function orderedProps(schema: JObj, hide: string[]): Array<[string, JObj]> {
 }
 
 /** lock names top-level fields shown but not editable (a media item's file address and size, set by the upload). */
-export function SchemaForm({ schema, value, onChange, site, errors, search, hide = [], lock = [], readOnly }: {
-  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; search: SearchFn; hide?: string[]; lock?: string[]; readOnly?: boolean;
+export function SchemaForm({ schema, value, onChange, site, errors, search, browse, upload, hide = [], lock = [], readOnly }: {
+  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; search: SearchFn; browse?: BrowseFn; upload?: UploadFn;
+  hide?: string[]; lock?: string[]; readOnly?: boolean;
 }) {
-  const ctx: Ctx = { site, errors, readOnly, search };
+  const ctx: Ctx = { site, errors, readOnly, search, browse, upload };
   return <div className="sform"><ObjectFields path="$" schema={schema} value={value} onChange={onChange} ctx={ctx} hide={hide} lock={lock} /></div>;
 }
 
@@ -367,7 +377,11 @@ function readDom(el: Node): RawNode[] {
   });
 }
 
-/** A reference to a media file, page or content item: search_content narrowed to the kind (and schema) the field takes. */
+/**
+ * A reference to a media file, page or content item. Where the host can list the choices: images show as a grid of
+ * thumbnails to filter, pick or upload into, and other items (an Author, a Series) as a drop-down of names. Otherwise,
+ * and for pages, search_content narrowed to the kind (and schema) the field takes.
+ */
 function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
   id: string; kind?: string; schemaKey?: string; value: any; onChange: (v: any) => void; ctx: Ctx;
 }) {
@@ -377,7 +391,16 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [label, setLabel] = useState<string>("");
+  const [options, setOptions] = useState<SearchHit[] | null | undefined>(undefined); // undefined: loading; null: can't list, so search
+  const [open, setOpen] = useState(false);
+  const [loads, setLoads] = useState(0);
   useEffect(() => { setLabel(""); }, [current]);
+  useEffect(() => {
+    if (!ctx.browse || kind === "page") { setOptions(null); return; }
+    let live = true;
+    ctx.browse({ site: ctx.site, kind, schema: schemaKey }).then((o) => { if (live) setOptions(o && o.length <= 500 ? o : null); }, () => { if (live) setOptions(null); });
+    return () => { live = false; };
+  }, [ctx.browse, ctx.site, kind, schemaKey, loads]);
   const search = async () => {
     if (!q.trim()) return;
     setBusy(true); setErr("");
@@ -385,11 +408,46 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
     catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
+  const chosen = current ? options?.find((o) => o.itemId === current) : undefined;
+  const name = chosen?.title || label || current;
   const what = kind === "media" ? "media" : kind === "page" ? "pages" : "content";
+
+  // Media with a list: the chosen picture, then a grid to pick from.
+  if (kind === "media" && options) {
+    return (
+      <div className="fref" id={id}>
+        <div className="fref-cur">
+          {current ? <><RefThumb hit={chosen} /><span className="fref-name">{name}{chosen?.note ? <small className="meta"> · {chosen.note}</small> : null}</span></>
+            : <span className="muted">No image chosen</span>}
+          {!ctx.readOnly && <button type="button" className="btn ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : current ? "Change" : "Choose image"}</button>}
+          {!ctx.readOnly && current && <button type="button" className="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
+        </div>
+        {open && <MediaGrid options={options} current={current} ctx={ctx} schemaKey={schemaKey}
+          onPick={(h) => { onChange({ ref: h.itemId }); setLabel(h.title || h.path); setOpen(false); }}
+          onUploaded={(h) => { onChange({ ref: h.itemId }); setLabel(h.title || h.path); setOpen(false); setLoads((n) => n + 1); }} />}
+      </div>
+    );
+  }
+
+  // Other items with a list: a drop-down of names.
+  if (kind !== "media" && options) {
+    const sorted = [...options].sort((a, b) => (a.title || a.path).localeCompare(b.title || b.path));
+    return (
+      <div className="fref" id={id}>
+        <select id={`${id}-pick`} aria-label={`Choose ${schemaKey ?? "an item"}`} value={current ?? ""} disabled={ctx.readOnly}
+          onChange={(e) => onChange(e.target.value ? { ref: e.target.value } : undefined)}>
+          <option value="">{sorted.length ? "Nothing chosen" : `No ${schemaKey ?? "items"} yet`}</option>
+          {current && !chosen && <option value={current}>{label || "The item chosen before (not found)"}</option>}
+          {sorted.map((o) => <option key={o.itemId} value={o.itemId}>{o.title || o.path}{o.note ? ` (${o.note})` : ""}</option>)}
+        </select>
+      </div>
+    );
+  }
+
   return (
     <div className="fref" id={id}>
       <div className="fref-cur">
-        {current ? <><span>{label || current}</span>{!ctx.readOnly && <button type="button" className="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}</>
+        {current ? <><span>{options === undefined ? "Loading…" : name}</span>{!ctx.readOnly && <button type="button" className="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}</>
           : <span className="muted">Nothing chosen</span>}
       </div>
       {!ctx.readOnly && (
@@ -412,6 +470,57 @@ function RefPicker({ id, kind, schemaKey, value, onChange, ctx }: {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function RefThumb({ hit, size = 48 }: { hit?: SearchHit; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  if (!hit?.thumb || broken) return <span className="fref-thumb file" style={{ width: size, height: size }} aria-hidden>{/\.pdf/i.test(hit?.thumb ?? hit?.path ?? "") ? "PDF" : "File"}</span>;
+  return <img className="fref-thumb" src={hit.thumb} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} />;
+}
+
+/** Every image to pick from, filtered by name, alt text or folder as you type, with Upload for a new one. */
+function MediaGrid({ options, current, ctx, schemaKey, onPick, onUploaded }: {
+  options: SearchHit[]; current?: string; ctx: Ctx; schemaKey?: string; onPick: (h: SearchHit) => void; onUploaded: (h: SearchHit) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = options.filter((o) => { const hay = `${o.title ?? ""} ${o.path} ${o.note ?? ""}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+  const upload = async () => {
+    if (!file || !ctx.upload) return;
+    setBusy(true); setErr("");
+    try { onUploaded(await ctx.upload(file, { site: ctx.site, schema: schemaKey, alt: alt.trim() || undefined })); }
+    catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="fmedia">
+      <input type="search" value={filter} autoFocus placeholder={`Filter ${options.length} image${options.length === 1 ? "" : "s"} by name or folder`} aria-label="Filter images"
+        onChange={(e) => setFilter(e.target.value)} />
+      <div className="fmedia-grid" role="listbox" aria-label="Images">
+        {shown.slice(0, 120).map((o) => (
+          <button key={o.itemId} type="button" role="option" aria-selected={o.itemId === current} className={o.itemId === current ? "on" : ""}
+            title={`${o.title || o.path}${o.note ? ` · ${o.note}` : ""}`} onClick={() => onPick(o)}>
+            <RefThumb hit={o} size={88} /><span>{o.title || o.path}</span>
+          </button>
+        ))}
+        {shown.length === 0 && <p className="muted small">{options.length ? "No image matches that." : "No images yet."}</p>}
+      </div>
+      {shown.length > 120 && <p className="meta">Showing 120 of {shown.length}. Type to narrow it down.</p>}
+      {ctx.upload && (
+        <div className="fmedia-up">
+          <input type="file" aria-label="Upload a new image" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf"
+            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} />
+          <input type="text" aria-label="Alt text" placeholder="Alt text: what the image shows" value={alt} onChange={(e) => setAlt(e.target.value)} />
+          <button type="button" className="btn ghost sm" disabled={!file || busy} onClick={() => void upload()}>{busy ? "Uploading…" : "Upload and use"}</button>
+        </div>
+      )}
+      {err && <div className="ferr">{err}</div>}
     </div>
   );
 }

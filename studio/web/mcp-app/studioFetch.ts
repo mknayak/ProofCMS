@@ -57,7 +57,7 @@ export const ACTIONS: Record<string, (b: any, site: string) => [string, Record<s
   move_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "move", block_id: String(b.blockId ?? ""), position: num(b.position) }],
   remove_block: (b, site) => ["edit_blocks", { item: b.item, site, action: "remove", block_id: String(b.blockId ?? "") }],
   set_details: (b, site) => ["set_seo", { item: b.item, site, title: str(b.title), description: str(b.description) }],
-  move_page: (b, site) => ["move_page", { item: b.item, site, new_url: String(b.url ?? "") }],
+  move_page: (b, site) => ["move_page", typeof b.folder === "string" ? { item: b.item, site, folder: b.folder } : { item: b.item, site, new_url: String(b.url ?? "") }],
   set_brief: (b, site) => ["set_brief", { item: b.item, site, brief: b.brief && typeof b.brief === "object" ? b.brief : {} }],
 };
 
