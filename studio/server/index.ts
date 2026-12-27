@@ -575,6 +575,17 @@ app.get("/api/proof/print", need, wrap(async (req, res) => {
   res.type("html").send(proofPrintHtml(view, people));
 }));
 
+/** Content types: every schema on the site (page, content, component, media), for the Content types screen and New item. */
+app.get("/api/schemas", need, wrap(async (req, res) => {
+  const kind = ["page", "content", "component", "media"].includes(String(req.query.kind)) ? String(req.query.kind) : undefined;
+  res.json(await once(S(res), "list_schemas", { site: String(req.query.site ?? ""), kind }));
+}));
+
+/** Open requests from authors for a new field or type (developers resolve them on Content types). */
+app.get("/api/schema-requests", need, wrap(async (req, res) => {
+  res.json(await once(S(res), "schema_requests", { site: String(req.query.site ?? ""), include_closed: req.query.closed === "1" }));
+}));
+
 /** The page types an author can create (page schemas). */
 app.get("/api/page-types", need, wrap(async (req, res) => {
   res.json(await once(S(res), "list_schemas", { site: String(req.query.site ?? ""), kind: "page" }));
@@ -749,6 +760,14 @@ const ACTIONS: Record<string, (b: any, site: string) => [string, Record<string, 
   set_details: (b, site) => ["set_seo", { item: b.item, site, title: str(b.title), description: str(b.description) }],
   move_page: (b, site) => ["move_page", { item: b.item, site, new_url: String(b.url ?? "") }],
   set_brief: (b, site) => ["set_brief", { item: b.item, site, brief: b.brief && typeof b.brief === "object" ? b.brief : {} }],
+  // The navigator and Shared content: a folder for pages, a new shared item (a draft, like a new page).
+  create_section: (b, site) => ["create_section", { site, parent: String(b.parent ?? "/web"), slug: String(b.slug ?? ""), name: String(b.name ?? "") }],
+  create_item: (b, site) => ["create_item", { site, schema: String(b.schema ?? ""), name: String(b.name ?? ""), fields: b.fields && typeof b.fields === "object" ? b.fields : {} }],
+  // Content types: an author asks for a field; a developer saves a draft (with its impact), makes it live, or closes a request.
+  request_schema: (b, site) => ["request_schema", { site, summary: String(b.summary ?? ""), detail: str(b.detail) }],
+  save_schema_draft: (b, site) => ["save_schema_draft", { site, key: String(b.key ?? ""), name: String(b.name ?? ""), kind: String(b.kind ?? ""), json: b.json && typeof b.json === "object" ? b.json : {} }],
+  promote_schema: (b, site) => ["promote_schema", { site, key: String(b.key ?? ""), accept_breaking: b.acceptBreaking === true }],
+  resolve_schema_request: (b, site) => ["schema_requests", { site, request_id: String(b.request ?? ""), resolution: str(b.resolution), declined: b.declined === true }],
 };
 function num(v: unknown): number | undefined { return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined; }
 function str(v: unknown): string | undefined { return typeof v === "string" ? v : undefined; }

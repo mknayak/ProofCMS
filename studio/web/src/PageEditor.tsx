@@ -442,3 +442,138 @@ export function NewPageDialog({ site, parent: startParent = "/", inline = false,
   );
   return inline ? form : <div className="modal" onClick={onClose}>{form}</div>;
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// New folder: a section pages can live under (create_section), at the top level or under a page or folder.
+// ------------------------------------------------------------------------------------------------------------------
+
+export function NewFolderDialog({ site, parent: startParent = "/", onCreated, onClose }: {
+  site: string; parent?: string; onCreated: (url: string) => void; onClose: () => void;
+}) {
+  const [sections, setSections] = useState<Array<{ url: string; name: string }>>([]);
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState(startParent);
+  const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [status, setStatus] = useState<Status>({});
+  useEffect(() => {
+    api<ContentList>(`/api/content?site=${encodeURIComponent(site)}&take=1`)
+      .then((c) => setSections(c.sections.filter((x) => x.url && x.url !== "/").map((x) => ({ url: x.url, name: x.name }))), () => setSections([]));
+  }, [site]);
+  const finalSlug = slugify(slugEdited ? slug : name);
+  const url = addressFor(parent, finalSlug);
+  const canCreate = !!name.trim() && !!finalSlug && !status.busy;
+
+  const onCreate = async () => {
+    setStatus({ busy: true });
+    const r = await act(site, "create_section", { parent: parent === "/" ? "/web" : parent, slug: finalSlug, name: name.trim() });
+    if (!r.ok) { setStatus(failed(r)); return; }
+    onCreated(url);
+  };
+
+  return (
+    <div className="modal" onClick={onClose}>
+      <form className="card" role="dialog" aria-label="New folder" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (canCreate) void onCreate(); }}>
+        <h2>New folder</h2>
+        <p className="note">A folder groups pages under one address, like /guides. It has no page of its own until you add one.</p>
+        <label>Name
+          <input value={name} onChange={(e) => { setName(e.target.value); setStatus({}); }} required autoFocus />
+        </label>
+        <label>Lives under
+          <select value={parent} onChange={(e) => { setParent(e.target.value); setStatus({}); }}>
+            <option value="/">The top level (/)</option>
+            {startParent !== "/" && !sections.some((s) => s.url === startParent) && <option value={startParent}>{startParent}</option>}
+            {sections.map((s) => <option key={s.url} value={s.url}>{s.name} ({s.url})</option>)}
+          </select>
+        </label>
+        <label>Address
+          <input value={slugEdited ? slug : finalSlug} onChange={(e) => { setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-")); setSlugEdited(true); setStatus({}); }} required />
+          <span className="phint">The folder will be at {url}</span>
+        </label>
+        {status.err && <p className="error small" role="alert">{status.err}{status.stepUp && <> <a href={status.stepUp} target="_blank" rel="noreferrer">Confirm it's you</a>, then try again.</>}</p>}
+        <div className="actions">
+          <button className="btn pri" disabled={!canCreate}>{status.busy ? "Creating…" : "Create folder"}</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// New shared item: pick a content type, name it, fill its fields, then create_item makes a draft under /data/{type}/.
+// ------------------------------------------------------------------------------------------------------------------
+
+type SchemaRow = { key: string; name: string; kind: string; status: string };
+
+export function NewItemDialog({ site, onCreated, onClose }: { site: string; onCreated: (id: string, name: string) => void; onClose: () => void }) {
+  const [types, setTypes] = useState<SchemaRow[] | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [type, setType] = useState<SchemaRow | null>(null);
+  const [schema, setSchema] = useState<JObj | null>(null);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState<JObj>({});
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const [status, setStatus] = useState<Status>({});
+
+  useEffect(() => {
+    api<SchemaRow[]>(`/api/schemas?site=${encodeURIComponent(site)}`).then(
+      (all) => setTypes(all.filter((t) => (t.kind === "content" || t.kind === "component") && t.status !== "deprecated").sort((a, b) => a.name.localeCompare(b.name))),
+      (e) => setLoadErr((e as Error).message));
+  }, [site]);
+  useEffect(() => {
+    if (!type) return;
+    setSchema(null); setValue({}); setProblems([]); setStatus({});
+    loadSchema(site, type.key).then((s) => setSchema(s.json ?? {}), (e) => setStatus({ err: `Couldn't load the ${type.name} form: ${(e as Error).message}` }));
+  }, [site, type]);
+
+  const onCreate = async () => {
+    if (!type || !schema) return;
+    if (!name.trim()) { setStatus({ err: "Give it a name, so you can find it later." }); return; }
+    const fields = (prune(schema, value) as JObj) ?? {};
+    const found = validate(schema, fields);
+    setProblems(found);
+    if (found.length) { setStatus({ err: `Fix ${found.length === 1 ? "the field" : `${found.length} fields`} marked below first.` }); return; }
+    setStatus({ busy: true });
+    const r = await act(site, "create_item", { schema: type.key, name: name.trim(), fields });
+    if (!r.ok) { setProblems(r.problems ?? []); setStatus(failed(r)); return; }
+    const id = r.result?.data?.item?.id ?? r.result?.data?.id;
+    if (!id) { setStatus({ err: "The item was created, but Studio couldn't open it. Find it under Shared content." }); return; }
+    onCreated(id, name.trim());
+  };
+
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="card wide" role="dialog" aria-label="New shared item" onClick={(e) => e.stopPropagation()}>
+        <h2>{type ? `New ${type.name}` : "New shared item"}</h2>
+        <div className="scrolly">
+          {loadErr && <p className="error">Couldn't load the content types: {loadErr}</p>}
+          {!type && !types && !loadErr && <p className="muted small">Loading content types…</p>}
+          {!type && types && types.length === 0 && <p className="note">This site has no shared content types yet. A Developer adds them on Content types.</p>}
+          {!type && types && types.length > 0 && (
+            <>
+              <p className="note">Shared content is written once and used on many pages, like an author, a series or a call to action.</p>
+              <div className="cards">
+                {types.map((t) => <button key={t.key} className="card-btn" onClick={() => setType(t)}><b>{t.name}</b><span className="small muted">{t.kind === "component" ? "Block" : "Content"} · {t.key}</span></button>)}
+              </div>
+            </>
+          )}
+          {type && (
+            <label className="pfield">Name
+              <input value={name} onChange={(e) => { setName(e.target.value); setStatus({}); }} autoFocus placeholder={`e.g. the ${type.name.toLowerCase()}'s title`} />
+              <span className="phint">How it's listed in Shared content and in pickers.</span>
+            </label>
+          )}
+          {type && !schema && !status.err && <p className="muted small">Loading the {type.name} form…</p>}
+          {type && schema && <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} />}
+        </div>
+        <div className="actions">
+          {type && <button className="btn pri" disabled={!schema || status.busy} onClick={() => void onCreate()}>{status.busy ? "Creating…" : "Create draft"}</button>}
+          {type && <button className="btn ghost" onClick={() => setType(null)}>Pick another type</button>}
+          <button className="btn ghost" onClick={onClose}>Cancel</button>
+          {status.err && <span className="error small" role="alert">{status.err}{status.stepUp && <> <a href={status.stepUp} target="_blank" rel="noreferrer">Confirm it's you</a>, then try again.</>}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
