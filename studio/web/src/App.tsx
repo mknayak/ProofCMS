@@ -14,13 +14,14 @@ import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { blockPreview } from "./schema-form/richText";
 import { AssistContext } from "./schema-form/assist";
 import { aiAssist } from "./AiAssist";
-import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
+import { NewFolderDialog, NewItemDialog, NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, mergedTab, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, editsTypes, GROUP_LABELS, isAuditorOnly, menuArea, menuItems, PHONE_MAX, showsTrust, typesFor, readsProof, TAB_LABELS, mergedTab, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { editionOf } from "./editions";
 import { JobsScreen } from "./JobsScreen";
 import { ImportScreen } from "./ImportScreen";
+import { ContentTypes } from "./ContentTypes";
 import { HealthScreen } from "./HealthScreen";
 import { ProofRecords, ProofTab } from "./Proof";
 import { AuditLogView, Trust } from "./Trust";
@@ -90,7 +91,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const siteUntil = sites.find((s) => s.site === site)?.until ?? null;
   const edition = editionOf(sites, site);
   const [area, setArea] = useState<Area>(() => (isAuditorOnly(roles) ? "proof" : "home"));
-  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" || area === "health" || area === "copilot" || area === "import" ? area : "author";
+  const mode = area === "reviews" ? "approver" : area === "admin" ? "admin" : area === "proof" || area === "trust" || area === "audit" || area === "change" || area === "media" || area === "forms" || area === "jobs" || area === "health" || area === "copilot" || area === "import" || area === "types" ? area : "author";
   const [proofOpen, setProofOpen] = useState<string | null>(null);
   const [reviewPick, setReviewPick] = useState<string | null>(null);
   const [setPick, setSetPick] = useState<string | null>(null);
@@ -112,6 +113,9 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   // Everyone lands on Home (My work and All content); opening a page shows it in the workspace.
   const home = area === "home";
   const [showNew, setShowNew] = useState(false);
+  const [newParent, setNewParent] = useState("/"); // where New page starts: the page or folder it was asked from
+  const [newFolder, setNewFolder] = useState<string | null>(null); // New folder's parent address, while its dialog is open
+  const [newItem, setNewItem] = useState(false);
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [work, setWork] = useState<any>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -143,8 +147,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   useEffect(() => {
     if (auditorOnly) { if (!["proof", "trust", "audit"].includes(area)) setArea("proof"); return; }
     if ((area === "reviews" && !canApprove) || ((area === "admin" || area === "audit") && !isSiteAdmin) || (area === "proof" && !canReadProof)
-      || (area === "trust" && !canApprove) || (area === "change" && !canCreate) || (area === "import" && !canImport) || ((area === "jobs" || area === "health") && !canCreate && !canApprove)) setArea("home");
-  }, [canApprove, isSiteAdmin, canReadProof, canCreate, canImport, auditorOnly, area]);
+      || (area === "trust" && !canApprove) || (area === "change" && !canCreate) || (area === "import" && !canImport) || (area === "types" && !typesFor(roles)) || ((area === "jobs" || area === "health") && !canCreate && !canApprove)) setArea("home");
+  }, [canApprove, isSiteAdmin, canReadProof, canCreate, canImport, auditorOnly, area, roles]);
   useEffect(() => { if (!notice || notice.stepUp) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
 
   const refreshWork = useCallback(() => {
@@ -343,13 +347,15 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           {sites.map((s) => <option key={s.site} value={s.site}>{s.name}</option>)}
         </select>
         <span className="sp" />
+        {/* CoPilot is a chat about the whole site, so it's a button here rather than a place in the menu. */}
+        {site && aiReady && !auditorOnly && <button className={`btn ghost copilot-btn ${area === "copilot" ? "on" : ""}`} aria-pressed={area === "copilot"} onClick={() => goArea("copilot")}>✦ CoPilot</button>}
         <button className="btn ghost hide-sm" onClick={() => setShowSettings(true)}>Settings</button>
         <button className="av" title={`${me.user.email} · Settings`} aria-label="Account and settings" onClick={() => setShowSettings(true)}>{(me.user.name || me.user.email || "?").slice(0, 1).toUpperCase()}</button>
         <button className="btn ghost hide-sm" onClick={onSignOut}>Sign out</button>
       </header>
 
       <div className="shell">
-      {site && !narrow && <SideMenu compact={!menuShown} area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} work={work}
+      {site && !narrow && <SideMenu compact={!menuShown} area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} types={typesFor(roles)} work={work}
         onArea={goArea} />}
       <div className="area">
       {!site ? (
@@ -360,14 +366,14 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           onSpotChecks={() => setArea("reviews")} />
       ) : mode === "author" && home ? (
         <ContentHome site={site} work={work} tick={treeTick} aiReady={aiReady} search={homeSearch} onOpen={(id, name) => open(id, { label: name })}
-          onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => setShowNew(true) : undefined}
+          onChat={() => { setArea("pages"); setPane("chat"); }} onNew={canCreate ? () => { setNewParent("/"); setShowNew(true); } : undefined}
           top={homeKind === "admin"
             ? <AdminOverview site={site} siteName={sites.find((s) => s.site === site)?.name ?? site} waiting={work?.queue?.length ?? 0}
                 onReviews={() => setArea("reviews")} onProof={() => setArea("proof")} onAudit={() => setArea("audit")} onTrust={() => setArea("trust")}
                 onRules={() => { setAdminStart("rules"); setArea("admin"); }} onAgents={() => { setAdminStart("agents"); setArea("admin"); }} />
             : <AuthorHero name={firstName(me.user.name, me.user.email)} aiReady={aiReady}
                 onAsk={(text) => { setArea("pages"); setPane("chat"); void send(text); }} onSearch={(q) => setHomeSearch({ q, n: Date.now() })}
-                onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => setShowNew(true) : undefined}
+                onBrowse={() => { setArea("pages"); setPane("nav"); }} onNew={canCreate ? () => { setNewParent("/"); setShowNew(true); } : undefined}
                 onChangeEverywhere={canCreate ? () => setArea("change") : undefined} />}
           extra={canReadProof && since ? <AgentDone site={site} since={since} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} /> : null} />
       ) : mode === "author" ? (
@@ -381,7 +387,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </nav>
           <div className={`panes ${navCollapsed ? "nav-collapsed" : ""} ${aiReady ? "" : "no-ai"}`}>
             <Navigator site={site} view={area === "shared" ? "content" : "pages"} tick={treeTick} openItem={openItem} openPath={detail?.item.path ?? null} visible={pane === "nav"}
-              collapsed={navCollapsed} onCollapse={setNavCollapsed} onOpen={(id, name) => open(id, { label: name })} />
+              collapsed={navCollapsed} onCollapse={setNavCollapsed} onOpen={(id, name) => open(id, { label: name })}
+              onNew={canCreate ? { page: (parent) => { setNewParent(parent); setShowNew(true); }, folder: (parent) => setNewFolder(parent), item: () => setNewItem(true) } : undefined} />
             {aiReady && <section className={`pane chat-pane ${pane === "chat" ? "show" : ""}`}>
               <div className="ph">
                 <div className="grow"><h2>Chat</h2><div className="meta">{chatAbout ? `About ${chatAbout} · opening another page starts a new chat` : "General · it follows the first page it opens"}</div></div>
@@ -405,11 +412,20 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               onAsk={aiReady ? (text) => { setPane("chat"); void send(text); } : undefined} onSettled={afterChange} onChanged={afterChange} onOpen={(id) => open(id)} />
           </div>
         </>
-      ) : mode === "proof" ? (
-        <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove} canIds={isSiteAdmin} openRecord={proofOpen}
-          onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
-      ) : mode === "trust" ? (
-        <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />
+      ) : mode === "proof" || mode === "trust" ? (
+        <>
+          {/* Trust is a tab of Proof: the records, and how far the site's AI review can be trusted. */}
+          {showsTrust(roles, edition === "lite") && (
+            <nav className="area-tabs" aria-label="Proof">
+              <button className={mode === "proof" ? "on" : ""} aria-current={mode === "proof" ? "page" : undefined} onClick={() => setArea("proof")}>Proof records</button>
+              <button className={mode === "trust" ? "on" : ""} aria-current={mode === "trust" ? "page" : undefined} onClick={() => setArea("trust")}>Trust</button>
+            </nav>
+          )}
+          {mode === "proof"
+            ? <ProofRecords site={site} auditor={auditorOnly} until={siteUntil} canSpotCheck={canApprove} canIds={isSiteAdmin} openRecord={proofOpen}
+                onOpenPage={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }} />
+            : <Trust site={site} auditor={auditorOnly} until={siteUntil} onOpenRecord={(r) => { setProofOpen(r); setArea("proof"); }} />}
+        </>
       ) : mode === "media" ? (
         <MediaScreen site={site} onOpen={(id, name) => { open(id, { label: name }); setPane("canvas"); }} />
       ) : mode === "forms" ? (
@@ -423,6 +439,8 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       ) : mode === "jobs" ? (
         <JobsScreen site={site} meId={me.user.id} roles={roles} openId={jobOpen} onOpen={(id, name) => { setArea("pages"); open(id, { label: name }); setPane("canvas"); }}
           onChanged={() => afterChange()} />
+      ) : mode === "types" ? (
+        <ContentTypes site={site} canEdit={editsTypes(roles)} />
       ) : mode === "import" ? (
         <ImportScreen site={site} lite={edition === "lite"} onChanged={() => afterChange()} />
       ) : mode === "change" ? (
@@ -447,7 +465,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
               <span className="brand">ProofCMS <b>Studio</b></span>
               <span className="who"><b>{me.user.name || me.user.email}</b><span className="muted small">{roles.join(", ")} · {sites.find((s) => s.site === site)?.name ?? site}</span></span>
             </div>
-            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} work={work} onArea={goArea} />
+            <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} types={typesFor(roles)} work={work} onArea={goArea} />
             <div className="drawer-foot">
               <button className="btn ghost" onClick={() => { setDrawer(false); setShowSettings(true); }}>Settings</button>
               <button className="btn ghost" onClick={onSignOut}>Sign out</button>
@@ -462,8 +480,12 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           <button className="x" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
         </div>
       )}
-      {showNew && <NewPageDialog site={site} onClose={() => setShowNew(false)}
+      {showNew && <NewPageDialog site={site} parent={newParent} onClose={() => setShowNew(false)}
         onCreated={(id, title) => { setShowNew(false); afterChange(); open(id, { label: title }); setPane("canvas"); }} />}
+      {newFolder !== null && <NewFolderDialog site={site} parent={newFolder} onClose={() => setNewFolder(null)}
+        onCreated={(url) => { setNewFolder(null); setNotice({ text: `Created the folder ${url}. Add pages to it with + on its row.`, tone: "ok" }); afterChange(); }} />}
+      {newItem && <NewItemDialog site={site} onClose={() => setNewItem(false)}
+        onCreated={(id, name) => { setNewItem(false); afterChange(); setArea("shared"); open(id, { label: name }); setPane("canvas"); }} />}
       {showSettings && <Settings site={site} email={me.user.email} onSignOut={onSignOut} onClose={() => setShowSettings(false)} />}
       {placeholderPrompt && (
         <PlaceholderForm prompt={placeholderPrompt} onCancel={() => setPlaceholderPrompt(null)}
@@ -479,22 +501,26 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 // ------------------------------------------------------------------------------------------------------------------
 
 /** compact folds the menu to a rail of icons (the menu button switches it; Studio remembers), leaving the room to the page. */
-function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, work, onArea, compact }: {
-  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; jobs: boolean; copilot: boolean; imports: boolean; work: any; onArea: (a: Area) => void;
+function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, types, work, onArea, compact }: {
+  area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; jobs: boolean; copilot: boolean; imports: boolean; types: boolean; work: any; onArea: (a: Area) => void;
   compact?: boolean;
 }) {
   const w = work?.work;
-  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, mine: workCount(w), queue: work?.queue?.length ?? 0 });
-  const shown: Area = area === "change" ? "home" : area; // "Change something everywhere" opens from Home
+  const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, types, mine: workCount(w), queue: work?.queue?.length ?? 0 });
+  const shown = menuArea(area);
   return (
     <nav className={`side ${compact ? "compact" : ""}`} aria-label="Studio">
-      {items.map((m) => (
-        <button key={m.area} className={shown === m.area ? "on" : ""} aria-current={shown === m.area ? "page" : undefined} onClick={() => onArea(m.area)}
-          title={compact ? (m.count ? `${m.label} (${m.count})` : m.label) : undefined} aria-label={compact ? m.label : undefined}>
-          <MenuIcon area={m.area} />
-          <span className="grow side-label">{m.label}</span>
-          {m.count ? <em className="cnt">{m.count}</em> : null}
-        </button>
+      {items.map((m, i) => (
+        <Fragment key={m.area}>
+          {/* A group's name over its first item; folded to icons, a thin line instead. */}
+          {(i === 0 || items[i - 1].group !== m.group) && (compact ? (i > 0 && <hr className="side-sep" />) : <div className="side-group">{GROUP_LABELS[m.group]}</div>)}
+          <button className={shown === m.area ? "on" : ""} aria-current={shown === m.area ? "page" : undefined} onClick={() => onArea(m.area)}
+            title={compact ? (m.count ? `${m.label} (${m.count})` : m.label) : undefined} aria-label={compact ? m.label : undefined}>
+            <MenuIcon area={m.area} />
+            <span className="grow side-label">{m.label}</span>
+            {m.count ? <em className="cnt">{m.count}</em> : null}
+          </button>
+        </Fragment>
       ))}
     </nav>
   );
@@ -516,6 +542,7 @@ const MENU_ICONS: Record<Area, string> = {
   admin: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2",
   change: "M4 7h13l-3-3M20 17H7l3 3",
   import: "M12 3v12M7 10l5 5 5-5M4 19h16",
+  types: "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 16h7M16.5 13v6",
 };
 
 function MenuIcon({ area }: { area: Area }) {
@@ -529,9 +556,12 @@ function MenuIcon({ area }: { area: Area }) {
 
 type NavView = "pages" | "content";
 
-function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, onCollapse, onOpen }: {
+/** What the navigator can create: a page under an address, a folder under an address, a shared item. */
+type NavNew = { page: (parent: string) => void; folder: (parent: string) => void; item: () => void };
+
+function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, onCollapse, onOpen, onNew }: {
   site: string; view: NavView; tick: number; openItem: string | null; openPath: string | null; visible: boolean;
-  collapsed: boolean; onCollapse: (c: boolean) => void; onOpen: (id: string, name: string) => void;
+  collapsed: boolean; onCollapse: (c: boolean) => void; onOpen: (id: string, name: string) => void; onNew?: NavNew;
 }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<any[] | null>(null);
@@ -563,6 +593,11 @@ function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, o
     <section className={`pane nav-pane ${visible ? "show" : ""}`}>
       <div className="nav-head">
         <h2 className="grow nav-title">{view === "content" ? "Shared content" : "Pages"}</h2>
+        {onNew && view === "pages" && <>
+          <button className="btn ghost sm" title="New page at the top level" onClick={() => onNew.page("/")}>+ Page</button>
+          <button className="btn ghost sm" title="New folder at the top level" onClick={() => onNew.folder("/")}>+ Folder</button>
+        </>}
+        {onNew && view === "content" && <button className="btn ghost sm" title="New shared item" onClick={onNew.item}>+ Item</button>}
         <button className="icon-btn hide-sm" aria-label="Hide navigator" title="Hide navigator" onClick={() => onCollapse(true)}>«</button>
       </div>
       <div className="search">
@@ -581,7 +616,7 @@ function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, o
         ) : (
           <>
             {rootError && <p className="note error">{rootError}</p>}
-            {view === "pages" && roots.web && <Branch site={site} node={roots.web} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
+            {view === "pages" && roots.web && <Branch site={site} node={roots.web} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} onNew={onNew} />}
             {view === "content" && roots.data && <Branch site={site} node={roots.data} depth={-1} openItem={openItem} openPath={openPath} onOpen={onOpen} />}
             {view === "pages" && roots.web?.childCount === 0 && <p className="note">No pages yet.</p>}
             {view === "content" && roots.data?.childCount === 0 && <p className="note">No shared content yet.</p>}
@@ -597,8 +632,8 @@ function Navigator({ site, view, tick, openItem, openPath, visible, collapsed, o
 }
 
 /** The tree. depth -1 is the invisible root; nodes open by default down to the item that's open in the canvas. */
-function Branch({ site, node, depth, openItem, openPath, onOpen }: {
-  site: string; node: TreeNode; depth: number; openItem: string | null; openPath: string | null; onOpen: (id: string, name: string) => void;
+function Branch({ site, node, depth, openItem, openPath, onOpen, onNew }: {
+  site: string; node: TreeNode; depth: number; openItem: string | null; openPath: string | null; onOpen: (id: string, name: string) => void; onNew?: NavNew;
 }) {
   const [kids, setKids] = useState<TreeNode[] | null>(node.children ?? null);
   const onPath = !!openPath && openPath.startsWith(node.item.path + "/");
@@ -613,7 +648,7 @@ function Branch({ site, node, depth, openItem, openPath, onOpen }: {
   }, [expanded, kids, node, site]);
 
   const children = expanded && kids ? kids.filter((k) => !k.item.archived).map((k) => (
-    <Branch key={k.item.id} site={site} node={k} depth={depth + 1} openItem={openItem} openPath={openPath} onOpen={onOpen} />
+    <Branch key={k.item.id} site={site} node={k} depth={depth + 1} openItem={openItem} openPath={openPath} onOpen={onOpen} onNew={onNew} />
   )) : null;
   if (depth < 0) return <>{children}</>;
 
@@ -624,17 +659,20 @@ function Branch({ site, node, depth, openItem, openPath, onOpen }: {
         state={isFolder ? undefined : node.item.latestState} live={!!node.item.liveVersionId} folder={isFolder}
         count={isFolder ? node.childCount : undefined}
         caret={node.childCount > 0 ? (expanded ? "open" : "closed") : undefined} onCaret={() => setExpanded(!expanded)}
-        on={openItem === node.item.id} onClick={() => (isFolder ? setExpanded(!expanded) : onOpen(node.item.id, node.item.name))} />
+        on={openItem === node.item.id} onClick={() => (isFolder ? setExpanded(!expanded) : onOpen(node.item.id, node.item.name))}
+        add={onNew && node.item.url ? { label: `Add under ${node.item.name}`, page: () => onNew.page(node.item.url!), folder: () => onNew.folder(node.item.url!) } : undefined} />
       {children}
     </>
   );
 }
 
 /** One line: caret, status dot, name. The URL and status are in the tooltip; the canvas header shows them in full. */
-function Row({ name, sub, state, live, stateClass, note, title, folder, count, depth = 0, caret, onCaret, on, onClick }: {
+function Row({ name, sub, state, live, stateClass, note, title, folder, count, depth = 0, caret, onCaret, on, onClick, add }: {
   name: string; sub?: string | null; state?: string | null; live?: boolean; stateClass?: string; note?: string; title?: string;
   folder?: boolean; count?: number; depth?: number; caret?: "open" | "closed"; onCaret?: () => void; on: boolean; onClick: () => void;
+  add?: { label: string; page: () => void; folder: () => void };
 }) {
+  const [adding, setAdding] = useState(false);
   const st = stateClass ? { cls: stateClass, text: "" } : state !== undefined ? statusOf(state, live) : null;
   const tip = [name, sub, st?.text, note, title].filter(Boolean).join(" · ");
   return (
@@ -650,6 +688,17 @@ function Row({ name, sub, state, live, stateClass, note, title, folder, count, d
         {note && <span className="nt">{note}</span>}
         {count !== undefined && <span className="nt">{count}</span>}
       </button>
+      {add && (
+        <span className={`tadd ${adding ? "open" : ""}`} onMouseLeave={() => setAdding(false)}>
+          <button className="tadd-btn" aria-label={add.label} title={add.label} aria-expanded={adding} onClick={() => setAdding(!adding)}>+</button>
+          {adding && (
+            <span className="tadd-menu" role="menu">
+              <button role="menuitem" onClick={() => { setAdding(false); add.page(); }}>New page here</button>
+              <button role="menuitem" onClick={() => { setAdding(false); add.folder(); }}>New folder here</button>
+            </span>
+          )}
+        </span>
+      )}
     </div>
   );
 }
