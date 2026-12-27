@@ -3,12 +3,16 @@
 Each folder here is a first-party content package. ProofCMS embeds them at build time, and `manage_packages` installs them on a
 site by name. A package is data only (JSON, Liquid and Markdown), never code.
 
+These are general starting points that any site can use. A package made for one site (its own look, prompts or fields) doesn't
+belong here: it lives with that site, and a developer installs it by sending its files to `manage_packages`. A site that
+installed such a package when it was still built in keeps it, and moves to the site's own copy by upgrading with that copy's
+files at a higher version.
+
 | Package | Version | What it adds |
 | --- | --- | --- |
 | [starter](starter/) | 1.1.0 | Image, Link, Hero, RichText, Carousel, Source, Testimonial, Form, PostList and LandingPage. The demo site installs it at bootstrap. |
 | [blog](blog/) | 1.0.0 | BlogPost, BlogIndex, Series, Author and the body blocks CodeBlock, Table, Callout, Takeaways, Figure and Diagram, with a theme layer and three prompts. Needs starter. |
 | [learning](learning/) | 1.0.0 | Quiz pages, a prompt to write a quiz for a post, and a theme layer on the blog theme that links each post to its quiz. ProofCMS checks a reader's answers (`POST /quiz/{site}/{item}`), so the page never carries them. Needs blog. |
-| [techwayfit](techwayfit/) | 2.0.0 | TechWayFit's lesson and post-field prompts, and a theme layer on the learning theme that shows reading time. Needs learning. |
 
 ## Format
 
