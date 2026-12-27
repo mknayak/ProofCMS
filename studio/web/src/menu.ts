@@ -1,32 +1,58 @@
 /** The left menu. Pages and Shared content are the same workspace on two trees (/web and /data). */
-export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "health" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot" | "import";
+export type Area = "home" | "pages" | "shared" | "media" | "forms" | "jobs" | "health" | "reviews" | "proof" | "trust" | "audit" | "admin" | "change" | "copilot" | "import" | "types";
 
-export type MenuItem = { area: Area; label: string; count?: number };
+/** The menu's groups, in order: what waits on you, the content itself, whether it's right, and how the site is set up. */
+export type MenuGroup = "work" | "content" | "quality" | "setup";
+export const GROUP_LABELS: Record<MenuGroup, string> = { work: "Work", content: "Content", quality: "Quality", setup: "Site setup" };
+
+export type MenuItem = { area: Area; label: string; group: MenuGroup; count?: number };
 
 /**
- * What the left menu shows: everyone who works on content gets Home, Pages and Shared content; Reviews needs an approver, Admin a
- * site Admin, and Proof anyone who may read proof records. An Auditor who does nothing else sees only what they may read.
+ * What the left menu shows, in four groups. Everyone who works on content gets Home, Pages, Shared content, Media and Forms;
+ * Reviews needs an approver, Admin and the Audit log a site Admin, Proof anyone who may read proof records (Trust is a tab inside
+ * it), and Content types anyone who writes or sets up the site. CoPilot is a button in the header, not a place. An Auditor who does
+ * nothing else sees only what they may read.
  */
-export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean; imports?: boolean }): MenuItem[] {
-  if (opts.auditorOnly) return [{ area: "proof", label: "Proof" }, { area: "trust", label: "Trust" }, { area: "audit", label: "Audit log" }];
-  // Lite publishes on submit, so Reviews shows only while something from before a switch still waits, and Trust not at all.
+export function menuItems(opts: { canApprove: boolean; isSiteAdmin: boolean; mine: number; queue: number; canReadProof?: boolean; auditorOnly?: boolean; lite?: boolean; jobs?: boolean; copilot?: boolean; imports?: boolean; types?: boolean }): MenuItem[] {
+  if (opts.auditorOnly) return [{ area: "proof", label: "Proof", group: "quality" }, { area: "audit", label: "Audit log", group: "quality" }];
+  // Lite publishes on submit, so Reviews shows only while something from before a switch still waits.
   const reviews = opts.canApprove && (!opts.lite || opts.queue > 0);
   return [
-    { area: "home", label: "Home", count: opts.mine || undefined },
-    // CoPilot needs the AI: a site-wide chat grounded in the site's own pages.
-    ...(opts.copilot ? [{ area: "copilot" as Area, label: "CoPilot" }] : []),
-    { area: "pages", label: "Pages" },
-    { area: "shared", label: "Shared content" },
-    { area: "media", label: "Media" },
-    { area: "forms", label: "Forms" },
-    ...(opts.jobs ? [{ area: "health" as Area, label: "Content health" }, { area: "jobs" as Area, label: "AI Jobs" }] : []),
-    ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", count: opts.queue || undefined }] : []),
-    ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof" }] : []),
-    ...(opts.canApprove && !opts.lite ? [{ area: "trust" as Area, label: "Trust" }] : []),
+    { area: "home", label: "Home", group: "work", count: opts.mine || undefined },
+    ...(reviews ? [{ area: "reviews" as Area, label: "Reviews", group: "work" as MenuGroup, count: opts.queue || undefined }] : []),
+    { area: "pages", label: "Pages", group: "content" },
+    { area: "shared", label: "Shared content", group: "content" },
+    { area: "media", label: "Media", group: "content" },
+    { area: "forms", label: "Forms", group: "content" },
+    ...(opts.jobs ? [{ area: "health" as Area, label: "Content health", group: "quality" as MenuGroup }, { area: "jobs" as Area, label: "AI Jobs", group: "quality" as MenuGroup }] : []),
+    ...(opts.canReadProof ? [{ area: "proof" as Area, label: "Proof", group: "quality" as MenuGroup }] : []),
+    ...(opts.isSiteAdmin ? [{ area: "audit" as Area, label: "Audit log", group: "quality" as MenuGroup }] : []),
+    // Content types: each type's fields. Authors ask for a field there; Developers add it and make it live.
+    ...(opts.types ? [{ area: "types" as Area, label: "Content types", group: "setup" as MenuGroup }] : []),
     // Import is set-up work: Developers who also write on the site bring another site's content in.
-    ...(opts.imports ? [{ area: "import" as Area, label: "Import" }] : []),
-    ...(opts.isSiteAdmin ? [{ area: "audit" as Area, label: "Audit log" }, { area: "admin" as Area, label: "Admin" }] : []),
+    ...(opts.imports ? [{ area: "import" as Area, label: "Import", group: "setup" as MenuGroup }] : []),
+    ...(opts.isSiteAdmin ? [{ area: "admin" as Area, label: "Admin", group: "setup" as MenuGroup }] : []),
   ];
+}
+
+/** The area the menu marks as open: Trust sits inside Proof, and "Change something everywhere" opens from Home. */
+export function menuArea(area: Area): Area {
+  return area === "trust" ? "proof" : area === "change" ? "home" : area;
+}
+
+/** Who sees Content types: anyone who writes or sets up the site (ProofCMS decides who may change a type). */
+export function typesFor(roles: string[]): boolean {
+  return roles.some((r) => r === "author" || r === "developer" || r === "admin");
+}
+
+/** Who may change a content type's fields (save_schema_draft and promote_schema need ManageSchemas; the server checks). */
+export function editsTypes(roles: string[]): boolean {
+  return roles.includes("developer") || roles.includes("admin");
+}
+
+/** Who sees Proof's Trust tab: Approvers on Proof, and Auditors. */
+export function showsTrust(roles: string[], lite: boolean): boolean {
+  return roles.includes("auditor") || ((roles.includes("approver") || roles.includes("admin")) && !lite);
 }
 
 /** Who gets the Import screen: the import_package tool is a Developer tool, and it writes drafts, so Author too (the server checks). */

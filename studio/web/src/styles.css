@@ -691,3 +691,45 @@ a { color: inherit; }
 /* A block clicked in the preview: its form opens and is marked; it scrolls clear of a pinned preview. */
 .eblock.picked { box-shadow: 0 0 0 2px var(--red); }
 @container (max-width: 820px) { .eblock.picked { scroll-margin-top: calc(42vh + 12px); } }
+
+/* The menu's groups: a small heading over each, or a thin line when the menu is folded to icons. */
+.side-group { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--mute); padding: 12px 10px 4px; }
+.side-group:first-child { padding-top: 2px; }
+.side-sep { width: 28px; border: 0; border-top: 1px solid var(--line); margin: 6px auto; }
+@media (max-width: 980px) { .side-group { display: none; } .side-sep { display: none; } }
+.copilot-btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* Tabs across the top of a screen (Proof records and Trust). */
+.area-tabs { display: flex; gap: 2px; width: min(1080px, 100%); margin: 0 auto; padding: 8px 20px 0; flex: none; border-bottom: 1px solid var(--line); }
+.area-tabs button { border: 0; background: none; padding: 8px 12px; border-bottom: 3px solid transparent; font-weight: 600; min-height: 40px; }
+.area-tabs button.on { border-bottom-color: var(--red); }
+/* + on a page or folder row in the navigator: a new page or folder under it. Shown on hover or focus. */
+.tadd { position: relative; flex: none; margin-right: 4px; visibility: hidden; }
+.trow:hover .tadd, .tadd:focus-within, .tadd.open { visibility: visible; }
+.tadd-btn { width: 24px; height: 24px; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; font-size: 15px; line-height: 1; color: var(--mute); padding: 0; }
+.tadd-btn:hover { color: var(--ink); border-color: var(--ink); }
+.tadd-menu { position: absolute; right: 0; top: 26px; z-index: 20; display: grid; min-width: 160px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px #0002; padding: 4px; }
+.tadd-menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 4px; font-size: 13.5px; }
+.tadd-menu button:hover { background: var(--soft); }
+@media (hover: none) { .tadd { visibility: visible; } }
+.nav-head .btn.sm { padding: 3px 8px; min-height: 28px; }
+
+/* Content types: the list of types beside the open one's fields. */
+.types-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 8px; }
+.types-list { display: grid; gap: 2px; position: sticky; top: 0; }
+.types-list button { display: flex; align-items: center; gap: 6px; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 6px; font-weight: 600; font-size: 14px; }
+.types-list button:hover { background: var(--soft); }
+.types-list button.on { background: var(--ink); color: var(--bg); }
+.types-detail { display: grid; gap: 12px; min-width: 0; }
+.types-detail h3 { margin: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.types-zones h4 { margin: 0 0 4px; font-size: 13px; }
+.types-zones ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.types-form { display: grid; gap: 10px; max-width: 640px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.types-form input, .types-form select, .types-form textarea { width: 100%; }
+.types-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.types-impact { display: grid; gap: 4px; padding: 8px 10px; border-radius: 6px; background: var(--soft); }
+.types-impact.warn { outline: 2px solid var(--warn); }
+.types-impact ul { margin: 0; padding-left: 18px; }
+.types-req { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.types-req li { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.types-req li small { display: block; }
+@media (max-width: 760px) { .types-grid { grid-template-columns: 1fr; } .types-list { position: static; } .types-row { grid-template-columns: 1fr; } }

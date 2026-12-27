@@ -261,16 +261,20 @@ public class ImportPackageTests
 
     // ---- validate, import, re-run
 
+    /// <summary>The site's own fields on BlogPost that TechWayFit's posts carry: reading time and a link to the post's quiz.</summary>
+    private const string PostFields = """
+        { "x-extends": "BlogPost", "properties": {
+          "reading_time": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Minutes to read" },
+          "quiz": { "type": "object", "x-ref": { "kind": "page", "schema": "Quiz" }, "x-ui": { "label": "Quiz" }, "description": "The quiz page for this post, if it has one" } } }
+        """;
+
     private static async Task<TestCms> CmsReadyForBlogsAsync()
     {
         var cms = await CreateAsync();
         var packages = new ManagePackages(cms.Ctx);
-        foreach (var p in new[] { "blog", "learning", "techwayfit" })
+        foreach (var p in new[] { "blog", "learning" })
             await packages.InstallAsync(cms.Admin, "demo", p, null, WriteOptions.Default);
-        var body = PackageLibrary.Get("techwayfit").Prompts.Single(p => p.Key == "add-post-fields").Body;
-        var start = body.IndexOf("{ \"x-extends\"", StringComparison.Ordinal);
-        var end = body.IndexOf("} } }", start, StringComparison.Ordinal) + "} } }".Length;
-        await new SaveSchemaDraft(cms.Ctx).ExecuteAsync(cms.Admin, new SaveSchemaInput("demo", "BlogPost", "Blog post", "page", J(body[start..end])), WriteOptions.Default);
+        await new SaveSchemaDraft(cms.Ctx).ExecuteAsync(cms.Admin, new SaveSchemaInput("demo", "BlogPost", "Blog post", "page", J(PostFields)), WriteOptions.Default);
         await new PromoteSchema(cms.Ctx).ExecuteAsync(cms.Admin, new PromoteSchemaInput("demo", "BlogPost"), WriteOptions.Default);
         return cms;
     }
@@ -415,7 +419,7 @@ public class ImportPackageTests
     {
         var cms = await CmsReadyForBlogsAsync();
         await new ProofCMS.Services.Admin.ManageSite(cms.Ctx).SetEditionAsync(cms.Admin, "demo", "lite", WriteOptions.Default);
-        await new ProofCMS.Services.Themes.ManageThemes(cms.Ctx).ActivateAsync(cms.Admin, "demo", "techwayfit", null, WriteOptions.Default);
+        await new ProofCMS.Services.Themes.ManageThemes(cms.Ctx).ActivateAsync(cms.Admin, "demo", "learning", null, WriteOptions.Default);
         var report = await ImportAsync(cms, dryRun: false);
         Assert.False(report.HasProblems, Why(report));
 

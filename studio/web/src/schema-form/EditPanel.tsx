@@ -38,6 +38,12 @@ export function loadSchema(site: string, key: string): Promise<SchemaInfo> {
   return p;
 }
 
+/** The schema as ProofCMS has it now, skipping the cache (Content types, right after a field was added). The editors then see it too. */
+export function loadSchemaFresh(site: string, key: string): Promise<SchemaInfo> {
+  schemaCache.delete(`${site}/${key}`);
+  return loadSchema(site, key);
+}
+
 type SaveResult = { ok: true } | { ok: false; error: string; problems: Problem[]; stepUp?: string };
 
 async function save(body: Record<string, unknown>): Promise<SaveResult> {

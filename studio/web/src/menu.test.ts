@@ -1,30 +1,48 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, mergedTab, readsProof, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, editsTypes, isAuditorOnly, menuArea, menuItems, mergedTab, readsProof, showsTrust, typesFor, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
   assert.deepEqual(author, ["home", "pages", "shared", "media", "forms"]);
   const admin = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0 }).map((m) => m.area);
-  assert.deepEqual(admin, ["home", "pages", "shared", "media", "forms", "reviews", "trust", "audit", "admin"]);
+  assert.deepEqual(admin, ["home", "reviews", "pages", "shared", "media", "forms", "audit", "admin"]);
 });
 
-test("Proof shows for those who may read records, and an Auditor sees only that", () => {
+test("the menu comes in four groups, in order", () => {
+  const all = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, canReadProof: true, jobs: true, imports: true, types: true, copilot: true });
+  assert.deepEqual(all.map((m) => m.area), ["home", "reviews", "pages", "shared", "media", "forms", "health", "jobs", "proof", "audit", "types", "import", "admin"]);
+  const groups = all.map((m) => m.group).filter((g, i, a) => a.indexOf(g) === i);
+  assert.deepEqual(groups, ["work", "content", "quality", "setup"]);
+  assert.ok(!all.some((m) => m.area === "copilot" || m.area === "trust"), "CoPilot is in the header and Trust inside Proof");
+});
+
+test("Proof shows for those who may read records, and an Auditor sees only that and the audit log", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, canReadProof: true }).map((m) => m.area);
   assert.deepEqual(author, ["home", "pages", "shared", "media", "forms", "proof"]);
-  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, auditorOnly: true }).map((m) => m.area), ["proof", "trust", "audit"]);
+  assert.deepEqual(menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, auditorOnly: true }).map((m) => m.area), ["proof", "audit"]);
   assert.ok(isAuditorOnly(["auditor"]));
   assert.ok(!isAuditorOnly(["auditor", "author"]));
   assert.ok(readsProof(["approver"]));
   assert.ok(!readsProof(["developer"]));
 });
 
-test("Lite hides Trust, and Reviews until something from before a switch waits", () => {
+test("Lite hides Reviews until something from before a switch waits, and Trust", () => {
   const lite = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, lite: true, canReadProof: true }).map((m) => m.area);
   assert.deepEqual(lite, ["home", "pages", "shared", "media", "forms", "proof", "audit", "admin"]);
   const waiting = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 2, lite: true }).map((m) => m.area);
   assert.ok(waiting.includes("reviews"));
-  assert.ok(!waiting.includes("trust"));
+  assert.ok(!showsTrust(["approver"], true));
+  assert.ok(showsTrust(["approver"], false));
+  assert.ok(showsTrust(["auditor"], true));
+  assert.equal(menuArea("trust"), "proof");
+});
+
+test("Content types: everyone who writes sees them, Developers and Admins change them", () => {
+  assert.ok(typesFor(["author"]));
+  assert.ok(!typesFor(["approver"]));
+  assert.ok(editsTypes(["developer"]));
+  assert.ok(!editsTypes(["author"]));
 });
 
 test("Content health and AI Jobs show for people who write or approve", () => {
@@ -79,11 +97,8 @@ test("the greeting uses the first name", () => {
   assert.equal(firstName(null, null), "there");
 });
 
-test("CoPilot shows only when the AI is ready, right after Home", () => {
-  const on = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true }).map((m) => m.area);
-  assert.deepEqual(on.slice(0, 2), ["home", "copilot"]);
-  assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).some((m) => m.area === "copilot"));
-  assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true, auditorOnly: true }).some((m) => m.area === "copilot"));
+test("CoPilot is never a menu item: it's a button in the header", () => {
+  assert.ok(!menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0, copilot: true }).some((m) => m.area === "copilot"));
 });
 
 test("a phone opens the preview on the mobile page", () => {
@@ -93,10 +108,10 @@ test("a phone opens the preview on the mobile page", () => {
   assert.equal(defaultDevice(1440), "desktop");
 });
 
-test("Import shows for Developers who can also write drafts, before Audit log and Admin", () => {
+test("Import shows for Developers who can also write drafts, in Site setup before Admin", () => {
   assert.ok(importsFor(["developer", "author"]));
   assert.ok(!importsFor(["developer"]));
   assert.ok(!importsFor(["author", "admin"]));
   const areas = menuItems({ canApprove: true, isSiteAdmin: true, mine: 0, queue: 0, imports: true }).map((m) => m.area);
-  assert.deepEqual(areas.slice(-3), ["import", "audit", "admin"]);
+  assert.deepEqual(areas.slice(-2), ["import", "admin"]);
 });
