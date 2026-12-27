@@ -57,23 +57,28 @@ export function areaForPath(area: Area, path: string): Area {
   return area;
 }
 
-/** The page workspace's tabs. A page opens on itself; the rest of today's canvas sits under More. */
-export type CanvasTab = "preview" | "edit" | "write" | "submit" | "review" | "brief" | "blocks" | "changes" | "checks" | "json" | "history" | "proof";
+/**
+ * The workspace's tabs: Edit (a page's preview beside its fields, with AI writing on each text field), Checks and proof (the checks,
+ * the AI review, what changed and the proof record), History, and the JSON for anyone who needs it. Submit isn't a tab: the
+ * Review and submit button at the bottom opens it.
+ */
+export type CanvasTab = "edit" | "checks" | "history" | "json" | "submit";
 
 export const TAB_LABELS: Record<CanvasTab, string> = {
-  preview: "Page", edit: "Fields", write: "AI writing", submit: "Submit", review: "AI review", brief: "Brief", blocks: "Zones and blocks",
-  changes: "Changes", checks: "Checks", json: "JSON", history: "History", proof: "Proof",
+  edit: "Edit", checks: "Checks and proof", history: "History", json: "Advanced (JSON)", submit: "Review and submit",
 };
 
-export function workspaceTabs(kind: string, canSubmit: boolean, canWrite = false): { main: CanvasTab[]; more: CanvasTab[] } {
-  const write: CanvasTab[] = canWrite ? ["write"] : [];
-  const main: CanvasTab[] = kind === "page" ? ["preview", "edit", ...write, "changes", "history", "checks", "proof"] : ["edit", ...write, "changes", "history", "checks", "proof"];
-  const more: CanvasTab[] = [...(canSubmit ? ["submit" as CanvasTab] : []), "review", "brief", "blocks", "json", ...(kind === "page" ? [] : ["preview" as CanvasTab])];
-  return { main, more };
+export function workspaceTabs(_kind: string, _canSubmit = false, _canWrite = false): { main: CanvasTab[]; more: CanvasTab[] } {
+  return { main: ["edit", "checks", "history", "json"], more: [] };
 }
 
-export function defaultTab(kind: string): CanvasTab {
-  return kind === "page" ? "preview" : "edit";
+export function defaultTab(_kind: string): CanvasTab {
+  return "edit";
+}
+
+/** Where a tab name from before the tabs were merged lands now (Submit's links to Checks, Changes and AI review). */
+export function mergedTab(t: string): CanvasTab {
+  return t === "edit" || t === "history" || t === "json" || t === "submit" ? t : t === "preview" || t === "write" || t === "blocks" ? "edit" : "checks";
 }
 
 /** Which Home someone lands on, as the prototype shows each role. Admins get the site's week; approvers who don't write get the
