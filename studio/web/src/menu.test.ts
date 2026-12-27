@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, readsProof, workCount, workspaceTabs } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, mergedTab, readsProof, workCount, workspaceTabs } from "./menu";
 
 test("everyone gets Home, Pages and Shared content; Reviews and Admin follow roles", () => {
   const author = menuItems({ canApprove: false, isSiteAdmin: false, mine: 0, queue: 0 }).map((m) => m.area);
@@ -49,19 +49,20 @@ test("the menu follows an opened item into its tree", () => {
   assert.equal(areaForPath("home", "/data/footer"), "home");
 });
 
-test("a page opens on itself, with Fields, Changes, History and Checks beside it", () => {
-  assert.equal(defaultTab("page"), "preview");
-  assert.deepEqual(workspaceTabs("page", true).main, ["preview", "edit", "changes", "history", "checks", "proof"]);
-  assert.deepEqual(workspaceTabs("page", true).more, ["submit", "review", "brief", "blocks", "json"]);
-  assert.deepEqual(workspaceTabs("page", true, true).main, ["preview", "edit", "write", "changes", "history", "checks", "proof"]);
+test("everything opens on Edit, with Checks and proof, History and the JSON beside it", () => {
+  assert.equal(defaultTab("page"), "edit");
+  assert.equal(defaultTab("content"), "edit");
+  assert.deepEqual(workspaceTabs("page", true).main, ["edit", "checks", "history", "json"]);
+  assert.deepEqual(workspaceTabs("content", false).more, []);
 });
 
-test("shared content opens on its fields, and Submit shows only when it can be submitted", () => {
-  assert.equal(defaultTab("content"), "edit");
-  const t = workspaceTabs("content", false);
-  assert.ok(!t.main.includes("preview"));
-  assert.ok(!t.more.includes("submit"));
-  assert.ok(t.more.includes("preview"));
+test("the old tab names land on the merged tabs", () => {
+  assert.equal(mergedTab("preview"), "edit");
+  assert.equal(mergedTab("write"), "edit");
+  assert.equal(mergedTab("review"), "checks");
+  assert.equal(mergedTab("changes"), "checks");
+  assert.equal(mergedTab("proof"), "checks");
+  assert.equal(mergedTab("submit"), "submit");
 });
 
 test("each role lands on its own Home", () => {

@@ -10,6 +10,9 @@ import { BlockEditor, ItemFields, loadSchema, SaveBar, studioSearch } from "./sc
 import { SchemaForm } from "./schema-form/SchemaForm";
 import { blockProblems } from "./schema-form/problems";
 import { prune, validate, type JObj, type Problem } from "./schema-form/validate";
+import { aiAssist, SuggestButton } from "./AiAssist";
+import { AssistContext } from "./schema-form/assist";
+import { pageText, textTargets } from "./writing";
 
 type Status = { busy?: boolean; msg?: string; err?: string; stepUp?: string };
 const failed = (r: Extract<ActResult, { ok: false }>): Status => ({ err: r.error, stepUp: r.stepUp });
@@ -19,8 +22,9 @@ const failed = (r: Extract<ActResult, { ok: false }>): Status => ({ err: r.error
 // The editor: page details, then each zone with its blocks, beside the preview.
 // ------------------------------------------------------------------------------------------------------------------
 
-export function PageEditor({ detail, canEdit, preview, onChanged, onOpen }: {
-  detail: ItemDetail; canEdit: boolean; preview: ReactNode; onChanged: () => void; onOpen?: (item: string) => void;
+/** selectedBlock is the block clicked in the preview: its form opens and scrolls into view. */
+export function PageEditor({ detail, canEdit, preview, selectedBlock, ai, onChanged, onOpen }: {
+  detail: ItemDetail; canEdit: boolean; preview: ReactNode; selectedBlock?: string; ai?: boolean; onChanged: () => void; onOpen?: (item: string) => void;
 }) {
   const item = detail.item;
   const fields = (detail.fields ?? {}) as JObj;
@@ -29,10 +33,14 @@ export function PageEditor({ detail, canEdit, preview, onChanged, onOpen }: {
   const outline = detail.schema?.zones ?? {};
   const data = (fields.zones ?? {}) as Record<string, JObj[]>;
   const zones = [...new Set([...Object.keys(outline), ...Object.keys(data)])];
+  // AI writing sits on each long text field (and beside the title and description) when Studio has an AI key and you can edit.
+  const aiCtx = useMemo(() => ({ site: item.site, item: item.id, title: String((detail.meta as JObj | null)?.title ?? item.name) }), [item.site, item.id, item.name, detail.meta]);
+  const assist = useMemo(() => (ai && !readOnly ? aiAssist(aiCtx) : null), [ai, readOnly, aiCtx]);
 
   const [hidePreview, setHidePreview] = useState(false);
 
   return (
+    <AssistContext.Provider value={assist}>
     <div className={`peditor ${hidePreview ? "no-preview" : ""}`}>
       <div className="peditor-form pad">
         <button type="button" className="btn ghost sm peditor-toggle" aria-pressed={!hidePreview} onClick={() => setHidePreview(!hidePreview)}>
@@ -40,22 +48,25 @@ export function PageEditor({ detail, canEdit, preview, onChanged, onOpen }: {
         {!canEdit && <p className="note">You can look, but editing needs the author role on this site.</p>}
         {canEdit && detail.latest?.state === "in_review" && <p className="note">This version is with reviewers. Withdraw it to edit.</p>}
         {canEdit && detail.latest?.state === "pending_approval" && <p className="note">This version is waiting for an approver. A change starts a new draft and takes it out of their queue.</p>}
-        <PageDetails detail={detail} readOnly={readOnly} onChanged={onChanged} />
+        <PageDetails detail={detail} readOnly={readOnly} onChanged={onChanged} ai={assist ? aiCtx : null} />
         {/* The page type's own fields (a post's summary, author, series, order, tags, hero image…), between the details and the body. */}
         {item.schema && <ItemFields key={`${item.id}-${detail.latest?.id}`} detail={detail} schemaKey={item.schema} readOnly={readOnly} onReload={onChanged}
           heading={`${item.schema.replace(/([a-z])([A-Z])/g, "$1 $2")} fields`} />}
         {zones.map((zone) => (
           <Zone key={zone} detail={detail} zone={zone} blocks={data[zone] ?? []} allow={outline[zone]?.allow ?? []} max={outline[zone]?.max ?? null}
-            readOnly={readOnly} onChanged={onChanged} onOpen={onOpen} />
+            readOnly={readOnly} onChanged={onChanged} onOpen={onOpen} selectedBlock={selectedBlock} />
         ))}
         {zones.length === 0 && item.schema && <p className="note">The {item.schema} page type has no zones, so this page has no blocks.</p>}
       </div>
       <div className="peditor-preview">{preview}</div>
     </div>
+    </AssistContext.Provider>
   );
 }
 
-function PageDetails({ detail, readOnly, onChanged }: { detail: ItemDetail; readOnly: boolean; onChanged: () => void }) {
+function PageDetails({ detail, readOnly, onChanged, ai }: {
+  detail: ItemDetail; readOnly: boolean; onChanged: () => void; ai: { site: string; item: string; title: string } | null;
+}) {
   const item = detail.item;
   const meta = (detail.meta ?? {}) as JObj;
   const original = useMemo(() => ({
@@ -66,6 +77,7 @@ function PageDetails({ detail, readOnly, onChanged }: { detail: ItemDetail; read
   useEffect(() => { setV(original); }, [original]);
   const dirty = v.title !== original.title || v.description !== original.description || v.url !== original.url;
   const isHome = original.url === "/";
+  const text = useMemo(() => (ai ? pageText(v.title, textTargets(detail.fields)) : ""), [ai, v.title, detail.fields]);
 
   const onSave = async () => {
     if (!v.title.trim()) { setStatus({ err: "A page needs a title." }); return; }
@@ -88,10 +100,12 @@ function PageDetails({ detail, readOnly, onChanged }: { detail: ItemDetail; read
       <label className="pfield">Title
         <input value={v.title} disabled={readOnly} onChange={(e) => { setV({ ...v, title: e.target.value }); setStatus({}); }} />
         <span className="phint">Shown in search results and the browser tab.</span>
+        {ai && !readOnly && <SuggestButton ctx={ai} action="title" label="Suggest a title" pageText={text} onUse={(t) => { setV({ ...v, title: t }); setStatus({}); }} />}
       </label>
       <label className="pfield">Description
         <textarea rows={2} value={v.description} disabled={readOnly} onChange={(e) => { setV({ ...v, description: e.target.value }); setStatus({}); }} />
         <span className={`phint ${v.description.length > 160 ? "warn" : ""}`}>{v.description.length} of 160 characters. Shown under the title in search results.</span>
+        {ai && !readOnly && <SuggestButton ctx={ai} action="seo-description" label="Write a search description" pageText={text} onUse={(t) => { setV({ ...v, description: t }); setStatus({}); }} />}
       </label>
       <label className="pfield">Address
         <input value={v.url} disabled={readOnly || isHome} onChange={(e) => { setV({ ...v, url: e.target.value }); setStatus({}); }} />
@@ -102,8 +116,9 @@ function PageDetails({ detail, readOnly, onChanged }: { detail: ItemDetail; read
   );
 }
 
-function Zone({ detail, zone, blocks, allow, max, readOnly, onChanged, onOpen }: {
+function Zone({ detail, zone, blocks, allow, max, readOnly, onChanged, onOpen, selectedBlock }: {
   detail: ItemDetail; zone: string; blocks: JObj[]; allow: string[]; max: number | null; readOnly: boolean; onChanged: () => void; onOpen?: (item: string) => void;
+  selectedBlock?: string;
 }) {
   const item = detail.item;
   const [adding, setAdding] = useState(false);
@@ -125,7 +140,8 @@ function Zone({ detail, zone, blocks, allow, max, readOnly, onChanged, onOpen }:
       {blocks.length === 0 && <p className="note">No blocks yet.</p>}
       {blocks.map((b, i) => (
         <div key={`${b.id}-${detail.latest?.id}`} className="pblock">
-          <BlockEditor site={item.site} itemId={item.id} zone={zone} index={i} block={b} readOnly={readOnly} onReload={onChanged} onOpen={onOpen} />
+          <BlockEditor site={item.site} itemId={item.id} zone={zone} index={i} block={b} readOnly={readOnly} onReload={onChanged} onOpen={onOpen}
+            focus={!!selectedBlock && b.id === selectedBlock} />
           {!readOnly && (
             <div className="pblock-tools">
               {removing === b.id ? (

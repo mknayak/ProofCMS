@@ -12,12 +12,12 @@ import { inSets } from "./changeSetHelpers";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
 import { blockPreview } from "./schema-form/richText";
-import { quickChanges } from "./quickChanges";
+import { AssistContext } from "./schema-form/assist";
+import { aiAssist } from "./AiAssist";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
-import { WritingPanel } from "./WritingPanel";
 import { Decision, ScoreBars, WhyHere, type QueueEntry } from "./Approval";
 import { selectSite } from "./siteSelection";
-import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
+import { areaForPath, defaultDevice, defaultTab, firstName, homeFor, importsFor, isAuditorOnly, menuItems, PHONE_MAX, readsProof, TAB_LABELS, mergedTab, workCount, workspaceTabs, type Area, type CanvasTab } from "./menu";
 import { editionOf } from "./editions";
 import { JobsScreen } from "./JobsScreen";
 import { ImportScreen } from "./ImportScreen";
@@ -755,11 +755,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   onPoint: (p: Pointer, stay?: boolean) => void; onAct: (action: string, body: Record<string, unknown>, done: string) => Promise<boolean>; onReload: () => void;
   onAsk?: (text: string) => void; onSettled: () => void; onChanged: () => void; onOpen?: (item: string) => void;
 }) {
-  // A page opens on itself (the Page tab); shared content, which has no page of its own, opens on its fields.
-  const [tab, setTab] = useState<CanvasTab>("preview");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [asked, setAsked] = useState<{ label: string; text: string } | null>(null);
-  const [askEditing, setAskEditing] = useState(false);
+  // Everything opens on Edit: a page's preview beside its fields, or shared content's fields.
+  const [tab, setTab] = useState<CanvasTab>("edit");
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
   const item = detail?.item;
   const latest = detail?.latest;
@@ -772,13 +769,13 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const wasReviewing = useRef(false);
   useEffect(() => {
     if (reviewing) { wasReviewing.current = true; const t = setInterval(onReload, 3000); return () => clearInterval(t); }
-    if (wasReviewing.current) { wasReviewing.current = false; setTab("review"); onSettled(); }
+    if (wasReviewing.current) { wasReviewing.current = false; setTab("checks"); onSettled(); }
   }, [reviewing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setDiff(null); }, [latest?.id, live?.id]);
-  useEffect(() => { if (item) { setTab(defaultTab(item.kind)); setMoreOpen(false); setAsked(null); } }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (item) setTab(defaultTab(item.kind)); }, [item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (tab !== "changes" || diff || !latest || !live || latest.id === live.id) return;
+    if (tab !== "checks" || diff || !latest || !live || latest.id === live.id) return;
     api<any>(`/api/diff?from=${live.id}&to=${latest.id}`).then((d) => setDiff(d?.diff ?? d?.changes ?? (Array.isArray(d) ? d : []))).catch(() => setDiff([]));
   }, [tab, diff, latest, live]);
 
@@ -802,28 +799,13 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const state = latest?.state ?? "";
   const selectedBlock = pointers.find((p) => p.key.startsWith("block:"))?.key.slice(6);
   const canSubmit = isAuthor && (state === "draft" || state === "rejected");
-  const { main: tabs, more } = workspaceTabs(item?.kind ?? "page", canSubmit, isAuthor);
-  const shown = tab === "submit" && !canSubmit ? "review" : tab;
-  const tabLabel = (t: CanvasTab) => TAB_LABELS[t];
+  const { main: tabs } = workspaceTabs(item?.kind ?? "page", canSubmit, isAuthor);
+  const shown: CanvasTab = tab === "submit" && !canSubmit ? "checks" : tab;
   const badge = (t: CanvasTab) => <>
-    {t === "review" && reviewDot(review, latest?.id)}
-    {t === "brief" && review?.briefMissing?.length ? <em className="cnt warn">!</em> : null}
     {t === "checks" && checks ? <em className={checks.errors ? "cnt err" : checks.warnings ? "cnt warn" : "cnt"}>{checks.errors || checks.warnings || "✓"}</em> : null}
-    {t === "changes" && changes?.length ? <em className="cnt">{changes.length}</em> : null}
+    {t === "checks" && reviewDot(review, latest?.id)}
   </>;
-  const pick = (t: CanvasTab) => { setTab(t); setMoreOpen(false); };
-  const picked = pointers.find((p) => p.key.startsWith("block:"));
-  const pickedBlock = detail && selectedBlock ? findBlock(detail.fields, selectedBlock) : null;
   const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
-  const pagePreview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload}
-    split={!!picked && askEditing && isAuthor}
-    ask={picked ? <AskBar key={picked.key} label={picked.label} canEdit={isAuthor} onFields={() => pick("edit")} onEditing={setAskEditing}
-        chips={pickedBlock && !pickedBlock.block.ref ? quickChanges(pickedBlock.block.type, pickedBlock.block.inline) : []}
-        editor={pickedBlock && item ? <BlockEditor site={item.site} itemId={item.id} zone={pickedBlock.zone} index={pickedBlock.index} block={pickedBlock.block}
-          readOnly={!isAuthor || latest?.state === "in_review"} onReload={onChanged} onOpen={onOpen} startOpen /> : null}
-        onAsk={onAsk && ((text) => { setAsked({ label: picked.label, text }); onAsk(text); })} />
-      : asked ? <p className="askbar-sent small">You asked about {asked.label}: “{asked.text}”. The change goes to the draft and shows here when it's done. The chat has the details.</p>
-      : null} />;
 
   return (
     <section className={`pane canvas ${visible ? "show" : ""}`}>
@@ -836,37 +818,33 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
       </div>
       <nav className="ctabs" role="tablist">
         {tabs.map((t) => (
-          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>
+          <button key={t} role="tab" aria-selected={shown === t} className={shown === t ? "on" : ""} onClick={() => setTab(t)}>{TAB_LABELS[t]}{badge(t)}</button>
         ))}
-        <button className={more.includes(shown) ? "on" : ""} aria-expanded={moreOpen} aria-controls="more-tabs" onClick={() => setMoreOpen(!moreOpen)}>
-          {more.includes(shown) ? tabLabel(shown) : "More"} {moreOpen ? "▴" : "▾"}
-        </button>
+        {shown === "submit" && <button role="tab" aria-selected className="on">{TAB_LABELS.submit}</button>}
       </nav>
-      {moreOpen && (
-        <nav id="more-tabs" className="ctabs more-row" aria-label="More tabs">
-          {more.map((t) => <button key={t} className={shown === t ? "on" : ""} onClick={() => pick(t)}>{tabLabel(t)}{badge(t)}</button>)}
-        </nav>
-      )}
       <div className="scrolly canvas-body">
         {error && <p className="pad error">{error} <button className="btn ghost" onClick={onReload}>Retry</button></p>}
         {!detail && !error && <p className="pad muted">Loading…</p>}
-        {detail && shown === "preview" && pagePreview}
-        {detail && shown === "edit" && (item?.kind === "page"
-          ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} onChanged={onChanged} onOpen={onOpen} />
-          : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen}
-              above={item?.kind === "media" ? <MediaFile detail={detail} canEdit={isAuthor} onChanged={onChanged} /> : undefined} />)}
-        {detail && shown === "write" && <WritingPanel detail={detail} canEdit={isAuthor} selectedBlock={selectedBlock} onChanged={onChanged} />}
-        {detail && shown === "submit" && <SubmitPanel detail={detail} onAct={onAct} onTab={setTab} onAsk={onAsk} onChanged={onChanged} />}
-        {detail && shown === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
-        {detail && shown === "changes" && (
-          !live ? <p className="pad muted">Not live yet, so everything is new. The JSON tab shows the full draft.</p>
-          : latest?.id === live.id && !taskChanges ? <p className="pad muted">The latest version is the live one. Nothing pending.</p>
-          : <Changes data={changes ? { summary: taskChanges?.summary ?? `v${live.versionNo} (live) → v${latest?.versionNo}`, diff: changes } : null} />
+        {detail && item && shown === "edit" && (item.kind === "page"
+          ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} selectedBlock={selectedBlock} ai={!!onAsk} onChanged={onChanged} onOpen={onOpen} />
+          : <AssistContext.Provider value={onAsk && isAuthor && latest?.state !== "in_review" ? aiAssist({ site: item.site, item: item.id, title: item.name }) : null}>
+              <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen}
+                above={item.kind === "media" ? <MediaFile detail={detail} canEdit={isAuthor} onChanged={onChanged} /> : undefined} />
+            </AssistContext.Provider>)}
+        {detail && shown === "submit" && <SubmitPanel detail={detail} onAct={onAct} onTab={(t) => setTab(mergedTab(t))} onAsk={onAsk} onChanged={onChanged} />}
+        {/* Checks and proof: everything that says whether this version is right, on one page. */}
+        {detail && item && shown === "checks" && (
+          <div className="checks-proof">
+            <section><h3 className="cp-h">Checks</h3><ChecksView data={checks ?? null} /></section>
+            <section><h3 className="cp-h">AI review</h3><ReviewPanel status={review} latestNo={latest?.versionNo} /></section>
+            <section><h3 className="cp-h">What changed</h3>
+              {!live ? <p className="pad muted">Not live yet, so everything is new. Advanced (JSON) shows the full draft.</p>
+                : latest?.id === live.id && !taskChanges ? <p className="pad muted">The latest version is the live one. Nothing pending.</p>
+                : <Changes data={changes ? { summary: taskChanges?.summary ?? `v${live.versionNo} (live) → v${latest?.versionNo}`, diff: changes } : null} />}
+            </section>
+            <section><h3 className="cp-h">Proof</h3><ProofTab site={item.site} itemId={item.id} live={!!live} /></section>
+          </div>
         )}
-        {detail && shown === "review" && <ReviewPanel status={review} latestNo={latest?.versionNo} />}
-        {detail && shown === "brief" && <BriefView status={review} />}
-        {detail && shown === "checks" && <ChecksView data={checks ?? null} />}
-        {detail && item && shown === "proof" && <ProofTab site={item.site} itemId={item.id} live={!!live} />}
         {detail && shown === "json" && <CopyBlock text={JSON.stringify({ fields: detail.fields, meta: detail.meta }, null, 2)} />}
         {detail && shown === "history" && (
           <ul className="hist">
@@ -900,7 +878,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
           {state === "in_review" && <span className="meta"><span className="spin" /> AI agents reviewing v{latest?.versionNo}…</span>}
           {state === "pending_approval" && (isAuthor || isApprover) && detail?.review?.latest?.dimensions?.some((d) => d.error) && (
             <ConfirmButton label="Run AI review again" confirm="Send this version back through AI review? Use it once the review key or provider problem is fixed."
-              onYes={async () => { const ok = await onAct("rerun_review", { item: item.id }, "Sent back to AI review."); if (ok) setTab("review"); return ok; }} />
+              onYes={async () => { const ok = await onAct("rerun_review", { item: item.id }, "Sent back to AI review."); if (ok) setTab("checks"); return ok; }} />
           )}
           {state === "pending_approval" && <span className="meta">Waiting for an Approver</span>}
           {isApprover && !!live && (
@@ -915,50 +893,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   );
 }
 
-/**
- * The ask bar on the Page tab: shows which block was clicked and asks what should change. The words go to the chat with
- * the block as context, so the agent edits that block in the draft; the preview reloads when it's done. Without AI,
- * or for anyone who'd rather type, "Edit its fields" opens the form.
- */
-function AskBar({ label, canEdit, chips, editor, onAsk, onFields, onEditing }: {
-  label: string; canEdit: boolean; chips: string[]; editor: React.ReactNode; onAsk?: (text: string) => void; onFields: () => void;
-  onEditing?: (editing: boolean) => void;
-}) {
-  const [text, setText] = useState("");
-  const [editing, setEditing] = useState(!onAsk);
-  // The preview moves beside the form while it's open, so the page stays in view as the block changes.
-  useEffect(() => { onEditing?.(editing && !!editor); return () => onEditing?.(false); }, [editing, editor, onEditing]);
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!text.trim() || !onAsk) return;
-    onAsk(text.trim());
-    setText("");
-  };
-  return (
-    <div className={`askbar ${editing && editor ? "editing" : ""}`} role="region" aria-label="Change this block">
-      <div className="askbar-head"><span className="askbar-what">{label}</span>
-        {canEdit && editor && <button className="btn ghost sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "Close the form" : "Edit it myself"}</button>}
-        {canEdit && <button className="btn ghost sm" onClick={onFields}>All fields</button>}</div>
-      {!canEdit ? <p className="small muted">Changing pages needs the author role on this site.</p>
-        : onAsk ? (
-          <>
-            {chips.length > 0 && <div className="qr">{chips.map((c) => <button key={c} type="button" className="chip" onClick={() => onAsk(c)}>{c}</button>)}</div>}
-            <form className="row" onSubmit={submit}>
-              <input value={text} onChange={(e) => setText(e.target.value)} aria-label="What should change in this block"
-                placeholder="Or say what should change here" />
-              <button className="btn pri" disabled={!text.trim()}>Ask</button>
-            </form>
-          </>
-        ) : <p className="small muted">AI isn't set up on this site, so change it in the form below.</p>}
-      {canEdit && editing && editor}
-    </div>
-  );
-}
-
-/** split puts the ask bar (with the block's form open) beside the page instead of above it, so editing never pushes the page out of view. */
-function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
-  detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void; ask?: React.ReactNode;
-  split?: boolean;
+function PickablePreview({ detail, selected, onPick, onReload }: {
+  detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void;
 }) {
   const [device, setDevice] = useState<"desktop" | "mobile">(() => defaultDevice(window.innerWidth));
   const frame = useRef<HTMLIFrameElement>(null);
@@ -994,18 +930,14 @@ function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
   const w = device === "mobile" ? 390 : 1280;
   const src = preview.url + (preview.url.includes("?") ? "&" : "?") + "pick=1";
   return (
-    <div className={`preview ${split ? "split" : ""}`}>
-      {/* The ask bar keeps one place in the tree (so its form never remounts); CSS puts it under the toolbar, or beside the page when split. */}
-      {ask ? <div className="preview-side">{ask}</div> : null}
-      <div className="preview-main">
+    <div className="preview">
       <div className="toolbar">
         <div className="seg sm">
           <button className={device === "desktop" ? "on" : ""} onClick={() => setDevice("desktop")}>Desktop</button>
           <button className={device === "mobile" ? "on" : ""} onClick={() => setDevice("mobile")}>Mobile</button>
         </div>
         <button className="btn ghost" onClick={onReload}>Refresh</button>
-        {selected && !ask && <span className="meta">Pointing at block {selected}</span>}
-        {!selected && ask === null && <span className="meta">Click any part of the page to change it</span>}
+        {!selected && <span className="meta">Click any part of the page to edit it</span>}
         {expired && <span className="meta error">Link expired, refresh</span>}
       </div>
       <div className="stage" ref={box}>
@@ -1015,29 +947,6 @@ function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
             style={{ width: w, height: tall, transform: `scale(${scale})` }} />
         </div>
       </div>
-      </div>
-    </div>
-  );
-}
-
-function Blocks({ detail, selected, onPick }: { detail: ItemDetail; selected?: string; onPick: (zone: string, index: number, block: any) => void }) {
-  const zones = Object.entries((detail.fields?.zones ?? {}) as Record<string, any[]>);
-  if (zones.length === 0) return <p className="pad muted">This item has no zones. Its fields are in the JSON tab.</p>;
-  return (
-    <div className="pad">
-      {zones.map(([z, blocks]) => (
-        <div key={z} className="zone">
-          <h4>Zone: {z}</h4>
-          {(blocks ?? []).length === 0 && <p className="note">Empty</p>}
-          {(blocks ?? []).map((b, i) => (
-            <button key={b.id ?? i} className={selected === b.id ? "on" : ""} onClick={() => onPick(z, i, b)}>
-              <span><b>{b.type}</b> <span className="muted">{blockText(b)}</span></span>
-              <span className="meta">{b.ref ? "shared" : "inline"}</span>
-            </button>
-          ))}
-        </div>
-      ))}
-      <p className="meta">Click a block to point at it in chat.</p>
     </div>
   );
 }

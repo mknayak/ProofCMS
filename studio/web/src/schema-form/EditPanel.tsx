@@ -3,7 +3,7 @@
  * ProofCMS tool through /api/edit (update_draft for fields, edit_blocks update for a block), with no AI round-trip.
  * The form checks first; the server checks again and its errors land on the matching field.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ItemDetail } from "../api";
 import { SchemaForm, type SearchFn } from "./SchemaForm";
 import { mergePatch } from "./mergePatch";
@@ -118,10 +118,18 @@ export function ItemFields({ detail, schemaKey, readOnly, onReload, heading = "F
   );
 }
 
-export function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen, startOpen }: {
+/** focus opens the block and scrolls it into view (it was clicked in the preview). */
+export function BlockEditor({ site, itemId, zone, index, block, readOnly, onReload, onOpen, startOpen, focus }: {
   site: string; itemId: string; zone: string; index: number; block: JObj; readOnly: boolean; onReload: () => void; onOpen?: (item: string) => void; startOpen?: boolean;
+  focus?: boolean;
 }) {
-  const [open, setOpen] = useState(!!startOpen);
+  const [open, setOpen] = useState(!!startOpen || !!focus);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setOpen(true);
+    requestAnimationFrame(() => root.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }, [focus]);
   const [schema, setSchema] = useState<JObj | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const original: JObj = block.inline ?? {};
@@ -139,7 +147,7 @@ export function BlockEditor({ site, itemId, zone, index, block, readOnly, onRelo
   const title = blockPreview(original);
 
   if (block.ref) return (
-    <div className="eblock shared">
+    <div ref={root} className={`eblock shared ${focus ? "picked" : ""}`}>
       <div className="eblock-head">
         <span className="grow"><b>{block.type}</b> <span className="meta">shared item</span></span>
         {onOpen && <button className="btn ghost sm" onClick={() => onOpen(block.ref)}>Open shared item</button>}
@@ -169,7 +177,7 @@ export function BlockEditor({ site, itemId, zone, index, block, readOnly, onRelo
   };
 
   return (
-    <div className={`eblock ${open ? "open" : ""}`}>
+    <div ref={root} className={`eblock ${open ? "open" : ""} ${focus ? "picked" : ""}`}>
       <button type="button" className="eblock-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="caret">{open ? "▾" : "▸"}</span>
         <span className="grow eblock-title"><b>{block.type}</b> <span className="muted">{title}</span></span>

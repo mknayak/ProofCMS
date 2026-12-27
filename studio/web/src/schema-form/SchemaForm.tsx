@@ -3,7 +3,8 @@
  * design (phase 2). Labels come from x-ui.label (else the property name in sentence case), help from description,
  * order from x-ui.order. Fields with x-when show only while their condition holds.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { AssistContext } from "./assist";
 import "./schema-form.css";
 import { isMultiline } from "./layout";
 import { CHOICES, TYPE_PROPERTY, componentKeys, formatOf, isActive, linkProblem, type JObj, type Problem } from "./validate";
@@ -108,9 +109,19 @@ function Field({ path, name, prop, value, required, onChange, ctx }: {
         {help && <span className="fhelp" title={help}>{help}</span>}
       </div>
       <Widget id={id} prop={prop} value={value} onChange={onChange} ctx={ctx} required={required} />
+      <Assist prop={prop} label={label} value={value} onChange={onChange} ctx={ctx} />
       <Errors ctx={ctx} path={path} />
     </div>
   );
+}
+
+/** The provider's helper (AI writing in Studio) under a long text field: rich text, or plain text that takes more than one line. */
+function Assist({ prop, label, value, onChange, ctx }: { prop: JObj; label: string; value: any; onChange: (v: any) => void; ctx: Ctx }) {
+  const render = useContext(AssistContext);
+  if (!render || ctx.readOnly || prop.type !== "string" || Array.isArray(prop.enum) || isObj(prop["x-ref"])) return null;
+  const fmt = formatOf(prop);
+  if (fmt !== "rich" && !(fmt === "plain" && isMultiline(prop) && !prop.format)) return null;
+  return <>{render({ label, value: typeof value === "string" ? value : "", apply: (t) => onChange(t === "" ? undefined : t), rich: fmt === "rich" })}</>;
 }
 
 function summaryOf(prop: JObj, value: any): string {
