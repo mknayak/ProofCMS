@@ -1,0 +1,4 @@
+{%- comment -%} The site's name with the code mark. A name that ends in "Fit" shows that part in the accent, as TechWay<Fit>. {%- endcomment -%}
+{%- assign tail = name | slice: -3, 3 -%}
+{%- assign head_size = name.size | minus: 3 -%}
+<a class="twf-brand" href="/"><span class="twf-brand-mark">{% render 'icon', name: 'code' %}</span><span class="twf-brand-name">{% if tail == "Fit" and head_size > 0 %}{{ name | slice: 0, head_size }}<span>Fit</span>{% else %}{{ name }}{% endif %}</span></a>

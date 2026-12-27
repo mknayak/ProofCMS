@@ -166,11 +166,8 @@ public class TechWayFitPackageTests
         return Layer("techwayfit", n => n == "learning" ? learning : ThemeLibrary.Find(n));
     }
 
-    private static string Golden(string name) =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Themes", "Golden", name + ".html")).Replace("\r\n", "\n");
-
     [Fact]
-    public void A_post_without_the_extra_fields_renders_like_the_blog_theme_with_the_techwayfit_styles()
+    public void A_post_without_the_extra_fields_renders_with_the_techwayfit_layout_and_styles()
     {
         var page = new PublishedPage
         {
@@ -179,9 +176,13 @@ public class TechWayFitPackageTests
             Zones = new() { ["body"] = [new PublishedBlock { Id = "r1", Type = "RichText", Source = "inline", Data = J("""{ "body": "Just text." }""") }] },
         };
         var html = HtmlRenderer.Render(page, Themes.ThemeFixtures.Site(), theme: TechWayFitTheme(), assetUrl: (owner, path) => $"/_theme/{owner.Name}/{path}");
-        var expected = Golden("blog-bare").Replace("<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n",
-            "<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n<link rel=\"stylesheet\" href=\"/_theme/learning/learning.css\">\n<link rel=\"stylesheet\" href=\"/_theme/techwayfit/techwayfit.css\">\n");
-        Assert.NotEqual(Golden("blog-bare"), expected);
-        Assert.Equal(expected, html);
+        Assert.Contains("<body class=\"twf\">", html);
+        Assert.Contains("fonts.googleapis.com", html);
+        Assert.Contains("<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">", html);
+        Assert.Contains("<link rel=\"stylesheet\" href=\"/_theme/learning/learning.css\">", html);
+        Assert.Contains("<link rel=\"stylesheet\" href=\"/_theme/techwayfit/techwayfit.css\">", html);
+        Assert.Contains("<h1 class=\"lc-title\">Bare</h1>", html);
+        Assert.Contains("<p>Just text.</p>", html);
+        Assert.DoesNotContain("min read", html);
     }
 }
