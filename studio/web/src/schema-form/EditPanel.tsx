@@ -3,11 +3,12 @@
  * ProofCMS tool through /api/edit (update_draft for fields, edit_blocks update for a block), with no AI round-trip.
  * The form checks first; the server checks again and its errors land on the matching field.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ItemDetail } from "../api";
 import { SchemaForm, type SearchFn } from "./SchemaForm";
 import { mergePatch } from "./mergePatch";
 import { blockProblems } from "./problems";
+import { blockPreview } from "./richText";
 import { deepEqual, prune, validate, type JObj, type Problem } from "./validate";
 
 /** Studio's picker search: search_content through Studio's server. */
@@ -46,8 +47,12 @@ async function save(body: Record<string, unknown>): Promise<SaveResult> {
   return { ok: false, error: j.error ?? `${r.status} ${r.statusText}`, problems: Array.isArray(j.problems) ? j.problems : [], stepUp: j.stepUp };
 }
 
-export function EditPanel({ detail, canEdit, onReload, onOpen }: { detail: ItemDetail; canEdit: boolean; onReload: () => void; onOpen?: (item: string) => void }) {
+/** above goes before the fields (an image's picture). A media item's address, width and height come from its file, so they're locked. */
+export function EditPanel({ detail, canEdit, onReload, onOpen, above }: {
+  detail: ItemDetail; canEdit: boolean; onReload: () => void; onOpen?: (item: string) => void; above?: ReactNode;
+}) {
   const item = detail.item;
+  const media = item.kind === "media";
   const fields = (detail.fields ?? {}) as JObj;
   const zones = Object.entries((fields.zones ?? {}) as Record<string, any[]>);
   const readOnly = !canEdit || detail.latest?.state === "in_review";
@@ -55,7 +60,9 @@ export function EditPanel({ detail, canEdit, onReload, onOpen }: { detail: ItemD
     <div className="pad editpanel">
       {!canEdit && <p className="note">You can look, but editing needs the author role on this site.</p>}
       {canEdit && detail.latest?.state === "in_review" && <p className="note">This version is with reviewers. Withdraw it to edit.</p>}
-      {item.schema && <ItemFields detail={detail} schemaKey={item.schema} readOnly={readOnly} onReload={onReload} />}
+      {above}
+      {item.schema && <ItemFields detail={detail} schemaKey={item.schema} readOnly={readOnly} onReload={onReload}
+        heading={media ? (item.schema.toLowerCase() === "image" ? "Image details" : "File details") : "Fields"} lock={media ? ["url", "width", "height"] : []} />}
       {zones.map(([zone, blocks]) => (
         <section key={zone} className="ezone">
           <h4>Zone: {zone}</h4>
@@ -69,7 +76,10 @@ export function EditPanel({ detail, canEdit, onReload, onOpen }: { detail: ItemD
   );
 }
 
-function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDetail; schemaKey: string; readOnly: boolean; onReload: () => void }) {
+/** The item's own fields (not its zones). heading names the section; lock keeps fields visible but not editable. */
+export function ItemFields({ detail, schemaKey, readOnly, onReload, heading = "Fields", lock = [] }: {
+  detail: ItemDetail; schemaKey: string; readOnly: boolean; onReload: () => void; heading?: string; lock?: string[];
+}) {
   const site = detail.item.site;
   const [schema, setSchema] = useState<JObj | null>(null);
   const [loadErr, setLoadErr] = useState("");
@@ -101,8 +111,8 @@ function ItemFields({ detail, schemaKey, readOnly, onReload }: { detail: ItemDet
 
   return (
     <section className="eitem">
-      <h4>Page fields <span className="meta">{schemaKey}</span></h4>
-      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} hide={["zones"]} readOnly={readOnly} />
+      <h4>{heading} <span className="meta">{schemaKey}</span></h4>
+      <SchemaForm schema={schema} value={value} onChange={(v) => { setValue(v); setStatus({}); }} site={site} errors={problems} search={studioSearch} hide={["zones"]} lock={lock} readOnly={readOnly} />
       {!readOnly && <SaveBar dirty={dirty} status={status} onSave={onSave} onReset={() => { setValue(original); setProblems([]); setStatus({}); }} />}
     </section>
   );
@@ -126,7 +136,7 @@ export function BlockEditor({ site, itemId, zone, index, block, readOnly, onRelo
   }, [open, schema, site, block.type, block.ref]);
 
   const variants: string[] = Array.isArray(schema?.["x-variants"]) ? schema!["x-variants"] : [];
-  const title = typeof original.title === "string" ? original.title : typeof original.quote === "string" ? original.quote : "";
+  const title = blockPreview(original);
 
   if (block.ref) return (
     <div className="eblock shared">
@@ -162,7 +172,7 @@ export function BlockEditor({ site, itemId, zone, index, block, readOnly, onRelo
     <div className={`eblock ${open ? "open" : ""}`}>
       <button type="button" className="eblock-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="caret">{open ? "▾" : "▸"}</span>
-        <span className="grow"><b>{block.type}</b> <span className="muted">{title.slice(0, 70)}</span></span>
+        <span className="grow eblock-title"><b>{block.type}</b> <span className="muted">{title}</span></span>
         {block.variant && <span className="meta">{block.variant}</span>}
         {dirty && <span className="meta warn">unsaved</span>}
       </button>

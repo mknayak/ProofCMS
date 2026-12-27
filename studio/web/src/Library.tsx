@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type ItemDetail } from "./api";
 import { answersCsv, MAX_UPLOAD, toBase64, type FormEntry, type Submission } from "./libraryHelpers";
 
 // ------------------------------------------------------------------------------------------------------------------
-// Media: every image and file, where it's used and whether its alt text is written, with Upload (a draft until approved).
+// Media: every image and file with a thumbnail, where it's used and whether its alt text is written, with Upload (a draft until approved).
 // Forms: every form and how many answers came in; Approvers and Admins can read the answers and download them as CSV.
 // ------------------------------------------------------------------------------------------------------------------
 
 type Media = { itemId: string; path: string; name: string; schema: string; state: string; alt?: string | null; altMissing: boolean; url?: string | null;
+  /** A link Studio can show the file from: the public URL, or a short-lived signed link to the uploaded original. */
+  previewUrl?: string | null;
   width?: number | null; height?: number | null; usedOnCount: number; usedOn: string[] };
+
+const isImageFile = (m: { schema?: string; url?: string | null; previewUrl?: string | null; width?: number | null }) =>
+  m.schema?.toLowerCase() === "image" || !!m.width || /\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(m.previewUrl ?? m.url ?? "");
+
+/** A small picture of an image, or a file mark for anything else. */
+function Thumb({ m, size = 56 }: { m: Media; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  const src = m.previewUrl ?? m.url;
+  if (!src || broken || !isImageFile(m)) return <span className="mthumb file" style={{ width: size, height: size }} aria-hidden>{/\.pdf/i.test(m.path + (src ?? "")) ? "PDF" : "File"}</span>;
+  return <img className="mthumb" src={src} alt="" loading="lazy" width={size} height={size} onError={() => setBroken(true)} />;
+}
 
 export function MediaScreen({ site, onOpen }: { site: string; onOpen: (id: string, name: string) => void }) {
   const [v, setV] = useState<{ media: Media[]; summary: string } | null>(null);
@@ -16,6 +29,7 @@ export function MediaScreen({ site, onOpen }: { site: string; onOpen: (id: strin
   const [up, setUp] = useState<{ file: File | null; alt: string; name: string }>({ file: null, alt: "", name: "" });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [showUpload, setShowUpload] = useState(false);
   const load = useCallback(() => { api<{ media: Media[]; summary: string }>(`/api/media?site=${encodeURIComponent(site)}`).then(setV).catch((e) => setErr((e as Error).message)); }, [site]);
   useEffect(load, [load]);
 
@@ -29,6 +43,7 @@ export function MediaScreen({ site, onOpen }: { site: string; onOpen: (id: strin
         { method: "POST", body: { site, fileName: up.file.name, content, alt: up.alt, name: up.name } });
       setMsg(`${r.summary} It goes live once a page that uses it, or the image itself, is approved.`);
       setUp({ file: null, alt: "", name: "" });
+      setShowUpload(false);
       load();
     } catch (e) { setMsg((e as Error).message); }
     setBusy(false);
@@ -36,40 +51,103 @@ export function MediaScreen({ site, onOpen }: { site: string; onOpen: (id: strin
 
   return (
     <div className="home library">
-      <div className="home-head"><h2 className="grow">Media</h2></div>
+      <div className="home-head"><h2 className="grow">Media</h2>
+        <button className="btn pri" aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>{showUpload ? "Close" : "Upload"}</button></div>
       <div className="scrolly home-body">
         <p className="muted">Images and files. The review checks alt text on every page that uses them.</p>
+        {showUpload && (
+          <form className="invite upload" onSubmit={(e) => { e.preventDefault(); void upload(); }}>
+            <b>Upload</b>
+            <input aria-label="File" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf"
+              onChange={(e) => setUp({ ...up, file: e.target.files?.[0] ?? null })} />
+            <input aria-label="Alt text" placeholder="Alt text: what the image shows" value={up.alt} onChange={(e) => setUp({ ...up, alt: e.target.value })} />
+            <input aria-label="Name" placeholder="Name (optional)" value={up.name} onChange={(e) => setUp({ ...up, name: e.target.value })} />
+            <button className="btn pri" type="submit" disabled={busy || !up.file}>{busy ? "Uploading…" : "Upload"}</button>
+            <span className="small muted">Images need alt text. A new file is a draft until it's approved.</span>
+          </form>
+        )}
+        {msg && <p className="small" role="status">{msg}</p>}
         {err && <p className="error">{err}</p>}
         {v && <p>{v.summary}</p>}
         {!v && !err && <p className="muted">Loading…</p>}
         {v && (
           <table className="ac-table">
-            <thead><tr><th>File</th><th>Used on</th><th>Alt text</th><th /></tr></thead>
+            <thead><tr><th aria-label="Picture" /><th>File</th><th>Used on</th><th>Alt text</th><th /></tr></thead>
             <tbody>
               {v.media.map((m) => (
                 <tr key={m.itemId}>
+                  <td className="mthumb-cell"><button className="linkish" aria-label={`Open ${m.name}`} onClick={() => onOpen(m.itemId, m.name)}><Thumb m={m} /></button></td>
                   <td><b>{m.name}</b><small>{m.path}{m.width && m.height ? ` · ${m.width}×${m.height}` : ""}{m.state !== "live" ? ` · ${m.state.replace(/_/g, " ")}` : ""}</small></td>
                   <td>{m.usedOnCount === 0 ? <span className="muted">Not used on a live page</span> : <>{m.usedOn.join(", ")}{m.usedOnCount > m.usedOn.length ? ` and ${m.usedOnCount - m.usedOn.length} more` : ""}</>}</td>
                   <td>{m.altMissing ? <span className="pill warn">Missing</span> : m.alt ? <span title={m.alt}>{m.alt.length > 60 ? m.alt.slice(0, 60) + "…" : m.alt}</span> : <span className="muted">Not an image</span>}</td>
                   <td><button className="btn ghost sm" onClick={() => onOpen(m.itemId, m.name)}>Open</button></td>
                 </tr>
               ))}
-              {v.media.length === 0 && <tr><td colSpan={4} className="muted">No images or files yet.</td></tr>}
+              {v.media.length === 0 && <tr><td colSpan={5} className="muted">No images or files yet. Use Upload to add one.</td></tr>}
             </tbody>
           </table>
         )}
-        <form className="invite upload" onSubmit={(e) => { e.preventDefault(); void upload(); }}>
-          <b>Upload</b>
-          <input aria-label="File" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf"
-            onChange={(e) => setUp({ ...up, file: e.target.files?.[0] ?? null })} />
-          <input aria-label="Alt text" placeholder="Alt text: what the image shows" value={up.alt} onChange={(e) => setUp({ ...up, alt: e.target.value })} />
-          <input aria-label="Name" placeholder="Name (optional)" value={up.name} onChange={(e) => setUp({ ...up, name: e.target.value })} />
-          <button className="btn" type="submit" disabled={busy || !up.file}>{busy ? "Uploading…" : "Upload"}</button>
-          <span className="small muted">Images need alt text. A new file is a draft until it's approved.</span>
-        </form>
-        {msg && <p className="small" role="status">{msg}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * The top of an opened image or file: the picture itself, its size, and Replace, which uploads a new file into this item's draft
+ * (upload_media with item). The address, width and height below are set by the file, so the form shows them without letting them change.
+ */
+export function MediaFile({ detail, canEdit, onChanged }: { detail: ItemDetail; canEdit: boolean; onChanged: () => void }) {
+  const item = detail.item;
+  const fields = (detail.fields ?? {}) as Record<string, any>;
+  const [entry, setEntry] = useState<Media | null | undefined>(undefined);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ media: Media[] }>(`/api/media?site=${encodeURIComponent(item.site)}`)
+      .then((v) => { if (live) setEntry(v.media.find((m) => m.itemId === item.id) ?? null); }, () => { if (live) setEntry(null); });
+    return () => { live = false; };
+  }, [item.site, item.id, detail.latest?.id]);
+
+  const m: Media = entry ?? { itemId: item.id, path: item.path, name: item.name, schema: item.schema ?? "", state: "", altMissing: false, usedOnCount: 0, usedOn: [],
+    url: typeof fields.url === "string" && /^https:\/\//.test(fields.url) ? fields.url : null, width: fields.width ?? null, height: fields.height ?? null };
+  const src = m.previewUrl ?? m.url;
+  const readOnly = !canEdit || detail.latest?.state === "in_review";
+
+  const replace = async () => {
+    if (!file) return;
+    if (file.size > MAX_UPLOAD) { setMsg({ err: "That file is over 10 MB." }); return; }
+    setBusy(true); setMsg({});
+    try {
+      const content = toBase64(new Uint8Array(await file.arrayBuffer()));
+      await api("/api/media/upload", { method: "POST", body: { site: item.site, fileName: file.name, content, item: item.id } });
+      setMsg({ ok: "Replaced in the draft. Pages that use it show the new file once it's approved." });
+      setFile(null); if (input.current) input.current.value = "";
+      onChanged();
+    } catch (e) { setMsg({ err: (e as Error).message }); }
+    setBusy(false);
+  };
+
+  return (
+    <section className="mfile">
+      <div className="mfile-pic">
+        {src && isImageFile(m) ? <a href={src} target="_blank" rel="noreferrer" title="Open the full size"><img src={src} alt={typeof fields.alt === "string" ? fields.alt : ""} /></a>
+          : src ? <a className="btn ghost" href={src} target="_blank" rel="noreferrer">Open the file ↗</a>
+          : <p className="note">{entry === undefined ? "Loading the picture…" : "No picture to show."}</p>}
+      </div>
+      <p className="small muted">{[m.width && m.height ? `${m.width} × ${m.height} px` : "", m.usedOnCount ? `Used on ${m.usedOn.join(", ")}${m.usedOnCount > m.usedOn.length ? ` and ${m.usedOnCount - m.usedOn.length} more` : ""}` : "Not used on a live page yet"].filter(Boolean).join(" · ")}</p>
+      {!readOnly && (
+        <div className="mfile-replace">
+          <input ref={input} aria-label="New file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf"
+            onChange={(e) => { setFile(e.target.files?.[0] ?? null); setMsg({}); }} />
+          <button className="btn ghost sm" disabled={!file || busy} onClick={() => void replace()}>{busy ? "Uploading…" : "Replace file"}</button>
+        </div>
+      )}
+      {msg.ok && <p className="ok small" role="status">{msg.ok}</p>}
+      {msg.err && <p className="error small" role="alert">{msg.err}</p>}
+    </section>
   );
 }
 

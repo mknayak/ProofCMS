@@ -11,8 +11,9 @@ namespace ProofCMS.Services.Library;
 // every form with how many people sent it. Read-only; uploads go through upload_media, answers through list_form_submissions.
 // ------------------------------------------------------------------------------------------------------------------
 
+/// <param name="PreviewUrl">Where Studio can show the file: the public URL, or a short-lived signed link to the uploaded original.</param>
 public sealed record MediaEntry(string ItemId, string Path, string Name, string Schema, string State, string? Alt, bool AltMissing, string? Url,
-    int? Width, int? Height, int UsedOnCount, IReadOnlyList<string> UsedOn);
+    int? Width, int? Height, int UsedOnCount, IReadOnlyList<string> UsedOn, string? PreviewUrl = null);
 
 public sealed record MediaLibraryView(string Site, IReadOnlyList<MediaEntry> Media, int AltMissing, string Summary);
 
@@ -40,10 +41,12 @@ public sealed class MediaLibrary(CmsContext ctx)
             var users = (await s.References.ListToItemAsync(item.Id, ct))
                 .Where(r => byId.TryGetValue(r.FromItemId, out var from) && from.LiveVersionId == r.FromVersionId)
                 .Select(r => byId[r.FromItemId].Name).Distinct().ToList();
-            var url = f["url"] is JsonValue u && u.TryGetValue<string>(out var us) && (us.StartsWith("https://") || us.StartsWith("http://")) ? us : null;
+            var raw = f["url"] is JsonValue u && u.TryGetValue<string>(out var us) ? us : null;
+            var url = raw is not null && (raw.StartsWith("https://") || raw.StartsWith("http://")) ? raw : null;
+            var preview = url ?? (MediaRef.TryParse(raw, out var file) ? ctx.Preview.MediaUrlFor(st.Key, file, ctx.Clock.UtcNow) : null);
             list.Add(new MediaEntry(item.Id, item.Path, item.Name, schema, item.LiveVersionId == v.Id ? "live" : Shape.State(v.State), alt, isImage && alt is null, url,
                 f["width"] is JsonValue w && w.TryGetValue<int>(out var wi) ? wi : null, f["height"] is JsonValue h && h.TryGetValue<int>(out var hi) ? hi : null,
-                users.Count, users.Take(5).ToList()));
+                users.Count, users.Take(5).ToList(), preview));
         }
         var missing = list.Count(m => m.AltMissing);
         var summary = list.Count == 0 ? "No images or files on this site yet."

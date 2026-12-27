@@ -70,16 +70,59 @@ public sealed class BrowseHierarchy(CmsContext ctx)
         return await NodeAsync(s, st, root, Math.Clamp(depth, 0, 4), skip, Math.Clamp(take, 1, 200), ct);
     }
 
-    private async Task<TreeNode> NodeAsync(IStoreSession s, Site site, Item item, int depth, int skip, int take, CancellationToken ct)
+    private async Task<TreeNode> NodeAsync(IStoreSession s, Site site, Item item, int depth, int skip, int take, CancellationToken ct,
+        Dictionary<string, string?>? sequenceFields = null)
     {
+        sequenceFields ??= new Dictionary<string, string?>(StringComparer.Ordinal);
         var children = await s.Items.ListChildrenAsync(site.Id, item.Id, depth > 0 ? skip : 0, depth > 0 ? take : 201, ct);
         List<TreeNode>? list = null;
         if (depth > 0)
         {
             list = [];
-            foreach (var c in children) list.Add(await NodeAsync(s, site, c, depth - 1, 0, take, ct));
+            foreach (var c in await InReadingOrderAsync(s, children, sequenceFields, ct))
+                list.Add(await NodeAsync(s, site, c, depth - 1, 0, take, ct, sequenceFields));
         }
         return new TreeNode(await Shape.ItemAsync(s, item, ct, site), children.Count, list);
+    }
+
+    /// <summary>
+    /// Pages whose type sequences them (<c>"x-sequence"</c>, e.g. a blog post's series) are listed in reading order, as the site
+    /// shows them: grouped by the value they share, then by their <c>order</c> field, then name. Other children keep the store's
+    /// order, ahead of them. Read from each page's latest version, so a draft's new order shows straight away.
+    /// </summary>
+    private static async Task<IReadOnlyList<Item>> InReadingOrderAsync(IStoreSession s, IReadOnlyList<Item> children,
+        Dictionary<string, string?> sequenceFields, CancellationToken ct)
+    {
+        var sequenced = new List<(Item Item, string Group, double Order)>();
+        var rest = new List<Item>();
+        foreach (var c in children)
+        {
+            string? field = null;
+            if (c.Kind == ItemKind.Page && c.SchemaId is not null && c.LatestVersionId is not null)
+            {
+                if (!sequenceFields.TryGetValue(c.SchemaId, out field))
+                {
+                    var schema = await s.Schemas.GetAsync(c.SchemaId, ct);
+                    var current = schema?.CurrentVersionId is null ? null : await s.Schemas.GetVersionAsync(schema.CurrentVersionId, ct);
+                    field = current is null ? null : ProofCMS.Publishing.PostLists.SequenceField(Json.ParseObject(current.Json));
+                    sequenceFields[c.SchemaId] = field;
+                }
+            }
+            var version = field is null ? null : await s.Versions.GetAsync(c.LatestVersionId!, ct);
+            var fields = version is null ? null : Json.ParseObject(version.Fields);
+            var group = fields is null || field is null ? null : ProofCMS.Publishing.PostLists.SequenceValue(fields[field]);
+            if (fields is null || group is null) { rest.Add(c); continue; }
+            var order = fields["order"] is JsonValue o && o.TryGetValue<double>(out var n) ? n : double.MaxValue;
+            sequenced.Add((c, group, order));
+        }
+        if (sequenced.Count == 0) return children;
+        var groups = sequenced.Select(x => x.Group).Distinct().ToList();
+        return rest.Concat(sequenced
+                .OrderBy(x => groups.IndexOf(x.Group))
+                .ThenBy(x => x.Order)
+                .ThenBy(x => x.Item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(x => x.Item))
+            .ToList();
     }
 }
 

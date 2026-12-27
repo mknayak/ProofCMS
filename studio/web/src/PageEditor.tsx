@@ -1,12 +1,12 @@
 /**
  * The page editor (canvas Edit tab for pages) and the new-page and submit screens. Every button calls one ProofCMS tool through
- * /api/actions (set_seo, move_page, edit_blocks, set_brief, create_page, submit_for_approval), so it works with no AI and costs no
- * tokens. Each change goes to the draft only; nothing reaches visitors until the page is approved.
+ * /api/actions (set_seo, move_page, edit_blocks, set_brief, create_page, submit_for_approval) or /api/edit (update_draft for the
+ * page type's own fields), so it works with no AI and costs no tokens. Each change goes to the draft only; nothing reaches visitors until the page is approved.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, runAction as act, type ActResult, type Brief, type ContentList, type ItemDetail, type ReviewPathView } from "./api";
 import { addressFor, slugify } from "./pageAddress";
-import { BlockEditor, loadSchema, SaveBar, studioSearch } from "./schema-form/EditPanel";
+import { BlockEditor, ItemFields, loadSchema, SaveBar, studioSearch } from "./schema-form/EditPanel";
 import { SchemaForm } from "./schema-form/SchemaForm";
 import { blockProblems } from "./schema-form/problems";
 import { prune, validate, type JObj, type Problem } from "./schema-form/validate";
@@ -30,13 +30,20 @@ export function PageEditor({ detail, canEdit, preview, onChanged, onOpen }: {
   const data = (fields.zones ?? {}) as Record<string, JObj[]>;
   const zones = [...new Set([...Object.keys(outline), ...Object.keys(data)])];
 
+  const [hidePreview, setHidePreview] = useState(false);
+
   return (
-    <div className="peditor">
+    <div className={`peditor ${hidePreview ? "no-preview" : ""}`}>
       <div className="peditor-form pad">
+        <button type="button" className="btn ghost sm peditor-toggle" aria-pressed={!hidePreview} onClick={() => setHidePreview(!hidePreview)}>
+          {hidePreview ? "Show the preview" : "Hide the preview"}</button>
         {!canEdit && <p className="note">You can look, but editing needs the author role on this site.</p>}
         {canEdit && detail.latest?.state === "in_review" && <p className="note">This version is with reviewers. Withdraw it to edit.</p>}
         {canEdit && detail.latest?.state === "pending_approval" && <p className="note">This version is waiting for an approver. A change starts a new draft and takes it out of their queue.</p>}
         <PageDetails detail={detail} readOnly={readOnly} onChanged={onChanged} />
+        {/* The page type's own fields (a post's summary, author, series, order, tags, hero image…), between the details and the body. */}
+        {item.schema && <ItemFields key={`${item.id}-${detail.latest?.id}`} detail={detail} schemaKey={item.schema} readOnly={readOnly} onReload={onChanged}
+          heading={`${item.schema.replace(/([a-z])([A-Z])/g, "$1 $2")} fields`} />}
         {zones.map((zone) => (
           <Zone key={zone} detail={detail} zone={zone} blocks={data[zone] ?? []} allow={outline[zone]?.allow ?? []} max={outline[zone]?.max ?? null}
             readOnly={readOnly} onChanged={onChanged} onOpen={onOpen} />
