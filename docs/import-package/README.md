@@ -174,12 +174,17 @@ Two ways in, both for Developers who are also Authors on the site (the import wr
 
 ## Try it on a local ProofCMS
 
-The [`example/`](example/) package works on any site with the blog, learning and techwayfit packages. On Windows (PowerShell),
-from the repository folder:
+The [`example/`](example/) package works on any site with the blog and learning packages and two extra fields on Blog post. On
+Windows (PowerShell), from the repository folder:
 
-1. Install the packages on your site and add the techwayfit fields to Blog post: as a Developer, `manage_packages` with
-   `action=install` for `blog`, `learning` and `techwayfit`, then the techwayfit package's prompt "Add reading time and quiz links to
-   blog posts".
+1. As a Developer, `manage_packages` with `action=install` for `blog` and `learning`, then save this as Blog post, the site's own
+   fields on top of the blog package's (`x-extends`):
+
+   ```json
+   { "x-extends": "BlogPost", "properties": {
+     "reading_time": { "type": "integer", "minimum": 1, "maximum": 600, "description": "Minutes to read" },
+     "quiz": { "type": "object", "x-ref": { "kind": "page", "schema": "Quiz" }, "x-ui": { "label": "Quiz" }, "description": "The quiz page for this post, if it has one" } } }
+   ```
 2. Make sure your user is in the site's Developers and Authors groups (Studio, Admin > Users and roles).
 3. Zip the example: `Compress-Archive -Path docs\import-package\example\* -DestinationPath $env:TEMP\example.zip -Force`.
 4. In Studio, open **Import**, pick the .zip and press **Check**. The report lists 9 items to create (5 pages, a series, an author, an

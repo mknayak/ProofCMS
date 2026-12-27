@@ -1,4 +1,0 @@
-{%- comment -%} The blog's code block in the redesign's editor frame: three dots and the language over the code. {%- endcomment -%}
-{%- assign lang = data.language | str | default: "plaintext" -%}
-{%- assign caption = data.caption | str -%}
-<figure class="blog-code twf-code"><div class="twf-code-bar" aria-hidden="true"><span class="twf-editor-dots"><i></i><i></i><i></i></span><span>{{ lang }}</span></div><pre><code class="language-{{ lang }}">{{ data.code | str }}</code></pre>{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>

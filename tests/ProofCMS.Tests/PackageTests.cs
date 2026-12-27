@@ -176,6 +176,36 @@ public class PackageTests
         Assert.Contains(Assert.Throws<CmsException>(() => PackageFormat.Parse(unknownFeature)).Details, d => d.Contains("time-travel"));
     }
 
+    /// <summary>
+    /// A site's own package that once shipped built in (techwayfit did, up to 2.0.0) now lives with the site: a site that installed the
+    /// built-in copy keeps it, and moves to the site's own copy by upgrading with that package's files at a higher version.
+    /// </summary>
+    [Fact]
+    public async Task A_package_that_left_the_built_ins_upgrades_from_its_files()
+    {
+        var cms = await CreateAsync();
+        var packages = new ManagePackages(cms.Ctx);
+        await packages.InstallAsync(cms.Admin, "demo", null, Faq(), WriteOptions.Default);
+        await using (var s = await cms.Store.OpenAsync())
+        {
+            var site = (await s.Sites.GetByKeyAsync("demo"))!;
+            var record = (await s.Packages.FindAsync(site.Id, "faq"))!;
+            record.Source = "built-in";     // as installed from a built-in package that ProofCMS no longer ships
+            await s.Packages.UpdateAsync(record);
+            await s.CommitAsync();
+        }
+        Assert.Null(PackageLibrary.Files("faq"));
+        var listed = (await packages.ListAsync(cms.Admin, "demo")).Installed.Single(p => p.Name == "faq");
+        Assert.Equal("built-in", listed.Source);
+
+        await Assert.ThrowsAsync<CmsException>(() => packages.UpgradeAsync(cms.Admin, "demo", "faq", null, false, WriteOptions.Default));
+
+        var up = await packages.UpgradeAsync(cms.Admin, "demo", null, Faq("1.1.0"), false, WriteOptions.Default);
+        Assert.Equal("1.0.0", up.Data.From);
+        var after = (await packages.ListAsync(cms.Admin, "demo")).Installed.Single(p => p.Name == "faq");
+        Assert.Equal(("1.1.0", "uploaded"), (after.Version, after.Source));
+    }
+
     [Fact]
     public async Task Minor_versions_may_only_add_and_major_versions_wait_for_accept_breaking()
     {
