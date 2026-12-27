@@ -334,7 +334,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       <header className="top">
         {narrow && mode === "author" && !home && pane === "canvas" && detail
           ? <button className="icon-btn burger" aria-label="Back to the list" onClick={() => setPane("nav")}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-          : <button className="icon-btn burger" aria-label={narrow ? "Open the menu" : "Show or hide the menu"} aria-expanded={narrow ? drawer : menuShown}
+          : <button className="icon-btn burger" aria-label={narrow ? "Open the menu" : menuShown ? "Fold the menu to icons" : "Show the menu names"} aria-expanded={narrow ? drawer : menuShown}
               onClick={() => (narrow ? setDrawer(true) : setMenuShown((v) => !v))}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>}
         <span className="brand">ProofCMS <b>Studio</b></span>
         {narrow && mode === "author" && !home && pane === "canvas" && detail && <span className="top-title">{detail.item.name}</span>}
@@ -349,7 +349,7 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
       </header>
 
       <div className="shell">
-      {site && !narrow && menuShown && <SideMenu area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} work={work}
+      {site && !narrow && <SideMenu compact={!menuShown} area={area} canApprove={canApprove} isSiteAdmin={isSiteAdmin} canReadProof={canReadProof} auditorOnly={auditorOnly} lite={edition === "lite"} jobs={canCreate || canApprove} copilot={aiReady} imports={canImport} work={work}
         onArea={goArea} />}
       <div className="area">
       {!site ? (
@@ -478,22 +478,48 @@ function Studio({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 // workspace on the /web and /data trees; Reviews is the approver's queue; Admin is the site's settings and rules.
 // ------------------------------------------------------------------------------------------------------------------
 
-function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, work, onArea }: {
+/** compact folds the menu to a rail of icons (the menu button switches it; Studio remembers), leaving the room to the page. */
+function SideMenu({ area, canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, work, onArea, compact }: {
   area: Area; canApprove: boolean; isSiteAdmin: boolean; canReadProof: boolean; auditorOnly: boolean; lite: boolean; jobs: boolean; copilot: boolean; imports: boolean; work: any; onArea: (a: Area) => void;
+  compact?: boolean;
 }) {
   const w = work?.work;
   const items = menuItems({ canApprove, isSiteAdmin, canReadProof, auditorOnly, lite, jobs, copilot, imports, mine: workCount(w), queue: work?.queue?.length ?? 0 });
   const shown: Area = area === "change" ? "home" : area; // "Change something everywhere" opens from Home
   return (
-    <nav className="side" aria-label="Studio">
+    <nav className={`side ${compact ? "compact" : ""}`} aria-label="Studio">
       {items.map((m) => (
-        <button key={m.area} className={shown === m.area ? "on" : ""} aria-current={shown === m.area ? "page" : undefined} onClick={() => onArea(m.area)}>
-          <span className="grow">{m.label}</span>
+        <button key={m.area} className={shown === m.area ? "on" : ""} aria-current={shown === m.area ? "page" : undefined} onClick={() => onArea(m.area)}
+          title={compact ? (m.count ? `${m.label} (${m.count})` : m.label) : undefined} aria-label={compact ? m.label : undefined}>
+          <MenuIcon area={m.area} />
+          <span className="grow side-label">{m.label}</span>
           {m.count ? <em className="cnt">{m.count}</em> : null}
         </button>
       ))}
     </nav>
   );
+}
+
+const MENU_ICONS: Record<Area, string> = {
+  home: "M4 11l8-7 8 7M6 10v10h12V10",
+  copilot: "M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM19 17l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z",
+  pages: "M7 3h7l5 5v13H7zM14 3v5h5",
+  shared: "M4 7h16v12H4zM8 7V4h8v3",
+  media: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  forms: "M5 4h14v16H5zM9 9h6M9 13h6M9 17h3",
+  health: "M3 12h4l2-5 4 10 2-5h6",
+  jobs: "M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z",
+  reviews: "M4 12l5 5L20 6",
+  proof: "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z",
+  trust: "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4",
+  audit: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
+  admin: "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2",
+  change: "M4 7h13l-3-3M20 17H7l3 3",
+  import: "M12 3v12M7 10l5 5 5-5M4 19h16",
+};
+
+function MenuIcon({ area }: { area: Area }) {
+  return <svg className="side-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={MENU_ICONS[area]} /></svg>;
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -938,6 +964,7 @@ function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
+  const [tall, setTall] = useState(900); // the page's height in CSS pixels before scaling: at least 900, or enough to fill the stage
   const preview = detail.preview;
   const expired = preview?.expiresAt ? new Date(preview.expiresAt).getTime() < Date.now() : false;
 
@@ -953,7 +980,12 @@ function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setScale(Math.min(1, (el.clientWidth - 28) / (device === "mobile" ? 390 : 1280))));
+    const ro = new ResizeObserver(() => {
+      const k = Math.min(1, (el.clientWidth - 28) / (device === "mobile" ? 390 : 1280));
+      setScale(k);
+      // Fill the stage's height too, so a short, wide preview isn't a thin strip. Floored, so it never grows the stage it measures.
+      setTall(Math.max(900, Math.floor((el.clientHeight - 30) / Math.max(k, 0.05))));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [device]);
@@ -977,10 +1009,10 @@ function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
         {expired && <span className="meta error">Link expired, refresh</span>}
       </div>
       <div className="stage" ref={box}>
-        <div className="frame" style={{ width: w * scale, height: 900 * scale }}>
+        <div className="frame" style={{ width: w * scale, height: Math.floor(tall * scale) }}>
           {/* Scripts on (the picker), but an opaque origin: the preview can't reach Studio's cookies or DOM. */}
           <iframe ref={frame} title="Preview" src={src} sandbox="allow-scripts allow-popups"
-            style={{ width: w, height: 900, transform: `scale(${scale})` }} />
+            style={{ width: w, height: tall, transform: `scale(${scale})` }} />
         </div>
       </div>
       </div>

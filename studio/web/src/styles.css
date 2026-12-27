@@ -61,6 +61,12 @@ a { color: inherit; }
 .side button:hover { background: var(--bg); }
 .side button.on { background: var(--ink); color: var(--bg); }
 .side button.on .cnt { background: var(--red); color: #fff; }
+.side-icon { flex: none; }
+/* Folded to icons: the names go to tooltips, a count becomes a dot on the icon. */
+.side.compact { width: 56px; padding: 10px 6px; align-items: center; }
+.side.compact button { width: 44px; justify-content: center; padding: 0; position: relative; }
+.side.compact .side-label { display: none; }
+.side.compact .cnt { position: absolute; top: 4px; right: 4px; min-width: 0; width: 8px; height: 8px; padding: 0; font-size: 0; border-radius: 50%; background: var(--red); }
 .area { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .area > .admin-console { height: auto; flex: 1; }
 .nav-title { margin: 0; padding-left: 6px; font-size: 14px; font-weight: 800; font-stretch: 112%; }
@@ -169,15 +175,17 @@ a { color: inherit; }
 .preview-main { display: contents; }
 .preview .toolbar { order: 0; } .preview-side { order: 1; } .preview .stage { order: 2; }
 /* A picked block's form open: the form on the left, the page on the right and in view while it scrolls. */
-.preview.split { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); align-items: start; }
-.preview.split .preview-side { position: sticky; top: 0; max-height: calc(100vh - 190px); overflow: auto; padding-top: 10px; border-right: 1px solid var(--line); }
+/* The page takes 60% of the canvas and the form 40%. Placed explicitly, so the order rules above don't swap them. */
+.preview.split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); align-items: start; } /* page 60%, form 40% */
+.preview.split .preview-main { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; position: sticky; top: 0; min-width: 0; height: calc(100vh - 190px); min-height: 420px; }
+.preview.split .preview-side { grid-column: 2; grid-row: 1; position: sticky; top: 0; max-height: calc(100vh - 190px); overflow: auto; padding-top: 10px; border-left: 1px solid var(--line); }
 .preview.split .preview-side .askbar { margin: 0 10px 10px; }
-.preview.split .preview-main { display: flex; flex-direction: column; position: sticky; top: 0; min-width: 0; }
+.preview.split .stage { min-height: 0; overflow: hidden; }
 .canvas-body { container-type: inline-size; }
 @container (max-width: 760px) {
   .preview.split { display: flex; }
   .preview.split .preview-main { display: contents; }
-  .preview.split .preview-side { position: static; max-height: none; overflow: visible; border-right: 0; padding-top: 0; }
+  .preview.split .preview-side { position: static; max-height: none; overflow: visible; border-left: 0; padding-top: 0; }
   /* Narrow: the form scrolls inside the ask bar, so the page stays on screen under it. */
   .askbar.editing { max-height: 48vh; overflow: auto; }
 }
@@ -246,6 +254,7 @@ a { color: inherit; }
   .hide-sm { display: none; }
   .shell { flex-direction: column; }
   .side { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+  .side.compact { width: auto; flex-direction: row; padding: 6px 8px; }
   .side button { flex: none; min-height: 40px; }
   .top select { max-width: 40vw; }
   .mtabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
@@ -423,7 +432,7 @@ a { color: inherit; }
 }
 
 /* Page editor: the form beside the live preview; stacks on narrow screens. */
-.peditor { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 1.1fr); min-height: 100%; }
+.peditor { display: grid; grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); min-height: 100%; } /* form 40%, preview 60% */
 .peditor-form { display: grid; gap: 18px; align-content: start; border-right: 1px solid var(--line); }
 .peditor-preview { position: sticky; top: 0; align-self: start; height: calc(100vh - 220px); min-height: 420px; display: flex; flex-direction: column; }
 .peditor-preview > * { flex: 1; min-height: 0; }

@@ -35,7 +35,7 @@ Optional: `GET /api/screenshot` (full-page PNG of a preview link) needs `npx pla
 
 ## The left menu
 
-Every part of Studio is one click away in the menu on the left. The ☰ button hides it on a computer; on a phone (under 720px wide) it opens the menu as a drawer, the workspace switches between **List**, **Chat** and **View** from a bar at the bottom, an opened page fills the screen with a back button, and editing a picked block opens as a sheet from the bottom. Between 720 and 980px the menu is a row across the top:
+Every part of Studio is one click away in the menu on the left. The ☰ button folds it to a rail of icons on a computer (names show as tooltips, and Studio remembers the choice), leaving the room to the page; the page preview takes 60% of the canvas and the form 40%, on the Fields tab and on the Page tab while a block's form is open; on a phone (under 720px wide) it opens the menu as a drawer, the workspace switches between **List**, **Chat** and **View** from a bar at the bottom, an opened page fills the screen with a back button, and editing a picked block opens as a sheet from the bottom. Between 720 and 980px the menu is a row across the top:
 
 | Menu | What's there |
 |---|---|
