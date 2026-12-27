@@ -439,7 +439,7 @@ app.post("/api/media/upload", express.json({ limit: "15mb" }), need, wrap(async 
   try {
     res.json(await once(S(res), "upload_media", {
       site: String(b.site ?? ""), file_name: String(b.fileName ?? "upload"), content_base64: b.content, alt: str(b.alt), name: str(b.name),
-      idempotency_key: newId("up"),
+      item: str(b.item), idempotency_key: newId("up"),
     }));
   } catch (e) {
     if (e instanceof ProofCmsError) return res.status(400).json({ error: errorText(e.message), problems: problemsOf(e.message) });

@@ -169,6 +169,21 @@ public class BlogPackageTests
     }
 
     [Fact]
+    public async Task The_page_tree_lists_posts_in_a_series_in_reading_order()
+    {
+        var cms = await CmsWithBlogAsync();
+        var series = await ItemAsync(cms, "Series", "Patterns", """{ "title": "Patterns" }""");
+        await PostAsync(cms, "/mid", "Mid", InSeries(series, 3), publish: false);
+        await PostAsync(cms, "/alpha", "Alpha", InSeries(series, 2), publish: false);
+        await PostAsync(cms, "/zeta", "Zeta", InSeries(series, 1), publish: false);
+
+        // Studio's navigator reads browse_hierarchy: the posts come in series order (by their order field), not by name.
+        var tree = await new Services.Shared.BrowseHierarchy(cms.Ctx).ExecuteAsync(cms.Admin, "demo", Paths.WebRoot, 1, take: 200);
+        var posts = tree.Children!.Select(c => c.Item.Name).Where(n => n is "Mid" or "Alpha" or "Zeta").ToList();
+        Assert.Equal(new[] { "Zeta", "Alpha", "Mid" }, posts);
+    }
+
+    [Fact]
     public async Task The_blog_theme_draws_the_series_and_loads_mermaid_only_where_a_diagram_is()
     {
         var cms = await CmsWithBlogAsync();

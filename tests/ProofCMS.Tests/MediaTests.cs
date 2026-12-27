@@ -98,6 +98,10 @@ public class MediaTests
         var again = await new UploadMedia(cms.Ctx).ExecuteAsync(author, new UploadMediaInput("demo", "office-party.png", Png, Alt: "Again"), WriteOptions.Default);
         Assert.Equal(file.File, again.Data.File.File);
         Assert.Single(cms.MediaOriginals.Files);
+
+        // Studio's Media screen shows the uploaded original through a short-lived signed link, so it can draw a thumbnail.
+        var listed = (await new Services.Library.MediaLibrary(cms.Ctx).ExecuteAsync(cms.Approver, "demo")).Media.First(m => m.Path == up.Data.Path);
+        Assert.Contains($"/media/demo/{file.File}?exp=", listed.PreviewUrl);
     }
 
     [Fact]

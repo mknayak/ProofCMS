@@ -6,6 +6,7 @@
 .eblock { border: 1px solid var(--line); border-radius: 6px; }
 .eblock.open { border-color: var(--ink); }
 .eblock-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 8px 12px; min-height: 40px; }
+.eblock-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eblock.shared { padding-bottom: 4px; } .eblock.shared .note { padding: 0 12px 8px; }
 .eblock-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
 .meta.warn { color: var(--warn); }
@@ -35,7 +36,24 @@
 .frich-bar { display: flex; flex-wrap: wrap; gap: 2px; }
 .frich-bar button { border: 1px solid var(--line); background: var(--bg); border-radius: 4px; min-width: 32px; min-height: 28px; font-size: 13px; padding: 0 6px; }
 .frich-bar button:hover { border-color: var(--ink); }
-.frich textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.frich-bar button.on { background: var(--soft); border-color: var(--ink); }
+.frich-sp { flex: 1; }
+.frich-source { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.frich-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.frich-link input { flex: 1 1 220px; }
+.frich-edit { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 8px 12px; min-height: 8em; max-height: 32em; overflow: auto;
+  max-width: 720px; font-size: 15px; line-height: 1.55; outline: none; overflow-wrap: anywhere; }
+.frich-edit:focus { border-color: var(--ink); box-shadow: 0 0 0 2px #0000000f; }
+.frich-edit[contenteditable="false"] { background: var(--soft); }
+.frich-edit:empty::before { content: "Start writing…"; color: var(--mute); }
+.frich-edit > :first-child { margin-top: 0; } .frich-edit > :last-child { margin-bottom: 0; }
+.frich-edit p, .frich-edit ul, .frich-edit ol, .frich-edit blockquote, .frich-edit pre { margin: 0 0 .7em; }
+.frich-edit h2 { font-size: 1.3em; margin: .9em 0 .4em; } .frich-edit h3 { font-size: 1.12em; margin: .8em 0 .35em; } .frich-edit h4 { font-size: 1em; margin: .7em 0 .3em; }
+.frich-edit ul, .frich-edit ol { padding-left: 1.4em; }
+.frich-edit blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: inherit; }
+.frich-edit code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: var(--soft); padding: 0 3px; border-radius: 3px; }
+.frich-edit pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--soft); padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; }
+.frich-edit a { text-decoration: underline; }
 .fref { display: grid; gap: 6px; }
 .fref-cur { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .fref-search { display: flex; gap: 6px; } .fref-search input { flex: 1; }

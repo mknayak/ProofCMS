@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./schema-form.css";
 import { isMultiline } from "./layout";
 import { CHOICES, TYPE_PROPERTY, componentKeys, formatOf, isActive, linkProblem, type JObj, type Problem } from "./validate";
+import { cleanTree, escapeHtml, parseHtml, serialize, toEditorHtml, type RawNode } from "./richText";
 
 /** Finds items for the media and item pickers: Studio uses /api/search, the MCP app calls search_content through its host. */
 export type SearchFn = (query: string, opts: { site: string; kind?: string; schema?: string }) => Promise<SearchHit[]>;
@@ -34,11 +35,12 @@ function orderedProps(schema: JObj, hide: string[]): Array<[string, JObj]> {
   return props.map((e, i) => ({ e, o: rank(e, i) })).sort((a, b) => a.o - b.o).map((x) => x.e);
 }
 
-export function SchemaForm({ schema, value, onChange, site, errors, search, hide = [], readOnly }: {
-  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; search: SearchFn; hide?: string[]; readOnly?: boolean;
+/** lock names top-level fields shown but not editable (a media item's file address and size, set by the upload). */
+export function SchemaForm({ schema, value, onChange, site, errors, search, hide = [], lock = [], readOnly }: {
+  schema: JObj; value: JObj; onChange: (v: JObj) => void; site: string; errors: Problem[]; search: SearchFn; hide?: string[]; lock?: string[]; readOnly?: boolean;
 }) {
   const ctx: Ctx = { site, errors, readOnly, search };
-  return <div className="sform"><ObjectFields path="$" schema={schema} value={value} onChange={onChange} ctx={ctx} hide={hide} /></div>;
+  return <div className="sform"><ObjectFields path="$" schema={schema} value={value} onChange={onChange} ctx={ctx} hide={hide} lock={lock} /></div>;
 }
 
 function Errors({ ctx, path }: { ctx: Ctx; path: string }) {
@@ -49,8 +51,8 @@ function Errors({ ctx, path }: { ctx: Ctx; path: string }) {
 const hasError = (ctx: Ctx, path: string) => ctx.errors.some((e) => e.path === path);
 const hasErrorWithin = (ctx: Ctx, path: string) => ctx.errors.some((e) => e.path === path || e.path.startsWith(path + ".") || e.path.startsWith(path + "["));
 
-function ObjectFields({ path, schema, value, onChange, ctx, hide = [] }: {
-  path: string; schema: JObj; value: JObj; onChange: (v: JObj) => void; ctx: Ctx; hide?: string[];
+function ObjectFields({ path, schema, value, onChange, ctx, hide = [], lock = [] }: {
+  path: string; schema: JObj; value: JObj; onChange: (v: JObj) => void; ctx: Ctx; hide?: string[]; lock?: string[];
 }) {
   const required: string[] = Array.isArray(schema.required) ? schema.required : [];
   const set = (k: string, v: unknown) => {
@@ -66,7 +68,7 @@ function ObjectFields({ path, schema, value, onChange, ctx, hide = [] }: {
       <Errors ctx={ctx} path={`${path}.${TYPE_PROPERTY}`} />
       {orderedProps(schema, hide).map(([name, p]) => isActive(p, value) && (
         <Field key={name} path={`${path}.${name}`} name={name} prop={p} value={value[name]} required={required.includes(name)}
-          onChange={(v) => set(name, v)} ctx={ctx} />
+          onChange={(v) => set(name, v)} ctx={lock.includes(name) || p.readOnly === true ? { ...ctx, readOnly: true } : ctx} />
       ))}
       {unknown.map((k) => (
         <div key={k} className="ffield">
@@ -220,41 +222,138 @@ function Counter({ n, max }: { n: number; max: number }) {
   return <div className={`fcount ${n > max ? "over" : ""}`}>{n} / {max}</div>;
 }
 
-/** Rich text: Markdown in a textarea with a small toolbar (the subset ContentFormats allows: ##–####, lists, bold, italic, links, quotes, code). */
+/**
+ * Rich text, edited as formatted text: headings, lists, bold, italic, links, quotes and code, with nothing to learn. What the
+ * author types is saved as the allowed HTML tags (richText.ts cleans it, so it always passes the server's check). A Markdown value
+ * opens formatted too and stays as it was until it's edited. "Source" shows the stored text for anyone who'd rather type it.
+ */
 function RichText({ id, value, onChange, max, readOnly }: { id: string; value: string; onChange: (s: string) => void; max?: number; readOnly?: boolean }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  const wrap = (before: string, after = before, fallback = "text") => {
-    const t = ref.current; if (!t) return;
-    const { selectionStart: a, selectionEnd: b } = t;
-    const sel = value.slice(a, b) || fallback;
-    onChange(value.slice(0, a) + before + sel + after + value.slice(b));
-    requestAnimationFrame(() => { t.focus(); t.setSelectionRange(a + before.length, a + before.length + sel.length); });
+  const ref = useRef<HTMLDivElement>(null);
+  const emitted = useRef<string | null>(null);
+  const saved = useRef<Range | null>(null);
+  const [source, setSource] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const [state, setState] = useState<Record<string, boolean>>({});
+
+  // Fill the editor when the value comes from outside (opened, undone, saved); never while the author's own typing echoes back.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || source || value === emitted.current) return;
+    el.innerHTML = toEditorHtml(value);
+    emitted.current = value;
+  }, [value, source]);
+
+  const emit = () => {
+    const el = ref.current; if (!el) return;
+    const html = serialize(cleanTree(readDom(el)));
+    emitted.current = html;
+    onChange(html);
   };
-  const line = (prefix: string) => {
-    const t = ref.current; if (!t) return;
-    const start = value.lastIndexOf("\n", t.selectionStart - 1) + 1;
-    onChange(value.slice(0, start) + prefix + value.slice(start));
-    requestAnimationFrame(() => { t.focus(); t.setSelectionRange(t.selectionStart + prefix.length, t.selectionStart + prefix.length); });
+  const refresh = () => {
+    const q = (c: string) => { try { return document.queryCommandState(c); } catch { return false; } };
+    const block = (() => { try { return String(document.queryCommandValue("formatBlock")).toLowerCase(); } catch { return ""; } })();
+    setState({ bold: q("bold"), italic: q("italic"), ul: q("insertUnorderedList"), ol: q("insertOrderedList"), h2: block === "h2", h3: block === "h3", quote: block === "blockquote", pre: block === "pre" });
   };
+  const keep = () => { const sel = getSelection(); if (sel && sel.rangeCount && ref.current?.contains(sel.anchorNode)) saved.current = sel.getRangeAt(0).cloneRange(); };
+  const restore = () => {
+    const el = ref.current; if (!el) return;
+    el.focus();
+    if (saved.current) { const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(saved.current); }
+  };
+  const run = (cmd: string, arg?: string) => {
+    restore();
+    try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch { /* older browsers */ }
+    document.execCommand(cmd, false, arg);
+    emit(); refresh(); keep();
+  };
+  const block = (tag: string) => {
+    let current = "";
+    try { current = String(document.queryCommandValue("formatBlock")).toLowerCase(); } catch { /* ignore */ }
+    run("formatBlock", `<${current === tag ? "p" : tag}>`);
+  };
+  const code = () => {
+    restore();
+    const sel = getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const inside = (range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)?.closest("code");
+    if (inside && ref.current?.contains(inside)) inside.replaceWith(...Array.from(inside.childNodes));
+    else { const c = document.createElement("code"); c.appendChild(range.extractContents()); range.insertNode(c); }
+    emit(); keep();
+  };
+  const applyLink = () => {
+    const href = (link ?? "").trim();
+    setLink(null);
+    if (!href) { run("unlink"); return; }
+    if (linkProblem(href)) return;
+    run("createLink", href);
+  };
+  const onPaste = (e: { clipboardData: DataTransfer; preventDefault: () => void }) => {
+    // Pasted pages bring their own markup; keep the words and the structure rich text allows, nothing else.
+    const html = e.clipboardData.getData("text/html");
+    const text = e.clipboardData.getData("text/plain");
+    e.preventDefault();
+    const clean = html ? serialize(cleanTree(parseHtml(html))) : text.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
+    document.execCommand("insertHTML", false, clean);
+    emit();
+  };
+
+  const btn = (label: ReactNode, title: string, on: boolean | undefined, act: () => void) => (
+    <button type="button" title={title} aria-label={title} aria-pressed={!!on} className={on ? "on" : ""}
+      onMouseDown={(e) => e.preventDefault()} onClick={act}>{label}</button>
+  );
+  const linkErr = link ? linkProblem(link.trim()) : null;
   return (
     <div className="frich">
       {!readOnly && (
         <div className="frich-bar" role="toolbar" aria-label="Formatting">
-          <button type="button" title="Heading" onClick={() => line("## ")}>H2</button>
-          <button type="button" title="Subheading" onClick={() => line("### ")}>H3</button>
-          <button type="button" title="Bold" onClick={() => wrap("**")}><b>B</b></button>
-          <button type="button" title="Italic" onClick={() => wrap("*")}><i>I</i></button>
-          <button type="button" title="Bulleted list" onClick={() => line("- ")}>•</button>
-          <button type="button" title="Numbered list" onClick={() => line("1. ")}>1.</button>
-          <button type="button" title="Quote" onClick={() => line("> ")}>“</button>
-          <button type="button" title="Link" onClick={() => wrap("[", "](https://)", "link text")}>Link</button>
-          <button type="button" title="Code" onClick={() => wrap("`")}>{"</>"}</button>
+          {!source && <>
+            {btn("H2", "Heading", state.h2, () => block("h2"))}
+            {btn("H3", "Subheading", state.h3, () => block("h3"))}
+            {btn(<b>B</b>, "Bold", state.bold, () => run("bold"))}
+            {btn(<i>I</i>, "Italic", state.italic, () => run("italic"))}
+            {btn("•", "Bulleted list", state.ul, () => run("insertUnorderedList"))}
+            {btn("1.", "Numbered list", state.ol, () => run("insertOrderedList"))}
+            {btn("“", "Quote", state.quote, () => block("blockquote"))}
+            {btn("Link", "Link", false, () => { keep(); const a = getSelection()?.anchorNode?.parentElement?.closest("a"); setLink(a?.getAttribute("href") ?? "https://"); })}
+            {btn("</>", "Code", false, code)}
+            {btn("{ }", "Code block", state.pre, () => block("pre"))}
+          </>}
+          <span className="frich-sp" />
+          <button type="button" className={source ? "on" : ""} aria-pressed={source} title="See and edit the stored text"
+            onClick={() => { setSource(!source); emitted.current = null; }}>{source ? "Formatted" : "Source"}</button>
         </div>
       )}
-      <textarea id={id} ref={ref} rows={Math.min(18, Math.max(6, value.split("\n").length + 2))} value={value} disabled={readOnly} onChange={(e) => onChange(e.target.value)} />
+      {link !== null && (
+        <div className="frich-link">
+          <input type="text" inputMode="url" autoFocus value={link} aria-label="Link address" placeholder="https://…, /path or #anchor"
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyLink(); } if (e.key === "Escape") setLink(null); }} />
+          <button type="button" className="btn ghost sm" disabled={!!linkErr && !!link.trim()} onClick={applyLink}>{link.trim() ? "Apply" : "Remove link"}</button>
+          <button type="button" className="btn ghost sm" onClick={() => setLink(null)}>Cancel</button>
+          {linkErr && link.trim() && <span className="fwarn">This link {linkErr}</span>}
+        </div>
+      )}
+      {source
+        ? <textarea id={id} className="frich-source" spellCheck={false} rows={Math.min(18, Math.max(6, value.split("\n").length + 2))} value={value} disabled={readOnly}
+            onChange={(e) => onChange(e.target.value)} />
+        : <div id={id} ref={ref} className="frich-edit" role="textbox" aria-multiline="true" contentEditable={!readOnly} suppressContentEditableWarning
+            onFocus={() => { try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch { /* older browsers */ } }}
+            onInput={emit} onPaste={readOnly ? undefined : onPaste} onKeyUp={() => { refresh(); keep(); }} onMouseUp={() => { refresh(); keep(); }}
+            onBlur={keep} />}
       {max !== undefined && <Counter n={value.length} max={max} />}
     </div>
   );
+}
+
+/** The editor's content as plain nodes for richText.ts to clean. */
+function readDom(el: Node): RawNode[] {
+  return Array.from(el.childNodes).flatMap((n): RawNode[] => {
+    if (n.nodeType === Node.TEXT_NODE) return [{ text: n.textContent ?? "" }];
+    if (n.nodeType !== Node.ELEMENT_NODE) return [];
+    const e = n as Element;
+    return [{ tag: e.tagName.toLowerCase(), href: e.getAttribute("href"), children: readDom(e) }];
+  });
 }
 
 /** A reference to a media file, page or content item: search_content narrowed to the kind (and schema) the field takes. */

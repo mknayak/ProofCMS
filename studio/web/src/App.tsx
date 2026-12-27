@@ -7,10 +7,11 @@ import {
 import { AdminConsole, type Tab as AdminTab } from "./AdminConsole";
 import { AdminOverview, AgentDone, ApproverHome, AuthorHero, lastVisit } from "./Home";
 import { ChangeEverywhere, ChangeSetReview, useChangeSets } from "./ChangeSets";
-import { FormsScreen, MediaScreen } from "./Library";
+import { FormsScreen, MediaFile, MediaScreen } from "./Library";
 import { inSets } from "./changeSetHelpers";
 import { ContentHome } from "./ContentHome";
 import { BlockEditor, EditPanel } from "./schema-form/EditPanel";
+import { blockPreview } from "./schema-form/richText";
 import { quickChanges } from "./quickChanges";
 import { NewPageDialog, PageEditor, SubmitPanel } from "./PageEditor";
 import { WritingPanel } from "./WritingPanel";
@@ -732,6 +733,7 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const [tab, setTab] = useState<CanvasTab>("preview");
   const [moreOpen, setMoreOpen] = useState(false);
   const [asked, setAsked] = useState<{ label: string; text: string } | null>(null);
+  const [askEditing, setAskEditing] = useState(false);
   const [diff, setDiff] = useState<DiffEntry[] | null>(null);
   const item = detail?.item;
   const latest = detail?.latest;
@@ -788,7 +790,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
   const pickedBlock = detail && selectedBlock ? findBlock(detail.fields, selectedBlock) : null;
   const preview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload} />;
   const pagePreview = detail && <PickablePreview detail={detail} selected={selectedBlock} onPick={pointBlock} onReload={onReload}
-    ask={picked ? <AskBar key={picked.key} label={picked.label} canEdit={isAuthor} onFields={() => pick("edit")}
+    split={!!picked && askEditing && isAuthor}
+    ask={picked ? <AskBar key={picked.key} label={picked.label} canEdit={isAuthor} onFields={() => pick("edit")} onEditing={setAskEditing}
         chips={pickedBlock && !pickedBlock.block.ref ? quickChanges(pickedBlock.block.type, pickedBlock.block.inline) : []}
         editor={pickedBlock && item ? <BlockEditor site={item.site} itemId={item.id} zone={pickedBlock.zone} index={pickedBlock.index} block={pickedBlock.block}
           readOnly={!isAuthor || latest?.state === "in_review"} onReload={onChanged} onOpen={onOpen} startOpen /> : null}
@@ -824,7 +827,8 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
         {detail && shown === "preview" && pagePreview}
         {detail && shown === "edit" && (item?.kind === "page"
           ? <PageEditor detail={detail} canEdit={isAuthor} preview={preview} onChanged={onChanged} onOpen={onOpen} />
-          : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen} />)}
+          : <EditPanel detail={detail} canEdit={isAuthor} onReload={onChanged} onOpen={onOpen}
+              above={item?.kind === "media" ? <MediaFile detail={detail} canEdit={isAuthor} onChanged={onChanged} /> : undefined} />)}
         {detail && shown === "write" && <WritingPanel detail={detail} canEdit={isAuthor} selectedBlock={selectedBlock} onChanged={onChanged} />}
         {detail && shown === "submit" && <SubmitPanel detail={detail} onAct={onAct} onTab={setTab} onAsk={onAsk} onChanged={onChanged} />}
         {detail && shown === "blocks" && <Blocks detail={detail} selected={selectedBlock} onPick={(z, i, b) => onPoint(blockPointer(detail, z, i, b, ""))} />}
@@ -890,11 +894,14 @@ function Canvas({ visible, detail, error, openItem, roles, taskChanges, pointers
  * the block as context, so the agent edits that block in the draft; the preview reloads when it's done. Without AI,
  * or for anyone who'd rather type, "Edit its fields" opens the form.
  */
-function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
+function AskBar({ label, canEdit, chips, editor, onAsk, onFields, onEditing }: {
   label: string; canEdit: boolean; chips: string[]; editor: React.ReactNode; onAsk?: (text: string) => void; onFields: () => void;
+  onEditing?: (editing: boolean) => void;
 }) {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(!onAsk);
+  // The preview moves beside the form while it's open, so the page stays in view as the block changes.
+  useEffect(() => { onEditing?.(editing && !!editor); return () => onEditing?.(false); }, [editing, editor, onEditing]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || !onAsk) return;
@@ -902,7 +909,7 @@ function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
     setText("");
   };
   return (
-    <div className="askbar" role="region" aria-label="Change this block">
+    <div className={`askbar ${editing && editor ? "editing" : ""}`} role="region" aria-label="Change this block">
       <div className="askbar-head"><span className="askbar-what">{label}</span>
         {canEdit && editor && <button className="btn ghost sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? "Close the form" : "Edit it myself"}</button>}
         {canEdit && <button className="btn ghost sm" onClick={onFields}>All fields</button>}</div>
@@ -922,8 +929,10 @@ function AskBar({ label, canEdit, chips, editor, onAsk, onFields }: {
   );
 }
 
-function PickablePreview({ detail, selected, onPick, onReload, ask }: {
+/** split puts the ask bar (with the block's form open) beside the page instead of above it, so editing never pushes the page out of view. */
+function PickablePreview({ detail, selected, onPick, onReload, ask, split }: {
   detail: ItemDetail; selected?: string; onPick: (block: string | null, include: string | null, text: string) => void; onReload: () => void; ask?: React.ReactNode;
+  split?: boolean;
 }) {
   const [device, setDevice] = useState<"desktop" | "mobile">(() => defaultDevice(window.innerWidth));
   const frame = useRef<HTMLIFrameElement>(null);
@@ -953,7 +962,10 @@ function PickablePreview({ detail, selected, onPick, onReload, ask }: {
   const w = device === "mobile" ? 390 : 1280;
   const src = preview.url + (preview.url.includes("?") ? "&" : "?") + "pick=1";
   return (
-    <div className="preview">
+    <div className={`preview ${split ? "split" : ""}`}>
+      {/* The ask bar keeps one place in the tree (so its form never remounts); CSS puts it under the toolbar, or beside the page when split. */}
+      {ask ? <div className="preview-side">{ask}</div> : null}
+      <div className="preview-main">
       <div className="toolbar">
         <div className="seg sm">
           <button className={device === "desktop" ? "on" : ""} onClick={() => setDevice("desktop")}>Desktop</button>
@@ -964,13 +976,13 @@ function PickablePreview({ detail, selected, onPick, onReload, ask }: {
         {!selected && ask === null && <span className="meta">Click any part of the page to change it</span>}
         {expired && <span className="meta error">Link expired, refresh</span>}
       </div>
-      {ask}
       <div className="stage" ref={box}>
         <div className="frame" style={{ width: w * scale, height: 900 * scale }}>
           {/* Scripts on (the picker), but an opaque origin: the preview can't reach Studio's cookies or DOM. */}
           <iframe ref={frame} title="Preview" src={src} sandbox="allow-scripts allow-popups"
             style={{ width: w, height: 900, transform: `scale(${scale})` }} />
         </div>
+      </div>
       </div>
     </div>
   );
@@ -1508,12 +1520,9 @@ function findBlock(fields: Record<string, any> | null | undefined, id: string) {
 }
 
 function blockText(b: any): string {
-  const d = b?.inline ?? {};
-  for (const k of ["title", "headline", "heading", "text", "body", "label", "name"]) if (typeof d[k] === "string" && d[k].trim()) return stripHtml(d[k]).slice(0, 80);
-  return b?.ref ? String(b.ref) : "";
+  return blockPreview(b?.inline, 80) || (b?.ref ? String(b.ref) : "");
 }
 
-const stripHtml = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const firstLine = (s: string) => { const l = s.split("\n")[0]; return l.length > 70 ? l.slice(0, 67) + "…" : l; };
 
 function doneMessage(subtype: string) {
