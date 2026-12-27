@@ -169,8 +169,31 @@ public class TechWayFitPackageTests
     private static string Golden(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Themes", "Golden", name + ".html")).Replace("\r\n", "\n");
 
+    /// <summary>
+    /// Writes the HTML a layer test rendered next to the test binaries when it differs from the golden file (set
+    /// TWF_WRITE_GOLDEN=1 to refresh Themes/Golden after a deliberate change to the theme).
+    /// </summary>
+    private static void MatchesGolden(string name, string html)
+    {
+        if (Environment.GetEnvironmentVariable("TWF_WRITE_GOLDEN") is { Length: > 0 } dir)
+            File.WriteAllText(Path.Combine(dir, name + ".html"), html);
+        Assert.Equal(Golden(name), html);
+    }
+
+    private static Site TechWayFitSite() => new()
+    {
+        Id = "site_1", Key = "demo", Name = "TechWayFit", Settings = """
+            { "layout": { "nav": [ { "label": "Articles", "url": "/blogs" }, { "label": "Quizzes", "url": "/quizs" } ], "footer": "© TechWayFit",
+                          "cta": { "label": "Start learning", "url": "/blogs" },
+                          "footer_nav": [ { "label": "About", "url": "/about-us" }, { "label": "Privacy", "url": "/privacy-policy" }, { "label": "No link" } ] } }
+            """,
+    };
+
+    private static string Render(PublishedPage page, Site? site = null) =>
+        HtmlRenderer.Render(page, site ?? Themes.ThemeFixtures.Site(), theme: TechWayFitTheme(), assetUrl: (owner, path) => $"/_theme/{owner.Name}/{path}");
+
     [Fact]
-    public void A_post_without_the_extra_fields_renders_like_the_blog_theme_with_the_techwayfit_styles()
+    public void A_post_without_the_extra_fields_keeps_the_blog_article_inside_the_techwayfit_page()
     {
         var page = new PublishedPage
         {
@@ -178,10 +201,105 @@ public class TechWayFitPackageTests
             Meta = new PublishedMeta { Title = "Bare", Description = "A post." }, Fields = J("{}"),
             Zones = new() { ["body"] = [new PublishedBlock { Id = "r1", Type = "RichText", Source = "inline", Data = J("""{ "body": "Just text." }""") }] },
         };
-        var html = HtmlRenderer.Render(page, Themes.ThemeFixtures.Site(), theme: TechWayFitTheme(), assetUrl: (owner, path) => $"/_theme/{owner.Name}/{path}");
-        var expected = Golden("blog-bare").Replace("<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n",
-            "<link rel=\"stylesheet\" href=\"/_theme/blog/blog.css\">\n<link rel=\"stylesheet\" href=\"/_theme/learning/learning.css\">\n<link rel=\"stylesheet\" href=\"/_theme/techwayfit/techwayfit.css\">\n");
-        Assert.NotEqual(Golden("blog-bare"), expected);
-        Assert.Equal(expected, html);
+        var html = Render(page);
+
+        // The article itself is the blog layer's, unchanged, so posts render the same content under the new look.
+        static string Article(string h) => h[h.IndexOf("<article", StringComparison.Ordinal)..(h.IndexOf("</article>", StringComparison.Ordinal) + "</article>".Length)];
+        Assert.Equal(Article(Golden("blog-bare")), Article(html));
+        foreach (var css in new[] { "/_theme/blog/blog.css", "/_theme/learning/learning.css", "/_theme/techwayfit/techwayfit.css" })
+            Assert.Contains($"<link rel=\"stylesheet\" href=\"{css}\">", html);
+        Assert.Contains("<body class=\"twf\">", html);
+        // The fixture site's name doesn't end in "Fit", so the brand shows it whole, escaped.
+        Assert.Contains("<span class=\"twf-brand-name\">Demo &lt;Site&gt; &amp; Co&#39;s</span>", html);
+        Assert.DoesNotContain("twf-header-cta", html);   // no call to action in that site's settings
+        Assert.DoesNotContain("twf-footer-nav", html);
+        MatchesGolden("techwayfit-bare", html);
+    }
+
+    [Fact]
+    public void The_home_page_has_the_redesigns_header_hero_cards_and_footer()
+    {
+        var page = new PublishedPage
+        {
+            Site = "demo", Url = "/", Locale = "en", ItemId = "itm_home", VersionId = "ver_1", Schema = "LandingPage",
+            Meta = new PublishedMeta { Title = "TechWayFit", Description = "Build better." },
+            Zones = new()
+            {
+                ["hero"] = [new PublishedBlock { Id = "h1", Type = "Hero", Source = "inline", Variant = "dark", Data = J("""
+                    { "title": "Build better. Code it right.", "subtitle": "Practical engineering articles & quizzes.",
+                      "cta": { "_component": "Link", "label": "Explore articles", "kind": "page", "href": "/blogs" } }
+                    """) }],
+                ["main"] = [new PublishedBlock { Id = "l1", Type = "PostList", Source = "inline", Data = J("""
+                    { "heading": "Latest articles", "source": "latest", "schema": "BlogPost", "items": [
+                        { "url": "/blogs/ai-security", "title": "AI Security <for> GenAI", "summary": "Prompt injection and its controls.", "date": "2026-12-01",
+                          "image": { "url": "/media/sec.png", "alt": "A shield" } },
+                        { "url": "/blogs/evals", "title": "Evaluating LLM Systems", "summary": "Golden sets and release gates." },
+                        { "url": "/blogs/untitled" } ] }
+                    """) }],
+            },
+        };
+        var html = Render(page, TechWayFitSite());
+
+        Assert.Contains("<span class=\"twf-brand-name\">TechWay<span>Fit</span></span>", html);
+        Assert.Contains("<a class=\"twf-header-cta\" href=\"/blogs\">Start learning", html);
+        Assert.Contains("<h1 class=\"twf-hero-title\">Build better.<br><span>Code it right.</span></h1>", html);
+        Assert.Contains("<p class=\"twf-hero-subtitle\">Practical engineering articles &amp; quizzes.</p>", html);
+        Assert.Contains("class=\"twf-button\"", html);
+        Assert.Contains("learn_better.py", html);                       // no hero image, so the editor art stands in
+        Assert.Contains("<h2 class=\"twf-section-title\">Latest articles<span>.</span></h2>", html);
+        Assert.Contains("<h3><a href=\"/blogs/ai-security\">AI Security &lt;for&gt; GenAI</a></h3>", html);
+        Assert.Contains("twf-card-art twf-card-art-1", html);           // the second post has no picture
+        Assert.Contains("<h3><a href=\"/blogs/untitled\">/blogs/untitled</a></h3>", html);
+        Assert.Contains("<a href=\"/about-us\">About</a><a href=\"/privacy-policy\">Privacy</a></nav>", html);
+        Assert.DoesNotContain("No link", html);
+        Assert.Equal(1, html.Split("<h1").Length - 1);                 // the hero's headline is the page's only h1
+        MatchesGolden("techwayfit-home", html);
+    }
+
+    [Fact]
+    public void A_hero_with_an_image_and_one_sentence_shows_the_image_and_the_title_as_written()
+    {
+        var page = new PublishedPage
+        {
+            Site = "demo", Url = "/about", Locale = "en", ItemId = "itm_about", VersionId = "ver_1", Schema = "LandingPage",
+            Meta = new PublishedMeta { Title = "About" },
+            Zones = new() { ["hero"] = [new PublishedBlock { Id = "h1", Type = "Hero", Source = "inline", Data = J("""
+                { "title": "About TechWayFit", "image": { "url": "/media/team.png", "alt": "The team" } }
+                """) }] },
+        };
+        var html = Render(page, TechWayFitSite());
+        Assert.Contains("<h1 class=\"twf-hero-title\">About TechWayFit</h1>", html);
+        Assert.Contains("<div class=\"twf-hero-media\"><img", html);
+        Assert.DoesNotContain("learn_better.py", html);
+        Assert.DoesNotContain("twf-hero-actions", html);
+    }
+
+    [Fact]
+    public void Quiz_pages_and_code_blocks_use_the_learning_markup_in_the_new_frame()
+    {
+        var quiz = new PublishedPage
+        {
+            Site = "demo", Url = "/quiz/di", Locale = "en", ItemId = "itm_quiz", VersionId = "ver_1", Schema = "Quiz",
+            Meta = new PublishedMeta { Title = "DI quiz" },
+            Fields = J($$"""{ "summary": "Ten minutes on DI.", "questions": {{Questions}}, "post": { "url": "/di", "title": "Dependency injection" } }"""),
+        };
+        var html = Render(quiz, TechWayFitSite());
+        Assert.Contains("<label class=\"quiz-option\"><input type=\"radio\" name=\"q2\" value=\"2\"> Transient&lt;T&gt;</label>", html);
+        Assert.DoesNotContain("from outside", html);
+        Assert.Contains("/_theme/learning/quiz.js", html);
+        MatchesGolden("techwayfit-quiz", html);
+
+        var post = new PublishedPage
+        {
+            Site = "demo", Url = "/di", Locale = "en", ItemId = "itm_post", VersionId = "ver_1", Schema = "BlogPost",
+            Meta = new PublishedMeta { Title = "DI" }, Fields = J("""{ "reading_time": 7 }"""),
+            Zones = new() { ["body"] = [new PublishedBlock { Id = "c1", Type = "CodeBlock", Source = "inline", Data = J("""
+                { "language": "csharp", "code": "var x = new List<int>();", "caption": "A list" }
+                """) }] },
+        };
+        var postHtml = Render(post, TechWayFitSite());
+        Assert.Contains("<figure class=\"blog-code twf-code\"><div class=\"twf-code-bar\" aria-hidden=\"true\">", postHtml);
+        Assert.Contains("<pre><code class=\"language-csharp\">var x = new List&lt;int&gt;();</code></pre><figcaption>A list</figcaption></figure>", postHtml);
+        Assert.Contains("<span class=\"twf-reading-time\">7 min read</span>", postHtml);
     }
 }

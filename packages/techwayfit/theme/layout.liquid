@@ -18,18 +18,35 @@
 {% if page.structured_data -%}
 <script type="application/ld+json">{{ page.structured_data }}</script>
 {% endif -%}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
 <style>{% render 'styles', accent: site.accent %}</style>
 <link rel="stylesheet" href="{{ 'blog.css' | asset_url }}">
 <link rel="stylesheet" href="{{ 'learning.css' | asset_url }}">
 <link rel="stylesheet" href="{{ 'techwayfit.css' | asset_url }}">
 </head>
-<body>
+<body class="twf">
+<a class="twf-skip" href="#main">Skip to content</a>
 {% if render.preview -%}
 <div class="lc-preview">Preview — draft content, not live</div>
 {% endif -%}
-<header class="lc-header"><a class="lc-brand" href="/">{{ site.name }}</a><nav>{% for link in site.nav %}<a href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</nav></header>
-<main>
+{%- assign cta = site.settings.layout.cta -%}
+{%- assign cta_label = cta.label | str -%}
+{%- assign cta_url = cta.url | str -%}
+<header class="twf-header"><div class="twf-wrap twf-header-row">
+{% render 'brand', name: site.name -%}
+<nav class="twf-nav" aria-label="Main navigation">{% for link in site.nav %}<a href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</nav>
+{% if cta_label and cta_url -%}
+<a class="twf-header-cta" href="{{ cta_url }}">{{ cta_label }} {% render 'icon', name: 'diagonal' %}</a>
+{% endif -%}
+{% if site.nav.size > 0 -%}
+<details class="twf-menu"><summary aria-label="Menu">{% render 'icon', name: 'menu' %}</summary><nav aria-label="Mobile navigation">{% for link in site.nav %}<a href="{{ link.url }}">{{ link.label }}</a>{% endfor %}{% if cta_label and cta_url %}<a href="{{ cta_url }}">{{ cta_label }}</a>{% endif %}</nav></details>
+{% endif -%}
+</div></header>
+<main id="main" class="twf-main">
 {% if page.schema == "BlogPost" -%}
+<div class="twf-wrap twf-page">
 <article class="blog-post">
 <header class="blog-post-header">
 {% render 'series-label', series: page.fields.series, sequence: page.sequence -%}
@@ -48,7 +65,9 @@
 {% render 'series-nav', series: page.fields.series, sequence: page.sequence -%}
 {% render 'author', author: page.fields.author -%}
 </article>
+</div>
 {% elsif page.schema == "Quiz" -%}
+<div class="twf-wrap twf-page">
 <article class="blog-post quiz-page">
 <header class="blog-post-header">
 {% render 'series-label', series: page.fields.series -%}
@@ -60,12 +79,17 @@
 </header>
 {% render 'quiz', questions: page.fields.questions, post: page.fields.post -%}
 </article>
+</div>
 {% else -%}
 {% if page.has_hero -%}
+<div class="twf-hero-band"><div class="twf-wrap">
 {% zone "hero" -%}
-{% else -%}
-<h1 class="lc-title">{{ page.title }}</h1>
+</div></div>
 {% endif -%}
+<div class="twf-wrap twf-page">
+{% unless page.has_hero -%}
+<h1 class="lc-title">{{ page.title }}</h1>
+{% endunless -%}
 {% for zone in page.zones -%}
 {% if zone != "hero" -%}
 <section class="lc-zone lc-zone-{{ zone }}">
@@ -73,9 +97,17 @@
 </section>
 {% endif -%}
 {% endfor -%}
+</div>
 {% endif -%}
 </main>
-<footer class="lc-footer">{{ site.footer }}</footer>
+<footer class="twf-footer"><div class="twf-wrap twf-footer-row">
+{% render 'brand', name: site.name -%}
+{%- assign links = site.settings.layout.footer_nav | objects -%}
+{% if links.size > 0 -%}
+<nav class="twf-footer-nav" aria-label="Footer navigation">{% for link in links %}{% assign label = link.label | str %}{% assign url = link.url | str %}{% if label and url %}<a href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}</nav>
+{% endif -%}
+<p class="twf-footer-note">{{ site.footer }}</p>
+</div></footer>
 {% if page.has_includes -%}
 <script>{% render 'include_script', page_url: page.url_trimmed %}</script>
 {% endif -%}
@@ -93,4 +125,3 @@
 {% endif -%}
 </body>
 </html>
-
